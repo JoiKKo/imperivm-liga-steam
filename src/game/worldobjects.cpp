@@ -992,14 +992,19 @@ int ReadObject(const Context &c, char *obj, const ObjectKind &kind, const float 
 				f.opacity = Field<int>(vis, kVisOpacity);
 				f.tinted = Field<unsigned>(vis, kVisTinted);
 				f.tint = Field<WorldTint>(vis, kVisTint);
-				if (o.script && Field<const char *>(vis, kVisOwner) == obj) {
+				// The siege placement preview is a CVXMapObj. Its visual owns the range ring even without a CVXScriptObj.
+				if (Field<const char *>(vis, kVisOwner) == obj) {
 					o.ringColor = Field<int>(vis, kVisRingColor);
-					o.ringX = Field<int>(vis, kVisRingOffset);
-					o.ringY = Field<int>(vis, kVisRingOffset + 4);
-					o.ringImage = Field<const char *>(vis, kVisRingImage);
-					o.ringRadius = Field<int>(o.cls, kClassRingRadius);
-					o.badge = Field<int>(vis, kVisBarBadge) != 0;
-					ReadBar(c, o, Field<int>(vis, kVisBarShown) != 0, Field<short>(vis, kVisBarY));
+					if (o.ringColor != -1) {
+						o.ringX = Field<int>(vis, kVisRingOffset);
+						o.ringY = Field<int>(vis, kVisRingOffset + 4);
+						o.ringImage = Field<const char *>(vis, kVisRingImage);
+						o.ringRadius = Field<int>(o.cls, kClassRingRadius);
+					}
+					if (o.script) {
+						o.badge = Field<int>(vis, kVisBarBadge) != 0;
+						ReadBar(c, o, Field<int>(vis, kVisBarShown) != 0, Field<short>(vis, kVisBarY));
+					}
 				}
 				if (check && o.entity && o.entity == f.entity) {
 					o.checked = true;
