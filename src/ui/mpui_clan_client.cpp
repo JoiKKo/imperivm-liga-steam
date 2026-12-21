@@ -3,14 +3,17 @@
 // Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "ui/mpui_internal.h"
 
+#include <algorithm>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <utility>
 #include <vector>
 
 #include "core/guard.h"
 #include "core/winpath.h"
 #include "net/clanclient.h"
+#include "net/steamclans.h"
 #include "net/warroom.h"
 #include "ui/clans.h"
 #include "ui/modui.h"
@@ -42,7 +45,7 @@ unsigned Submit(const ClanQuery &query)
 			auto image = std::make_shared<Picture>();
 			if (LoadPicture(winpath::Widen(done.result.savedFile, CP_ACP), *image)) done.picture = std::move(image);
 			else done.result.error = "Could not open the final screenshot.";
-		})) done.result.error = "Could not load your local clan.";
+		})) done.result.error = steamclans::Enabled() ? "Could not load clans from Steam." : "Could not load your local clan.";
 		std::lock_guard<std::mutex> lock(g_completedLock);
 		g_completed.push_back(std::move(done));
 	}).detach();
@@ -60,11 +63,19 @@ void FinishEdit(const ClanQuery &query, ClanResponse &reply)
 		return;
 	}
 	v.unreadable = false;
-	v.clan = std::move(reply.directory.mine);
+	v.clan = reply.directory.mine;
+	if (steamclans::Enabled()) {
+		v.directory = std::make_shared<ClanDirectory>(std::move(reply.directory));
+		v.standings = !v.clan.leader && v.directory->invitations.empty();
+		v.confirmLeave = false;
+	}
 	if (query.op != ClanOp::Role) v.tag = v.clan.tag;
 	v.account.clear();
 	if (query.op == ClanOp::Tag) v.notice = Tr("Clan saved.");
+	else if (query.op == ClanOp::Role && v.directory && v.directory->pending.count(query.target)) v.notice = Tr("Invitation pending.");
 	else if (query.op == ClanOp::Role) v.notice = Tr(query.role == ClanRole::None ? "Player removed." : "Roster updated.");
+	else if (query.op == ClanOp::Accept) v.notice = Tr("You joined the clan.");
+	else if (query.op == ClanOp::Leave) v.notice = Tr("You left the clan.");
 	else v.notice.clear();
 }
 
@@ -79,7 +90,16 @@ void FinishDirectory(ClanResponse &reply)
 	}
 	v.directory = std::make_shared<ClanDirectory>(std::move(reply.directory));
 	const Clan &mine = v.directory->mine;
-	if (mine.academy.empty()) v.academy = false;
+	if (v.opponent && std::none_of(v.directory->clans.begin(), v.directory->clans.end(),
+		[&](const ClanSummary &c) { return c.leader == v.opponent; })) v.opponent = 0;
+	if (!v.opponent && mine.academy.empty()) v.academy = false;
+}
+
+std::set<uint64_t> WarLeaders(const WarPanel &v)
+{
+	std::set<uint64_t> leaders{v.me};
+	if (v.opponent && steamclans::Enabled()) leaders.insert(v.opponent);
+	return leaders;
 }
 
 void FinishWar(const Completion &done)
@@ -94,8 +114,9 @@ void FinishWar(const Completion &done)
 	}
 	WarClans approved;
 	if (!v.directory || v.directory->mine.leader != v.me || v.academy != done.query.academy ||
-		!v.directory->Matches(reply.war, {v.me}) || !approved.Configure(reply.war, v.me, {v.me}, v.academy)) {
-		ModUiToast(Tr("Check your roster and set up WAR CLANS again."));
+		done.query.ids != WarLeaders(v) || !v.directory->Matches(reply.war, done.query.ids) ||
+		!approved.Configure(reply.war, v.me, done.query.ids, v.academy)) {
+		ModUiToast(Tr("Check the rosters and select the clans again."));
 		return;
 	}
 	for (const Clan &clan : reply.war.clans) ClanCacheRoster(clan, false);
@@ -110,7 +131,7 @@ void FinishWar(const Completion &done)
 }
 }
 
-void RequestClanEdit(int action)
+void RequestClanEdit(int action, uint64_t target)
 {
 	ClanPanel &v = g_s.clans;
 	if (!v.me || v.me != SteamOwnId()) {
@@ -123,6 +144,11 @@ void RequestClanEdit(int action)
 	if (action == kClanSave) {
 		query.op = ClanOp::Tag;
 		query.tag = v.tag;
+	}
+	else if (action == kClanAccept || action == kClanLeave) {
+		if (!steamclans::Enabled() || !target) return;
+		query.op = action == kClanAccept ? ClanOp::Accept : ClanOp::Leave;
+		query.target = target;
 	}
 	else if (action != kClans) {
 		query.op = ClanOp::Role;
@@ -176,7 +202,10 @@ void RequestWarDirectory()
 		v.error = Tr("Sign in to Steam to manage your clan.");
 		return;
 	}
-	if (!v.directory && g_s.war.me == v.me) v.academy = g_s.war.academy;
+	if (!v.directory && g_s.war.me == v.me) {
+		v.academy = g_s.war.academy;
+		v.opponent = g_s.war.opponent;
+	}
 	v.loading = true;
 	v.error.clear();
 	v.request = Submit({ClanOp::Directory, v.me});
@@ -196,7 +225,7 @@ bool PrepareWarRoom(OnlineCreateSettings &settings)
 	if (!g_approvedSerial || g_approvedSerial != v.request) {
 		if (!v.loading) {
 			ClanQuery query{ClanOp::War, v.me};
-			query.ids = {v.me};
+			query.ids = WarLeaders(v);
 			query.academy = v.academy;
 			v.loading = true;
 			v.request = Submit(query);

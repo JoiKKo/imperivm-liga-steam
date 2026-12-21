@@ -393,6 +393,54 @@ void MapReturn()
 	}
 }
 
+void OverviewHeroWheel()
+{
+	const int64_t now = WorldCamNow();
+	const RECT pointer = {7000, 400, 8600, 1300};
+	WorldZoomRecall wheel{{2200, 1550, 3800, 2450}};
+	wheel.wheelOnMap = true;
+	float x, y;
+	CHECK(!wheel.Destination(pointer, x, y));
+	for (float z : {0.5f, 1.0f, 1.25f, 2.0f}) {
+		Start(3000, 2000, now);
+		WorldCamRestore(3000, 2000, z, now);
+		WorldMapVisit visit;
+		visit.Open(WorldCamAt(now), kMin, now);
+		const auto map = WorldCamAt(now);
+		float rect[4];
+		CHECK(map.overview && visit.GroundRect(map, kMin, rect));
+		const float width = rect[2] - rect[0], height = rect[3] - rect[1];
+		for (POINT hero : {POINT{13000, 6400}, POINT{2400, 1100}, POINT{13000, 6400}}) {
+			wheel.centered = true;
+			wheel.target = hero;
+			CHECK(wheel.Destination(pointer, x, y));
+			CHECK(visit.FocusHero(map, x, y));
+			visit.Move(1580, 120);
+			CHECK(visit.GroundRect(map, kMin, rect));
+			CHECK((rect[0] + rect[2]) * 0.5f == x && (rect[1] + rect[3]) * 0.5f == y);
+			CHECK(std::fabs(rect[2] - rect[0] - width) < 0.01f && std::fabs(rect[3] - rect[1] - height) < 0.01f);
+			CHECK(visit.Origin().z == z && WorldCamAt(now).SameView(map) && WorldCamTarget() == map.z);
+		}
+		CHECK(!visit.FocusHero(map, 16000, 100));
+		visit.Back(map, now);
+		const auto ground = WorldCamAt(now);
+		CHECK(!ground.overview && ground.cx == 13000 && ground.cy == 6400 && ground.z == z);
+		CHECK(!visit.FocusHero(map, 1500, 1000));
+		visit.Open(ground, kMin, now);
+		CHECK(visit.FocusHero(map, 5, 7996));
+		CHECK(visit.GroundRect(map, kMin, rect));
+		CHECK(rect[0] >= 0 && rect[0] <= 5 && rect[3] >= 7996 && rect[3] <= 8000);
+		visit.Back(map, now);
+		CHECK(WorldCamAt(now).cx == kW / (2 * z) && WorldCamAt(now).cy == 8000 - kH / (2 * z));
+		visit.Open(WorldCamAt(now), kMin, now);
+		CHECK(visit.GroundRect(map, kMin, rect) && rect[0] > 0 && rect[3] < 8000);
+		CHECK(visit.FocusHero(map, 13000, 6400));
+		const auto empty = [](int, int) { return WorldMapTarget{true, 0}; };
+		CHECK(visit.Pick(map, 800, 450, empty, now) == WorldMapAction::Descend);
+		CHECK(WorldCamAt(now).cx == 8000 && WorldCamAt(now).cy == 4000 && WorldCamAt(now).z == z);
+	}
+}
+
 void OverviewFootprint()
 {
 	const int64_t now = WorldCamNow();
@@ -603,6 +651,7 @@ int main()
 	MapDoubleClick();
 	MapReturn();
 	OverviewFootprint();
+	OverviewHeroWheel();
 	MapDuringWheel();
 	MapFirstFrame();
 	MapFitAndPick();

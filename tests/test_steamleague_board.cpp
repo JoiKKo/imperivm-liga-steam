@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #ifdef IMPERIVM_TEST_STEAM_BOARD
+#include "net/steamclans.h"
 #include "net/steamnet_internal.h"
 #endif
 #include "check.h"
@@ -172,6 +173,7 @@ std::string Name(uint64 id) { return std::to_string(id); }
 std::string IniPath() { return {}; }
 }
 void LogW(const char *, const char *, ...) {}
+void LogI(const char *, const char *, ...) {}
 bool SteamOnlineReady() { return true; }
 uint64_t SteamOwnId() { return steamnet_impl::g_steam.me; }
 
@@ -242,6 +244,9 @@ void Entries()
 void SimulateCallbacks()
 {
 	FakeSteam();
+	std::vector<steamclans::Row> clans;
+	CHECK(!steamclans::Enabled() && !steamclans::Read(kMe, clans));
+	CHECK(!steamclans::Write({kMe, 1000, {1}}) && !g_call);
 	SteamLeagueBoardRefresh(false);
 	SteamLeagueBoardTick();
 	CHECK(SteamLeagueBoardState(false).failed && !g_call);

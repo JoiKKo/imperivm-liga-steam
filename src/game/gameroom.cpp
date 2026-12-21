@@ -17,6 +17,7 @@
 #include "core/crashlog.h"
 #include "game/gameroom.h"
 #include "game/diplomacyrules.h"
+#include "game/enddetails.h"
 #include "game/gamelayout.h"
 #include "game/gamemodes.h"
 #include "hooks/gamefiles.h"
@@ -1247,6 +1248,27 @@ DWORD g_pendingRulesTick = 0;
 bool g_gameRunning = false;
 // The game being played came from the room.
 bool g_roomGame = false;
+EndRoomDetails g_pendingDetails, g_matchDetails;
+
+// The options belong to the room dialog. Its destructor clears the snapshot before the results can use it.
+EndRoomDetails StartingDetails(void *dlg)
+{
+	EndRoomDetails details;
+	if (dlg != g_dlg || NetMultiplayerSaveLoading() || NetRejoinLoading()) return details;
+	std::lock_guard<std::mutex> lock(g_lock);
+	if (!g_snap.active || g_snap.roomEpoch != g_roomEpoch) return details;
+	details.mode = g_snap.mode;
+	if (!g_snap.randomMap) return details;
+	for (const GameRoomOption &o : g_snap.options) {
+		if (o.id != 0x1000 || o.sel <= 0 || o.sel >= static_cast<int>(o.items.size())) continue;
+		if (o.sel < static_cast<int>(o.keys.size())) details.mapId = o.keys[o.sel];
+		const std::string &label = o.items[o.sel];
+		const size_t colon = label.find(": ");
+		details.mapLabel = colon == std::string::npos ? label : label.substr(colon + 2);
+		break;
+	}
+	return details;
+}
 
 unsigned PeekGameRules()
 {
@@ -1344,6 +1366,7 @@ void __fastcall HookBuildSettings(void *dlg, void *edx, void *settings)
 	const unsigned rules = opts ? *reinterpret_cast<const unsigned *>(opts + 0x34) & kRuleMask : 0;
 	g_pendingRules = rules;
 	g_pendingRulesTick = GetTickCount() | 1;
+	(g_gameRunning ? g_matchDetails : g_pendingDetails) = StartingDetails(dlg);
 	if (g_gameRunning) ModRulesSetActive(rules);
 	LogI("room", "game rules: (room) 0x%x%s", rules, g_gameRunning ? " (a game was in progress)" : "");
 }
@@ -2350,10 +2373,13 @@ void GameRoomLockOptions(unsigned rules, unsigned sites, int speed)
 
 unsigned GameRuleMask() { return kRuleBaseMask | ModOptionsMask(); }
 
+const EndRoomDetails &EndRoomSelection() { return g_matchDetails; }
+
 void GameRulesOnGameStart()
 {
 	CrashLogLoadingBegin();
 	g_gameRunning = true;
+	g_matchDetails = {};
 	const char *source = "none";
 	unsigned rules = 0;
 	unsigned savedRules = 0;
@@ -2366,12 +2392,14 @@ void GameRulesOnGameStart()
 	else if (g_pendingRulesTick && static_cast<int>(GetTickCount() - g_pendingRulesTick) < 120000) {
 		rules = g_pendingRules;
 		source = "room";
+		if (!NetRejoinLoading() && !NetMultiplayerSaveLoading()) g_matchDetails = std::move(g_pendingDetails);
 	}
 	else if (NetRejoinLoading()) {
 		rules = NetRoomRules() & kRuleMask;
 		source = "Steam lobby (rejoining the game)";
 	}
 	g_pendingRulesTick = 0;
+	g_pendingDetails = {};
 	g_roomGame = strcmp(source, "none") != 0;
 	ModRulesSetActive(rules);
 	LogI("room", "game rules: 0x%x (%s)", rules, source);
@@ -2387,6 +2415,8 @@ void GameRulesOnGameEnd()
 	CrashLogLoadingEnd();
 	g_gameRunning = false;
 	g_roomGame = false;
+	g_matchDetails = {};
+	g_pendingDetails = {};
 	ModRulesSetActive(0);
 	if (!g_pendingRulesTick || static_cast<int>(GetTickCount() - g_pendingRulesTick) > 5000) g_pendingRulesTick = 0;
 }

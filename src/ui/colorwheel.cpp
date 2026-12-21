@@ -7,6 +7,7 @@
 #include <cmath>
 #include <vector>
 
+#include "core/teamcolors.h"
 #include "ui/widgets.h"
 
 namespace colorwheel {
@@ -20,14 +21,16 @@ uint32_t NotNone(uint32_t rgb)
 }
 
 // The wheel at full brightness, with `around` in its corners: the painter copies pictures without alpha.
-const std::vector<uint32_t> &WheelPicture(int side, COLORREF around)
+const std::vector<uint32_t> &WheelPicture(int side, COLORREF around, Scope scope)
 {
 	static std::vector<uint32_t> picture;
 	static int madeSide = 0;
 	static COLORREF madeAround = 0;
-	if (madeSide == side && madeAround == around && !picture.empty()) return picture;
+	static Scope madeScope = Scope::Any;
+	if (madeSide == side && madeAround == around && madeScope == scope && !picture.empty()) return picture;
 	madeSide = side;
 	madeAround = around;
+	madeScope = scope;
 	picture.assign(static_cast<size_t>(side) * side, 0);
 	const double c = (side - 1) / 2.0;
 	const uint32_t bg = static_cast<uint32_t>(GetRValue(around)) << 16 | static_cast<uint32_t>(GetGValue(around)) << 8 | GetBValue(around);
@@ -35,7 +38,7 @@ const std::vector<uint32_t> &WheelPicture(int side, COLORREF around)
 		for (int px = 0; px < side; px++) {
 			const double dx = px - c, dy = py - c, d = std::sqrt(dx * dx + dy * dy) / c;
 			uint32_t pixel = bg;
-			if (d <= 1.0) {
+			if (d <= 1.0 && (scope != Scope::Room || d > kRoomMinSaturation)) {
 				double h = std::atan2(dy, dx) / (2 * kPi) + 0.5;
 				if (h >= 1) h -= 1;
 				pixel = FromHsv(h, d, 1.0);
@@ -84,36 +87,45 @@ COLORREF Ref(uint32_t rgb)
 	return RGB((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
 }
 
-void Paint(ui::Painter &p, int x, int y, uint32_t color, COLORREF around, int wheelAction, int stripAction, int arg)
+void Paint(ui::Painter &p, int x, int y, uint32_t color, COLORREF around, int wheelAction, int stripAction, int arg, Scope scope)
 {
 	double hh = 0, ss = 0, vv = 0;
 	ToHsv(color, hh, ss, vv);
 	const int side = p.S(kWheel);
-	p.Image(x, y, kWheel, kWheel, WheelPicture(side, around).data(), side, side);
+	p.Image(x, y, kWheel, kWheel, WheelPicture(side, around, scope).data(), side, side);
 	const double angle = (hh - 0.5) * 2 * kPi, r = ss * (kWheel / 2.0);
 	const int mx = x + kWheel / 2 + static_cast<int>(std::cos(angle) * r), my = y + kWheel / 2 + static_cast<int>(std::sin(angle) * r);
-	p.Frame(mx - 5, my - 5, 11, 11, ui::pal::bg);
-	p.Frame(mx - 4, my - 4, 9, 9, ui::pal::text);
+	if (scope != Scope::Room || ss > kRoomMinSaturation) {
+		p.Frame(mx - 5, my - 5, 11, 11, ui::pal::bg);
+		p.Frame(mx - 4, my - 4, 9, 9, ui::pal::text);
+	}
 	p.AddHit(x, y, kWheel, kWheel, wheelAction, arg);
 	// The brightness, from the colour's own hue at the top to dark at the bottom.
 	const int sx = x + kWheel + kGap;
 	for (int i = 0; i < kWheel; i += 4) p.Fill(sx, y + i, kStrip, 4, Ref(FromHsv(hh, ss, 1.0 - static_cast<double>(i) / kWheel)));
+	if (scope == Scope::Room) {
+		const int stop = static_cast<int>(kWheel * (1 - kRoomMinBrightness));
+		p.Fill(sx, y + stop, kStrip, kWheel - stop, around);
+	}
 	p.Frame(sx, y, kStrip, kWheel, ui::pal::edge);
 	const int vy = y + static_cast<int>((1.0 - vv) * (kWheel - 1));
-	p.Fill(sx - 3, vy - 1, kStrip + 6, 3, ui::pal::text);
+	if (scope != Scope::Room || vv >= kRoomMinBrightness) p.Fill(sx - 3, vy - 1, kStrip + 6, 3, ui::pal::text);
 	p.AddHit(sx - 4, y, kStrip + 8, kWheel, stripAction, arg);
 }
 
-uint32_t Pick(bool strip, const RECT &hit, int mx, int my, uint32_t current)
+uint32_t Pick(bool strip, const RECT &hit, int mx, int my, uint32_t current, Scope scope)
 {
 	double h = 0, s = 0, v = 0;
 	ToHsv(current, h, s, v);
 	const int w = (std::max)(1L, hit.right - hit.left), ht = (std::max)(1L, hit.bottom - hit.top);
 	if (strip) {
 		v = 1.0 - (std::max)(0.0, (std::min)(1.0, static_cast<double>(my - hit.top) / ht));
+		// Keep the hue while dragging through the blocked part, even past the bottom of the strip.
+		if (scope == Scope::Room && v < kRoomMinBrightness) v = std::floor(kRoomMinBrightness * 255) / 255;
 		return NotNone(FromHsv(h, s, v));
 	}
-	const double c = w / 2.0, dx = mx - hit.left - c, dy = my - hit.top - ht / 2.0;
+	const double inset = scope == Scope::Room ? 0.5 : 0;
+	const double c = (std::max)(0.5, w / 2.0 - inset), dx = mx - hit.left - c, dy = my - hit.top - ht / 2.0 + inset;
 	s = (std::min)(1.0, std::sqrt(dx * dx + dy * dy) / c);
 	h = std::atan2(dy, dx) / (2 * kPi) + 0.5;
 	if (h >= 1) h -= 1;

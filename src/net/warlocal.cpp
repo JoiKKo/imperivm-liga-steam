@@ -86,19 +86,42 @@ bool Participants(const Json &body, bool start, uint64_t actor, std::set<std::st
 	return ids.count(std::to_string(actor)) != 0;
 }
 
-// Freeze only the participants. A host might change the clan or its academy before the report arrives.
-bool Snapshot(Json &record, const ClanRoster &roster, uint64_t actor, const std::string &key, const std::set<std::string> &ids)
+bool SameSeats(const Json &record, const std::set<std::string> &ids)
 {
-	if (record.type != Json::Null) {
-		const Json *seats = record.Get("seats");
-		return seats && seats->type == Json::Object && seats->obj.size() == ids.size() &&
-			std::all_of(ids.begin(), ids.end(), [&](const std::string &id) { return seats->Get(id) != nullptr; });
+	const Json *seats = record.Get("seats");
+	return seats && seats->type == Json::Object && seats->obj.size() == ids.size() &&
+		std::all_of(ids.begin(), ids.end(), [&](const std::string &id) { return seats->Get(id) != nullptr; });
+}
+
+// Keep only the actual participants. A later transfer, promotion or tag change cannot affect the two sides.
+bool CaptureSides(Json &record, const ClanRoster &roster, const std::string &mode, const std::set<std::string> &ids)
+{
+	if (roster.clans.empty() || roster.clans.size() > 2) return false;
+	ClanRoster frozen;
+	for (const Clan &c : roster.clans) {
+		if (!ids.count(std::to_string(c.leader)) || frozen.SetTag(c.leader, c.tag) != ClanResult::Ok) return false;
 	}
+	for (const auto &id : ids) {
+		const uint64_t player = ClanParseSteamId(id);
+		const Clan *c = roster.Find(player);
+		if (!c || (player != c->leader && frozen.SetRole(c->leader, player, c->Role(player)) != ClanResult::Ok)) return false;
+	}
+	record.Set("steamWar", Json::MakeString(mode));
+	record.Set("roster", frozen.ToJson());
+	return true;
+}
+
+bool Snapshot(Json &record, const ClanRoster &roster, uint64_t actor, const Json &body, const std::set<std::string> &ids, bool start)
+{
+	const std::string mode = body.GetString("steamWar");
+	if (body.Get("steamWar") && (mode.empty() || (start && body.GetString("ticket") != mode))) return false;
+	if (record.type != Json::Null) return record.GetString("steamWar") == mode && SameSeats(record, ids);
 	const Clan *mine = roster.Find(actor);
 	if (!mine || !ClanTagValid(mine->tag)) return false;
 	record = Json::MakeObject();
+	if (!mode.empty() && (!start || !CaptureSides(record, roster, mode, ids))) return false;
 	record.Set("version", Json::MakeNumber(1));
-	record.Set("key", Json::MakeString(key));
+	record.Set("key", Json::MakeString(body.GetString("key")));
 	record.Set("actor", Json::MakeString(std::to_string(actor)));
 	record.Set("leader", Json::MakeString(std::to_string(mine->leader)));
 	record.Set("tag", Json::MakeString(mine->tag));
@@ -114,6 +137,9 @@ bool Snapshot(Json &record, const ClanRoster &roster, uint64_t actor, const std:
 bool Report(Json &record, int64_t id, const Json &body)
 {
 	const auto tag = record.GetString("tag"), ended = body.GetString("endedBy");
+	ClanRoster frozen;
+	const bool shared = !record.GetString("steamWar").empty();
+	if (shared && (!record.Get("roster") || !frozen.FromJson(*record.Get("roster")))) return false;
 	Json game = Json::MakeObject(), players = Json::MakeArray();
 	game.Set("id", Json::MakeNumber(static_cast<double>(id)));
 	game.Set("at", Json::MakeNumber(static_cast<double>(id / 100)));
@@ -140,9 +166,13 @@ bool Report(Json &record, int64_t id, const Json &body)
 			if (!p.Get(field)) return false;
 			row.Set(field, *p.Get(field));
 		}
-		row.Set("tag", Json::MakeString(own ? tag : tag == "Rival" ? "Rival2" : "Rival"));
+		const uint64_t player = ClanParseSteamId(p.GetString("steamId"));
+		const Clan *clan = frozen.Find(player);
+		if (shared && !clan) return false;
+		const std::string label = own ? tag : tag == "Rival" ? "Rival2" : "Rival";
+		row.Set("tag", Json::MakeString(clan ? clan->tag : label));
 		row.Set("own", Json::MakeBool(own));
-		row.Set("academy", Json::MakeBool(role == "academy"));
+		row.Set("academy", Json::MakeBool(clan ? clan->Role(player) == ClanRole::Academy : role == "academy"));
 		players.arr.push_back(std::move(row));
 	}
 	const bool practiceLoss = ended == "victory" && static_cast<size_t>(lost) == players.arr.size();
@@ -239,7 +269,7 @@ WarDelivery LocalWarSend(const std::string &dir, uint64_t actor, const ClanRoste
 		std::set<std::string> seats;
 		if (start && body.GetString("ticket").empty()) return WarDelivery::Rejected;
 		const bool existing = record.type != Json::Null;
-		if (!Participants(body, start, actor, seats) || !Snapshot(record, roster, actor, key, seats)) return WarDelivery::Rejected;
+		if (!Participants(body, start, actor, seats) || !Snapshot(record, roster, actor, body, seats, start)) return WarDelivery::Rejected;
 		if (start && existing) return WarDelivery::Sent;
 		if (!start) {
 			const auto *old = record.Get("game");
@@ -253,12 +283,36 @@ WarDelivery LocalWarSend(const std::string &dir, uint64_t actor, const ClanRoste
 	return WriteJsonFile(path, record) ? WarDelivery::Sent : WarDelivery::Retry;
 }
 
+bool LocalWarSnapshot(const std::string &dir, uint64_t actor, const Json &body, ClanRoster &roster)
+{
+	roster = {};
+	const auto key = body.GetString("key"), mode = body.GetString("steamWar");
+	const int64_t at = MatchTime(key);
+	std::vector<int64_t> ids;
+	std::set<std::string> seats;
+	if (!at || mode.empty() || !Participants(body, false, actor, seats) || !Files(dir, at, ids)) return false;
+	for (const int64_t id : ids) {
+		Json record;
+		if (!Load(dir, id, actor, record) || record.GetString("key") != key) continue;
+		const auto *saved = record.Get("roster");
+		ClanRoster frozen;
+		if (record.GetString("steamWar") != mode || !SameSeats(record, seats) || !saved || !frozen.FromJson(*saved) ||
+			frozen.clans.empty() || frozen.clans.size() > 2) return false;
+		for (const auto &seat : seats) {
+			if (!frozen.Find(ClanParseSteamId(seat))) return false;
+		}
+		roster = std::move(frozen);
+		return true;
+	}
+	return false;
+}
+
 ClanResponse LocalWarHistory(const std::string &dir, const ClanQuery &q)
 {
 	const char *error = "Could not load your local clan.";
 	if (!ClanParseSteamId(std::to_string(q.actor))) return Failure(error);
 	if (q.op == ClanOp::Replay || q.op == ClanOp::Screenshot) return Open(dir, q);
-	if (q.op != ClanOp::History || q.target != q.actor || q.before < 0) return Failure(error);
+	if (q.op != ClanOp::History || !ClanParseSteamId(std::to_string(q.target)) || q.before < 0) return Failure(error);
 	std::vector<int64_t> ids;
 	if (!Files(dir, 0, ids)) return Failure(error);
 	Json page = Page(), games = Json::MakeArray();

@@ -9,4 +9,6 @@
 
 // The caller serializes access and passes the current account's private directory.
 WarDelivery LocalWarSend(const std::string &dir, uint64_t actor, const ClanRoster &roster, bool start, const Json &body);
+// A ranked result must match this account's saved Steam start, including the lobby, mode and exact participants.
+bool LocalWarSnapshot(const std::string &dir, uint64_t actor, const Json &body, ClanRoster &roster);
 ClanResponse LocalWarHistory(const std::string &dir, const ClanQuery &q);

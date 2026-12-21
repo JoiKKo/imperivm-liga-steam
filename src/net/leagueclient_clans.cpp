@@ -13,6 +13,8 @@
 
 #include "core/json.h"
 #include "core/winpath.h"
+#include "net/steamclan_registry.h"
+#include "net/steamclans.h"
 #include "net/steamnet.h"
 #include "net/warlocal.h"
 
@@ -28,14 +30,19 @@ bool EnsureFolder(const std::string &path)
 	return attr != INVALID_FILE_ATTRIBUTES && (attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY;
 }
 
-bool Load(uint64_t actor, std::string &dir, ClanRoster &roster)
+bool Folder(uint64_t actor, std::string &dir)
 {
 	dir = winpath::GameDir() + "\\imperivm-resurrected";
 	if (!EnsureFolder(dir)) return false;
 	dir += "\\Clans";
 	if (!EnsureFolder(dir)) return false;
 	dir += "\\" + std::to_string(actor);
-	if (!EnsureFolder(dir)) return false;
+	return EnsureFolder(dir);
+}
+
+bool Load(uint64_t actor, std::string &dir, ClanRoster &roster)
+{
+	if (!Folder(actor, dir)) return false;
 	const std::string path = dir + "\\roster.json";
 	const DWORD attr = GetFileAttributesA(path.c_str());
 	if (attr == INVALID_FILE_ATTRIBUTES) return GetLastError() == ERROR_FILE_NOT_FOUND;
@@ -71,11 +78,22 @@ ClanResponse ClanFetch(const ClanQuery &q)
 	}
 	ClanRoster roster;
 	std::string dir;
+	if (steamclans::Enabled()) {
+		if (!Folder(q.actor, dir)) {
+			reply.error = "Could not load your local clan.";
+			return reply;
+		}
+		return steamclans::Fetch(q, dir);
+	}
 	if (!Load(q.actor, dir, roster)) {
 		reply.error = "Could not load your local clan.";
 		return reply;
 	}
 	switch (q.op) {
+	case ClanOp::Accept:
+	case ClanOp::Leave:
+		reply.error = "Could not load clans from Steam.";
+		return reply;
 	case ClanOp::Tag:
 	case ClanOp::Role: {
 		const ClanResult status = q.op == ClanOp::Tag ? roster.SetTag(q.actor, q.tag) : roster.SetRole(q.actor, q.target, q.role);
@@ -121,7 +139,13 @@ WarDelivery ClanSendWar(uint64_t actor, bool start, const Json &body)
 	std::lock_guard<std::mutex> lock(g_registry);
 	std::string dir;
 	ClanRoster roster;
-	if (!Session(actor) || !Load(actor, dir, roster)) return WarDelivery::Retry;
+	if (!Session(actor) || !Folder(actor, dir)) return WarDelivery::Retry;
+	if (body.Get("media")) return LocalWarSend(dir, actor, {}, false, body);
+	if (body.Get("steamWar")) {
+		if (!steamclans::Enabled()) return WarDelivery::Retry;
+		return steamclans::Deliver(dir, actor, start, body);
+	}
+	if (!Load(actor, dir, roster)) return WarDelivery::Retry;
 	if (roster.clans.empty()) return WarDelivery::Rejected;
 	return LocalWarSend(dir, actor, roster, start, body);
 }

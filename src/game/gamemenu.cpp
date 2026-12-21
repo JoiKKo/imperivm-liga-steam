@@ -80,6 +80,21 @@ void *FindChild(void *dlg, int id, uintptr_t classAddr)
 	return reinterpret_cast<GetChild_t>((*reinterpret_cast<void ***>(dlg))[0x7c / 4])(dlg, nullptr, id, *reinterpret_cast<const char **>(classAddr));
 }
 
+bool LogicallyVisible(void *dlg, void *child)
+{
+	return HasFlags(child, kFlagVisible) || (dlg == g_coveredStatistics &&
+		std::find(g_hiddenStatsChildren.begin(), g_hiddenStatsChildren.end(), child) != g_hiddenStatsChildren.end());
+}
+
+void *StatisticsDialog()
+{
+	void *dlg = StatisticsOpen();
+#ifdef IMPERIVM_STEAM_LEAGUE
+	if (!dlg) dlg = EndMenuVisible();
+#endif
+	return dlg;
+}
+
 int ReadWide(void *text, wchar_t *out, int size)
 {
 	int count = 0;
@@ -114,7 +129,7 @@ void *StatisticsOpen() { return *reinterpret_cast<void **>(addr::kStatisticsDlg)
 
 StatisticsPaintArea CoveredStatistics()
 {
-	if (!g_coveredStatistics || g_coveredStatistics != StatisticsOpen()) return {};
+	if (!g_coveredStatistics || g_coveredStatistics != StatisticsDialog()) return {};
 	// The native window stores four inclusive screen coordinates.
 	const short *bounds = reinterpret_cast<const short *>(static_cast<const char *>(g_coveredStatistics) + 0x10);
 	return {g_coveredStatistics, bounds[0], bounds[1], bounds[2] + 1, bounds[3] + 1};
@@ -123,7 +138,7 @@ StatisticsPaintArea CoveredStatistics()
 void SetCoveredStatistics(void *dlg)
 {
 	if (!dlg && !g_coveredStatistics) return;
-	void *current = StatisticsOpen();
+	void *current = StatisticsDialog();
 	if (current != g_coveredStatistics) {
 		g_hiddenStatsChildren.clear();
 		g_coveredStatistics = nullptr;
@@ -172,7 +187,7 @@ NativeButtonState NativeButton(void *dlg, int id)
 	void *button = FindChild(dlg, id, addr::kClassNameCUIButton);
 	if (!button) return state;
 	state.exists = true;
-	state.visible = HasFlags(button, kFlagVisible);
+	state.visible = LogicallyVisible(dlg, button);
 	state.enabled = !HasFlags(button, kFlagDisabled) && !HasFlags(button, kFlagBusy);
 	return state;
 }
@@ -223,7 +238,7 @@ void ToggleGameMenu()
 std::string NativeText(void *dlg, int id)
 {
 	void *text = FindChild(dlg, id, addr::kClassNameCUITextW);
-	if (!text || !HasFlags(text, kFlagVisible)) return std::string();
+	if (!text || !LogicallyVisible(dlg, text)) return std::string();
 	wchar_t wide[kMaxText];
 	if (ReadWide(text, wide, kMaxText) == 0) return std::string();
 	char utf8[kMaxText * 3];

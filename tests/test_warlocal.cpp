@@ -115,12 +115,66 @@ void CheckLocal(const std::string &dir)
 	CHECK(!next.history.more && next.history.games.size() == 3);
 	if (!next.history.games.empty()) CHECK(next.history.games.front().id < query.before);
 }
+
+void CheckSteam(const std::string &dir)
+{
+	const uint64_t junior = me + 2, ally = me + 3;
+	ClanRoster roster;
+	roster.clans = {{me, "ROME", {ally, me + 4}, {}}, {other, "GAUL", {}, {junior}}};
+	Json start;
+	CHECK(Json::Parse(R"({"ticket":"WAR CLANS 1 ROME GAUL","ids":["76561198000000001","76561198000000002","76561198000000003","76561198000000004"]})", start));
+	start.Set("key", Json::MakeString(Key(20)));
+	start.Set("steamWar", Json::MakeString(start.GetString("ticket")));
+	Json end = Report(20, "victory");
+	end.Set("steamWar", Json::MakeString(start.GetString("ticket")));
+	Json players = *end.Get("players");
+	for (const auto id : {junior, ally}) {
+		Json p = players.arr[id == junior ? 1 : 0];
+		p.Set("steamId", Json::MakeString(std::to_string(id)));
+		players.arr.push_back(p);
+	}
+	end.Set("players", players);
+	const auto sent = WarDelivery::Sent, rejected = WarDelivery::Rejected;
+	ClanRoster frozen;
+	CHECK(!LocalWarSnapshot(dir, junior, end, frozen));
+	CHECK(LocalWarSend(dir, junior, roster, false, end) == rejected);
+	CHECK(LocalWarSend(dir, junior, roster, true, start) == sent);
+	CHECK(LocalWarSend(dir, junior, roster, true, start) == sent);
+	Json wrong = end;
+	wrong.Set("steamWar", Json::MakeString("WAR CLANS 0 ROME GAUL"));
+	CHECK(!LocalWarSnapshot(dir, junior, wrong, frozen));
+	CHECK(LocalWarSend(dir, junior, roster, false, wrong) == rejected);
+	wrong.Set("steamWar", Json::MakeString(""));
+	CHECK(!LocalWarSnapshot(dir, junior, wrong, frozen));
+	CHECK(!LocalWarSnapshot(dir, me, end, frozen));
+	players.arr.back().Set("steamId", Json::MakeString(std::to_string(me + 4)));
+	wrong = end;
+	wrong.Set("players", players);
+	CHECK(!LocalWarSnapshot(dir, junior, wrong, frozen));
+	CHECK(LocalWarSend(dir, junior, roster, false, wrong) == rejected);
+	roster.clans.clear();
+	CHECK(LocalWarSnapshot(dir, junior, end, frozen));
+	CHECK(frozen.Find(me + 4) == nullptr);
+	CHECK(frozen.clans.size() == 2 && frozen.clans[1].Role(junior) == ClanRole::Academy);
+	CHECK(LocalWarSend(dir, junior, frozen, false, end) == sent);
+	CHECK(LocalWarSnapshot(dir, junior, end, frozen));
+	auto page = LocalWarHistory(dir, {ClanOp::History, junior, other});
+	CHECK(page.error.empty() && page.history.games.size() == 1);
+	if (page.history.games.empty()) return;
+	const auto &game = page.history.games.front();
+	CHECK(game.tag == "GAUL" && game.result == "loss" && game.players.size() == 4);
+	if (game.players.size() != 4) return;
+	CHECK(game.players[0].tag == "ROME" && !game.players[0].own);
+	CHECK(game.players[3].tag == "GAUL" && game.players[3].own && game.players[3].academy);
+	CHECK(LocalWarHistory(dir, {ClanOp::History, junior, me}).history.games.empty());
+}
 }
 
 int main()
 {
 	const auto dir = test::TempDir("warlocal");
 	CheckLocal(dir);
+	CheckSteam(dir);
 	test::RemoveTree(dir);
 	return test::Summary("warlocal");
 }

@@ -7,6 +7,12 @@
 #include <string>
 
 #include "core/log.h"
+#ifdef IMPERIVM_STEAM_LEAGUE
+#include "core/leaguepalette.h"
+constexpr int kAllyPaletteMax = leaguepalette::kChoice;
+#else
+constexpr int kAllyPaletteMax = 2;
+#endif
 
 // The ally colours' presets, you, allies and enemies: blue, yellow and red; and for colour blindness, which keeps to the blue-yellow
 // axis and lightness that red-green colour blindness still tells apart (a purple would look blue to most of them), blue, light blue
@@ -73,10 +79,14 @@ struct Config {
 	bool crashFix = true;
 	int healthBarOwners = 0;
 	bool healthBarHeroesOnly = false;
-	// [Game] AllyColors: on this PC, the player blue, allies yellow and enemies red in the game (game/allycolors.h).
+	// [Game] AllyColors and AllyPalette affect only this PC. League leaves the player's three custom colours intact.
+#ifdef IMPERIVM_STEAM_LEAGUE
+	bool allyColors = true;
+	int allyPalette = leaguepalette::kChoice;
+#else
 	bool allyColors = false;
-	// [Game] AllyPalette: 0 classic, 1 for colour blindness, 2 the player's own; AllySelf, AllyAllies, AllyEnemies: the colours (0xRRGGBB).
 	int allyPalette = 0;
+#endif
 	uint32_t allyRgb[3] = {0x0000ff, 0xffff00, 0xff0000};
 	bool pauseInBackground = false;
 	// [Game] RespawnTimers: the time until the item sites seen have their item back (game/respawnsites.h).

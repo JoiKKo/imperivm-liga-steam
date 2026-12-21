@@ -33,6 +33,9 @@ void Admission()
 	CHECK(IsWarClans(room.Mode()));
 	CHECK_EQ(WarClansTags(room.Mode()), "ж∑ΩŦж · SPQR");
 	CHECK(!WarClansAcademy(room.Mode()));
+	CHECK(!room.HasLeaders({kLeader, kPlayer}));
+	CHECK(!room.HasLeaders({kPlayer, kRival}));
+	CHECK(room.HasLeaders({kLeader, kPlayer, kRival}));
 	for (uint64_t id : {kLeader, kPlayer, kRival}) CHECK(room.Allows(id));
 	for (uint64_t id : {kJunior, kReserve, kThird, kUnknown}) CHECK(!room.Allows(id));
 	CHECK(!room.Allows(0));
@@ -48,6 +51,7 @@ void Admission()
 	CHECK(r.SetRole(kLeader, kUnknown, ClanRole::Member) == ClanResult::Ok);
 	CHECK(room.Configure(r, kLeader, {kLeader}, false));
 	CHECK_EQ(WarClansTags(room.Mode()), "ж∑ΩŦж");
+	CHECK(room.HasLeaders({kLeader}));
 	CHECK(!room.Allows(kRival));
 	CHECK(!room.Allows(kPlayer));
 	CHECK(room.Allows(kUnknown));

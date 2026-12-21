@@ -9,6 +9,7 @@
 #include <iterator>
 
 #include "ui/fullscreen.h"
+#include "ui/endportrait.h"
 #include "ui/leagueui.h"
 #include "ui/warcapture.h"
 #include "ui/widgets.h"
@@ -580,16 +581,157 @@ int NoteHeight(const std::string &note)
 }
 }
 
+namespace {
+constexpr int kEndW = 960, kEndTop = 124, kEndRowH = 64, kEndPad = 16;
+constexpr int kEndWidths[] = {236, 98, 98, 104, 96, 98, 98, 100};
+constexpr COLORREF kLead = RGB(255, 242, 0), kWhite = RGB(255, 255, 255);
+constexpr UINT kCenter = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
+
+int EndTableHeight(const View &v) { return kEndTop + kEndRowH * static_cast<int>(v.end.rows.size()) + 8; }
+
+void PaintEndControls(Painter &p, const View &v)
+{
+	for (const Row &r : v.rows) {
+		if (r.id != kEndStatistics || !r.enabled) continue;
+		const int x = kEndW - 76;
+		const bool hot = p.Hover(x, 10, 30, 30, v.mouseX, v.mouseY);
+		p.Fill(x, 10, 30, 30, hot ? pal::buttonHover : pal::panel);
+		for (int i = 0; i < 3; ++i) p.Fill(x + 7 + 6 * i, 26 - i * 5, 4, 7 + i * 5, hot ? kWhite : pal::textDim);
+		p.AddHit(x, 10, 30, 30, kActButton, kEndStatistics);
+	}
+	const int x = kEndW - 44;
+	const bool hot = p.Hover(x, 10, 30, 30, v.mouseX, v.mouseY);
+	p.Fill(x, 10, 30, 30, hot ? pal::buttonHover : pal::panel);
+	PaintOrnament(p, kOrnamentBack, x + 7, 17, 16, 16, hot ? kWhite : pal::textDim);
+	p.AddHit(x, 10, 30, 30, kActEndToggle);
+}
+
+void PaintEndTable(Painter &p, const View &v)
+{
+	using namespace endstats;
+	const auto &rows = v.end.rows;
+	p.Frame(0, 0, kEndW, EndTableHeight(v), pal::panel);
+	SelectObject(p.dc, BrandFont(BrandFace::Display, 49, p.s));
+	p.TextCaps(162, 5, kEndW - 324, 58, v.end.title, kWhite, kCenter, 0);
+	SelectObject(p.dc, BrandFont(BrandFace::UiStrong, 18, p.s));
+	p.Text(16, 9, 142, 22, StatsFormatTime(v.end.clockMs), kWhite);
+	SelectObject(p.dc, BrandFont(BrandFace::UiStrong, 14, p.s));
+	p.Text(16, 33, 142, 22, v.title, kWhite);
+	PaintEndControls(p, v);
+
+	const std::string labels[] = {Tr("Player"), Tr("K / D"), Tr("Ratio"), Tr("Damage dealt in battle"),
+		Tr("Structures\ncaptured"), Tr("Highest\nlevel"), Tr("Gold\nused"), Tr("Food\nused")};
+	static_assert(std::size(labels) == std::size(kEndWidths));
+	SelectObject(p.dc, BrandFont(BrandFace::Display, 19, p.s));
+	int x = kEndPad;
+	for (int col = 0; col < 8; ++col) {
+		const int w = kEndWidths[col];
+		const auto split = labels[col].find('\n');
+		if (split != std::string::npos) p.TextCaps(x, 70, w, 24, labels[col].substr(0, split), kWhite, kCenter, 0);
+		p.TextCaps(x, 93, w, 24, split == std::string::npos ? labels[col] : labels[col].substr(split + 1), kWhite,
+			col ? kCenter : DT_LEFT | DT_VCENTER | DT_SINGLELINE, 0);
+		x += w;
+	}
+	int y = kEndTop;
+	const auto rule = [&] { PaintTint(p, kEndPad, y, kEndW - 2 * kEndPad, 1, kWhite, 70); };
+	rule();
+	for (const endstats::Row &row : rows) {
+		const auto &s = row.sample.values;
+		const auto ink = [&](Column col) { return Leads(rows, row, col) ? kLead : kWhite; };
+		const auto value = [&](Column col) { return Grouped(static_cast<int>(Value(row, col))); };
+		const COLORREF color = ColorOf(row.player);
+		if (row.portrait) PaintEndPortrait(p, *row.portrait, kEndPad, y + 5, 48);
+		else {
+			p.Fill(kEndPad, y + 5, 48, 48, pal::well);
+			p.Frame(kEndPad, y + 5, 48, 48, color);
+			SelectObject(p.dc, BrandFont(BrandFace::Display, 30, p.s));
+			p.Text(kEndPad, y + 5, 48, 48, std::to_string(row.player.index + 1), kWhite, kCenter);
+		}
+		const int nameX = kEndPad + 52;
+		SelectObject(p.dc, BrandFont(BrandFace::UiStrong, 17, p.s));
+		TextAsIs(p, nameX, y + 5, kEndWidths[0] - 54, 22, row.player.name, kWhite);
+		p.Fill(nameX, y + 29, 18, 18, color);
+		SelectObject(p.dc, BrandFont(BrandFace::UiStrong, 13, p.s));
+		const std::string civ = row.civilization.empty() ? "—" : row.civilization;
+		const int civWidth = kEndWidths[0] - 80 - (row.mvp ? 46 : 0);
+		TextAsIs(p, nameX + 23, y + 25, civWidth, 25, civ, kWhite);
+		if (row.mvp) p.Text(nameX + 28 + std::min(civWidth, p.TextWidth(civ)), y + 25, 45, 25, Tr("[MVP]"), kLead);
+
+		SelectObject(p.dc, BrandFont(BrandFace::UiStrong, 15, p.s));
+		x = kEndPad + kEndWidths[0];
+		const int mid = x + kEndWidths[1] / 2;
+		if (row.recorded) {
+			p.Text(mid - 47, y, 42, 54, value(Kills), ink(Kills), DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+			p.Text(mid - 5, y, 10, 54, "/", kWhite, kCenter);
+			p.Text(mid + 5, y, 42, 54, value(Losses), ink(Losses));
+		}
+		else p.Text(x, y, kEndWidths[1], 54, "—", kWhite, kCenter);
+		x += kEndWidths[1];
+		int col = 2;
+		for (Column field : {KillRatio, Damage, Captures, Level, Gold, Food}) {
+			const auto text = field == KillRatio ? (row.recorded ? Ratio(s[kStatKilled], s[kStatLost]) : "—") : value(field);
+			p.Text(x + 2, y, kEndWidths[col] - 4, 54, text, ink(field), kCenter);
+			x += kEndWidths[col++];
+		}
+		y += kEndRowH - 12;
+		rule();
+		y += 12;
+	}
+}
+}
+
+bool BeginEndTable(PanelRender &r, const View &v, bool cleanFrame)
+{
+	const int h = EndTableHeight(v);
+	if (r.w <= 16 || r.h <= 16) return false;
+	const float scale = std::min({(r.w - 16) / static_cast<float>(kEndW), (r.h - 16) / static_cast<float>(h),
+		std::max(0.71f, r.w / 1920.0f)});
+	if (!r.Begin(kEndW, h, 16, false, scale)) return false;
+	r.p.Fill(0, 0, kEndW, h, RGB(14, 11, 8));
+	int y = kEndTop;
+	for (const auto &row : v.end.rows) {
+		for (int i = 0; i < 48; ++i) {
+			const int weight = 48 - i;
+			const auto shade = [weight](int c) { return static_cast<BYTE>(12 + (c * weight) / 132); };
+			const auto rgb = row.player.rgb;
+			r.p.Fill(kEndPad + i * 5, y + 1, 5, 51, RGB(shade(rgb >> 16 & 255), shade(rgb >> 8 & 255), shade(rgb & 255)));
+		}
+		y += kEndRowH;
+	}
+	// The GPU draws the zoomed world after the UI. Keep the glass translucent on both paths.
+	r.End(cleanFrame ? 146 : 255);
+	for (int j = 0; j < r.ph; ++j) {
+		const auto *src = r.buf + static_cast<size_t>(j + r.oy) * r.w + r.ox;
+		std::copy_n(src, r.pw, r.canvas.bits + static_cast<size_t>(j) * r.pw);
+	}
+	return true;
+}
+
+void FinishEndTable(PanelRender &r)
+{
+	GdiFlush();
+	for (int y = 0; y < r.ph; ++y) {
+		const auto *src = r.canvas.bits + static_cast<size_t>(y) * r.pw;
+		auto *dst = r.buf + static_cast<size_t>(y + r.oy) * r.w + r.ox;
+		for (int x = 0; x < r.pw; ++x) {
+			if ((src[x] ^ dst[x]) & 0x00ffffff) dst[x] = src[x] | 0xff000000;
+		}
+	}
+}
+
 int MenuHeight(const View &v)
 {
+	if (v.ShowEndTable()) return EndTableHeight(v);
 	int h = kWindowHeaderH + kBottomPad - kButtonGap;
 	for (const std::string &note : v.notes) h += NoteHeight(note);
 	for (const Row &r : v.rows) h += kButtonH + kButtonGap + (r.startsGroup ? kGroupGap : 0);
+	if (!v.end.rows.empty()) h += kButtonH + kButtonGap;
 	return h;
 }
 
 void PaintMenu(Painter &p, const View &v)
 {
+	if (v.ShowEndTable()) return PaintEndTable(p, v);
 	PaintWindowCard(p, kMenuW, MenuHeight(v));
 	int y = PaintWindowHeading(p, kMenuW, v.title, std::string(), {}, 0, v.mouseX, v.mouseY, kWindowHeaderH, v.titleSpacing);
 	for (const std::string &note : v.notes) {
@@ -597,6 +739,10 @@ void PaintMenu(Painter &p, const View &v)
 		const int noteH = NoteHeight(note);
 		DrawCentered(p, p.R(kMarginX - 10, y, kMenuW - (kMarginX - 10) * 2, noteH - 6), note, pal::text);
 		y += noteH;
+	}
+	if (!v.end.rows.empty()) {
+		p.Button(kMarginX, y, kMenuW - kMarginX * 2, kButtonH, Tr("Summary"), kActEndToggle, 0, v.mouseX, v.mouseY);
+		y += kButtonH + kButtonGap;
 	}
 	for (const Row &r : v.rows) {
 		if (r.startsGroup) y += kGroupGap;

@@ -7,6 +7,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "core/clanroster.h"
 
@@ -16,13 +17,16 @@ struct WarClans {
 
 	bool Configure(const ClanRoster &roster, uint64_t host, const std::set<uint64_t> &leaders, bool academy);
 	bool Allows(uint64_t id) const;
+	bool HasLeaders(const std::set<uint64_t> &players) const;
 	std::string Mode() const;
 
 private:
 	std::shared_ptr<const std::set<uint64_t>> allowed;
+	std::set<uint64_t> required;
 	std::string mode;
 };
 
 bool IsWarClans(const std::string &mode);
+std::vector<std::string> WarClanList(const std::string &mode);
 std::string WarClansTags(const std::string &mode);
 bool WarClansAcademy(const std::string &mode);

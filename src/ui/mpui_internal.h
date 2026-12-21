@@ -83,6 +83,7 @@ enum Action {
 	kWarOpen, kWarAcademy, kWarApply, kWarOff, kWarRefresh,
 	kWarHistory, kWarDetail, kWarHistoryBack, kWarOlder, kWarNewer, kWarLatest,
 	kWarScreenshot, kWarReplay, kWarMapZoom,
+	kClanTab, kClanAccept, kClanLeave, kWarOpponent,
 };
 
 typedef int(__cdecl *HostGame_t)(int, unsigned, int);
@@ -342,6 +343,8 @@ struct WarHistoryPanel {
 struct ClanPanel {
 	uint64_t me = 0;
 	Clan clan;
+	std::shared_ptr<const ClanDirectory> directory;
+	bool standings = false, confirmLeave = false;
 	WarHistoryPanel history;
 	std::string tag, account, notice;
 	bool error = false, unreadable = false, loading = false;
@@ -350,7 +353,7 @@ struct ClanPanel {
 
 struct WarPanel {
 	std::shared_ptr<const ClanDirectory> directory;
-	uint64_t me = 0;
+	uint64_t me = 0, opponent = 0;
 	bool enabled = false, academy = false, loading = false;
 	std::string error;
 	unsigned request = 0;
@@ -800,9 +803,9 @@ void PaintWarHistory(Painter &p, const State &st);
 void RequestWarHistory();
 void RequestWarFile(bool replay);
 void PaintWar(Painter &p, const State &st);
-void WarAction(int action);
+void WarAction(int action, int arg = 0);
 void RequestWarDirectory();
-void RequestClanEdit(int action);
+void RequestClanEdit(int action, uint64_t target = 0);
 void ClanFrame();
 bool PrepareWarRoom(OnlineCreateSettings &settings);
 // The first visit to Ranked or Tournaments of a player who is not linked offers to link the account (see LeagueOfferLinkNow).

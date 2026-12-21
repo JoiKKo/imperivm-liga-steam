@@ -8,13 +8,14 @@
 #include <vector>
 
 #include "game/gamestats.h"
+#include "game/endstats.h"
 #include "ui/uikit.h"
 
 namespace ui { struct PanelRender; }
 
 namespace gamemenuui {
 
-enum Action { kActNone, kActButton, kActYes, kActNo, kActCategory, kActView, kActMetric, kActZoomOut, kActGroup, kActPlayer, kActChartArea };
+enum Action { kActNone, kActButton, kActYes, kActNo, kActCategory, kActView, kActMetric, kActZoomOut, kActGroup, kActPlayer, kActChartArea, kActEndToggle };
 enum StatsViewKind { kViewSummary, kViewPlayers, kViewTeams };
 
 struct Row {
@@ -40,6 +41,9 @@ struct View {
 	int titleSpacing = 6;
 	std::vector<std::string> notes;
 	std::vector<Row> rows;
+	endstats::Summary end;
+	bool endMenu = false;
+	bool ShowEndTable() const { return !endMenu && !end.rows.empty(); }
 	std::string question;
 	StatsFilters stats;
 	std::vector<int> statsPlayers;
@@ -50,7 +54,10 @@ struct View {
 
 constexpr int kMenuW = 460, kConfirmW = 560, kConfirmH = 220, kStatsW = 1040, kStatsH = 680;
 constexpr int kStatsClose = 8;
+constexpr int kEndStatistics = 0x1005;
 
+bool BeginEndTable(ui::PanelRender &r, const View &v, bool cleanFrame = true);
+void FinishEndTable(ui::PanelRender &r);
 int MenuHeight(const View &v);
 void PaintMenu(ui::Painter &p, const View &v);
 void PaintConfirm(ui::Painter &p, const View &v);

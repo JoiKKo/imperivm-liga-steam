@@ -4,14 +4,17 @@
 #include <windows.h>
 
 #include "core/log.h"
+#include "hooks/gameload.h"
 #include "mods/mods.h"
 #include "mods/modvars.h"
 #include "game/scriptevents.h"
+#include "game/settlementstats.h"
 #include "game/gamelayout.h"
 #include "game/i1engine.h"
 #include "game/gamehook.h"
 
 #include <atomic>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include "addr/state.h"
@@ -34,6 +37,8 @@ typedef void(__fastcall *SettlementSetPlayer_t)(void *self, void *edx, int playe
 typedef void(__cdecl *DeclareDefeated_t)(void *players);
 SettlementSetPlayer_t g_origSettlementSetPlayer = nullptr;
 DeclareDefeated_t g_origDeclareDefeated = nullptr;
+SettlementStats g_settlements;
+bool g_countSettlements = false;
 
 struct Event {
 	const char *name;
@@ -181,6 +186,38 @@ bool GameRunning()
 	return game && Field<int>(game, layout::kGameClock) > 0;
 }
 
+void StartSettlementStats()
+{
+	g_settlements = {};
+	if (!g_countSettlements || *reinterpret_cast<int *>(addr::kLoadingSavedGame) || *reinterpret_cast<int *>(addr::kEditorMode) ||
+		reinterpret_cast<int(__cdecl *)()>(addr::kIsDemoPlayback)()) return;
+	g_settlements.Start(*reinterpret_cast<void **>(addr::kGame), *reinterpret_cast<void **>(addr::kMap));
+}
+
+void NoteSettlement(const char *settlement, uint16_t handle, int previous, int player)
+{
+	if (player < 0 || player >= layout::kFirstIndependent) return;
+	__try {
+		const char *game = *reinterpret_cast<const char *const *>(addr::kGame);
+		const void *map = *reinterpret_cast<void **>(addr::kMap);
+		const uint32_t clock = game ? Field<uint32_t>(game, layout::kGameClock) : 0;
+		if (!g_settlements.Current(game, map, clock) || *reinterpret_cast<int *>(addr::kLoadingSavedGame)) {
+			g_settlements = {};
+			return;
+		}
+		const char *owner = layout::PlayerAt(game, player);
+		if (layout::IsNobody(owner, player) || Field<int>(owner, layout::kPlayerControl) == 4) return;
+		// The requested owner is only evidence after SetPlayer actually transferred the same central building.
+		const void *building = reinterpret_cast<void *const *>(addr::kHandleTable)[handle];
+		const bool confirmed = building && Field<uint16_t>(building, 8) == handle && Field<uint16_t>(settlement, 0x8c) == handle &&
+			Field<const char *>(settlement, 0x90) == owner && Field<int>(owner, layout::kPlayerId) == player;
+		g_settlements.Transfer(previous, player, clock, confirmed);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		g_settlements = {};
+	}
+}
+
 void __fastcall HookSettlementSetPlayer(void *self, void *edx, int newPlayer)
 {
 	char *s = static_cast<char *>(self);
@@ -189,6 +226,7 @@ void __fastcall HookSettlementSetPlayer(void *self, void *edx, int newPlayer)
 	const unsigned short building = *reinterpret_cast<unsigned short *>(s + 0x8c);
 	g_origSettlementSetPlayer(self, edx, newPlayer);
 	if (oldPlayer == newPlayer || building == 0xffff || !GameRunning()) return;
+	NoteSettlement(s, building, oldPlayer, newPlayer);
 	const unsigned w[4] = {building, 0u, static_cast<unsigned>(oldPlayer >= 0 && oldPlayer < 16 ? oldPlayer + 1 : 0),
 		static_cast<unsigned>(newPlayer >= 0 && newPlayer < 16 ? newPlayer + 1 : 0)};
 	FireWords(g_onCapture, w, 4);
@@ -227,9 +265,28 @@ void __fastcall HookStartVictory(void *map)
 {
 	ModVarsClear();
 	g_origStartVictory(map);
+	StartSettlementStats();
 	RunEvent(map, kOnGameStart);
 }
 
+}
+
+int GameSettlementsTaken(int player)
+{
+	const int taken = g_settlements.Taken(player);
+	if (taken < 0) return -1;
+	__try {
+		const char *game = *reinterpret_cast<const char *const *>(addr::kGame);
+		const void *map = *reinterpret_cast<void **>(addr::kMap);
+		if (!game || *reinterpret_cast<int *>(addr::kLoadingSavedGame) ||
+			!g_settlements.Current(game, map, Field<uint32_t>(game, layout::kGameClock))) return -1;
+		const char *seat = layout::PlayerAt(game, player);
+		if (layout::IsNobody(seat, player) || Field<int>(seat, layout::kPlayerControl) == 4 || Field<int>(seat, layout::kPlayerId) != player) return -1;
+		return taken;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return -1;
+	}
 }
 
 void InstallScriptEvents(bool knownExe)
@@ -247,6 +304,11 @@ void InstallScriptEvents(bool knownExe)
 	}
 	if (!HookFunction(addr::kSettlementSetPlayer, &HookSettlementSetPlayer, &g_origSettlementSetPlayer)) {
 		LogE("script", "events: could not hook Settlement::SetPlayer (OnSettlementCaptured will not be available)");
+	}
+	else if (InstallGameLoadHook(knownExe)) {
+		// The saved game does not carry the ownership changes that preceded it.
+		OnGameLoaded([](int) { g_settlements = {}; });
+		g_countSettlements = true;
 	}
 	if (!HookFunction(addr::kDeclareDefeated, &HookDeclareDefeated, &g_origDeclareDefeated)) {
 		LogE("script", "events: could not hook DeclarePlayersDefeated (OnPlayerDefeated will not be available)");

@@ -3,6 +3,7 @@
 // Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "ui/gamemenuui.h"
 
+#include <algorithm>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -14,8 +15,13 @@
 #include "game/gamemenu.h"
 #include "game/gamestats.h"
 #include "game/options.h"
+#include "game/enddetails.h"
+#include "game/settlementstats.h"
+#include "mods/modvars.h"
+#include "net/spectator.h"
 #include "net/warmedia.h"
 #include "ui/clans.h"
+#include "ui/endportrait.h"
 #include "ui/fullscreen.h"
 #include "ui/gamemenuui_view.h"
 #include "ui/matchseats.h"
@@ -52,7 +58,7 @@ const RowSpec kMenuRows[] = {
 
 const RowSpec kEndRows[] = {
 	{kNativeBack, "Continue", true, false},
-	{0x1005, "Statistics", false, false},
+	{kEndStatistics, "Statistics", false, false},
 	{0x1001, "Load game", false, false},
 	{0x1002, "Save game", false, false},
 	{0x1003, "Options", false, false},
@@ -183,12 +189,60 @@ void ApplyStatsClick(StatsFilters &f, int action, int arg)
 	}
 }
 
+#ifdef IMPERIVM_STEAM_LEAGUE
+void ReadEndSummary(View &v)
+{
+	std::vector<StatsLivePlayer> live;
+	if (!GameStatsLive(live, v.end.clockMs)) return;
+	const bool watching = SpectatorViewing() || GameStatsIsReplay();
+	const auto result = endstats::LocalResult(live, watching);
+	if (result == endstats::Result::Victory) v.title = Tr("YOU WON");
+	else if (result == endstats::Result::Defeat) v.title = Tr("YOU LOST");
+	else if (watching) v.title = Tr("Summary");
+
+	StatSample samples[kStatMaxPlayers];
+	bool recorded[kStatMaxPlayers] = {};
+	if (!GameStatsReadAll(samples, recorded)) return;
+	v.end.title = EndGameTitle();
+	if (v.end.title.empty()) v.end.title = Tr("Summary");
+	const MatchSeatIds seats = ReadMatchSeats();
+	for (const auto &player : live) {
+		const int i = player.info.index;
+		if (!player.playable || i < 0 || i >= 8) continue;
+		endstats::Row r;
+		r.player = player.info;
+		if (watching) r.player.local = false;
+		if (r.player.human) r.player.name = ClanDisplayName(seats.For(i), r.player.name);
+		if (r.player.name.empty()) r.player.name = TrFmt("Player %s", {std::to_string(i + 1)});
+		r.result = endstats::Outcome(player.state);
+		r.civilization = EndPlayerCivilization(i);
+		r.recorded = recorded[i];
+		if (r.recorded) {
+			r.sample = samples[i];
+			const std::string n = std::to_string(i + 1);
+			if (ModVarsHas("EEE_kills" + n) && ModVarsHas("EEE_deaths" + n)) {
+				r.sample.values[kStatKilled] = std::max(0, ModVarsGet("EEE_kills" + n));
+				r.sample.values[kStatLost] = std::max(0, ModVarsGet("EEE_deaths" + n));
+			}
+		}
+		r.settlements = GameSettlementsTaken(i);
+		GameRecordFacts facts;
+		if (GameStatsRecordOf(i, facts) && !facts.bestUnit.empty()) r.portrait = EndPortrait(facts.bestUnit);
+		v.end.rows.push_back(std::move(r));
+	}
+	endstats::MarkMvp(v.end.rows);
+}
+#endif
+
 void ReadEndMenu(void *dlg, View &v)
 {
 	v.title = NativeText(dlg, kTitleId);
 	if (v.title.empty()) v.title = "MENU";
 	v.titleSpacing = 1;
 	v.rows = ReadRows(dlg, kEndRows, true);
+#ifdef IMPERIVM_STEAM_LEAGUE
+	Guard("match summary", [&] { ReadEndSummary(v); });
+#endif
 	if (GameHasSeveralHumans()) {
 		for (Row &row : v.rows) {
 			if (row.id == kNativeLoad) row.enabled = false;
@@ -246,8 +300,11 @@ void GameMenuUiGameTick(bool rendererAvailable)
 			opened = screen == kScreenStats;
 		}
 	}
-	SetCoveredStatistics(covered ? dlg : nullptr);
 	if (rendererAvailable && (screen == kScreenMenu || screen == kScreenConfirm || screen == kScreenEnd)) HideNativeDialog(dlg, screen == kScreenEnd);
+#ifdef IMPERIVM_STEAM_LEAGUE
+	if (rendererAvailable && screen == kScreenEnd) covered = true;
+#endif
+	SetCoveredStatistics(covered ? dlg : nullptr);
 	if (!refresh) return;
 	const StatsFilters opening = opened ? OpeningFilters() : StatsFilters();
 	View fresh;
@@ -262,6 +319,7 @@ void GameMenuUiGameTick(bool rendererAvailable)
 	fresh.mouseX = g_s.view.mouseX;
 	fresh.mouseY = g_s.view.mouseY;
 	fresh.stats = opened ? opening : g_s.view.stats;
+	if (screen == kScreenEnd && screen == g_s.screen && g_s.dlg == dlg) fresh.endMenu = g_s.view.endMenu;
 	g_s.screen = screen;
 	g_s.dlg = dlg;
 	g_s.view = std::move(fresh);
@@ -279,6 +337,7 @@ void GameMenuUiSyncStatisticsControls()
 	void *ready = nullptr;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
+		if (g_s.screen == kScreenEnd) return;
 		if (g_s.screen == kScreenStats && !g_s.hits.empty()) ready = g_s.dlg;
 	}
 	if (ready) {
@@ -310,8 +369,8 @@ void GameMenuUiDraw(uint32_t *buf, int w, int h, void *coveredStats)
 	const int designW = screen == kScreenConfirm ? kConfirmW : screen == kScreenStats ? kStatsW : kMenuW;
 	const int designH = screen == kScreenConfirm ? kConfirmH : screen == kScreenStats ? kStatsH : MenuHeight(view);
 	PanelRender r(g_canvas, buf, w, h);
-	// The opaque end menu does not need the game pixels that BeginWindow copies under translucent panels.
-	const bool began = screen == kScreenEnd ? r.Begin(designW, designH, 16) :
+	const bool began = screen == kScreenEnd && view.ShowEndTable() ? BeginEndTable(r, view, coveredStats == dlg) :
+		screen == kScreenEnd ? r.Begin(designW, designH, 16) :
 		screen == kScreenStats ? BeginStatisticsWindow(r, view) : BeginWindow(r, designW, designH, 16);
 	if (!began) {
 		std::lock_guard<std::mutex> lock(g_lock);
@@ -328,7 +387,10 @@ void GameMenuUiDraw(uint32_t *buf, int w, int h, void *coveredStats)
 	else PaintMenu(r.p, view);
 	// Only blend over a game frame captured after the native statistics controls were hidden.
 	const bool present = screen != kScreenStats || coveredStats == dlg;
-	if (present) r.End();
+	if (present) {
+		if (view.ShowEndTable()) FinishEndTable(r);
+		else r.End();
+	}
 	std::lock_guard<std::mutex> lock(g_lock);
 	if (g_s.screen == screen && g_s.dlg == dlg) {
 		if (screen == kScreenStats && g_s.hits.empty() && !r.hits.empty()) MpUiWakeGameThread();
@@ -388,6 +450,10 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 			g_s.view.stats.dragLeft = rect.left;
 			g_s.view.stats.dragRight = rect.right;
 		}
+		else if (action == kActEndToggle && screen == kScreenEnd) {
+			g_s.view.endMenu = !g_s.view.endMenu;
+			g_s.hits.clear();
+		}
 		else if (action == kActButton) clickId = arg;
 		else if (action == kActYes) clickId = kNativeYes;
 		else if (action == kActNo) clickId = kNativeNo;
@@ -407,6 +473,14 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 	case WM_KEYUP:
 		if (wp == VK_ESCAPE && g_escArmed) {
 			g_escArmed = false;
+			if (screen == kScreenEnd) {
+				std::lock_guard<std::mutex> lock(g_lock);
+				if (g_s.view.ShowEndTable()) {
+					g_s.view.endMenu = true;
+					g_s.hits.clear();
+					break;
+				}
+			}
 			clickId = EscapeButton(screen, dlg);
 		}
 		else if (wp == VK_RETURN && g_enterArmed) {
@@ -421,7 +495,7 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		break;
 	}
 	// The game's dialog can close itself and call back into the mod: no lock here.
-	if (screen == kScreenStats && clickId == kStatsClose) SetCoveredStatistics(nullptr);
+	if ((screen == kScreenStats && clickId == kStatsClose) || (screen == kScreenEnd && clickId)) SetCoveredStatistics(nullptr);
 	if (clickId == kNativeLoad && screen == kScreenEnd) EndMenuLoadGame(dlg);
 	else if (clickId) NativeButtonClick(dlg, clickId);
 	// The game closed the end menu to open the statistics, and this is the way back to it.

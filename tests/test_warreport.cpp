@@ -74,6 +74,59 @@ void Report()
 	CHECK(body().type == Json::Null);
 }
 
+void ClanOutcome()
+{
+	ClanRoster roster;
+	roster.clans = {{kMe, "ROME", {kMe + 2, kMe + 4}, {kMe + 6}}, {kThem, "GAUL", {kMe + 3, kMe + 5}, {kMe + 7}}};
+	LeagueReport r = Match();
+	uint64_t opponent = 0;
+	bool won = false;
+	const auto body = [&] { return WarReportBody(22, kStart, kMe, r, true); };
+	const auto ranked = [&](uint64_t actor, bool academy = false) { return WarClanOutcome(body(), roster, academy, actor, opponent, won); };
+	CHECK(ranked(kMe) && won && opponent == kThem);
+	CHECK(ranked(kThem) && !won && opponent == kMe);
+	r.endedBy = "surrender";
+	CHECK(ranked(kMe) && won);
+	r.endedBy = "desync";
+	CHECK(!ranked(kMe) && !won && !opponent);
+	r = Match();
+	CHECK(!WarClanOutcome(WarReportBody(22, kStart, kMe, r, false), roster, false, kMe, opponent, won));
+	Json practice = body();
+	practice.Set("unranked", Json::MakeBool(true));
+	CHECK(!WarClanOutcome(practice, roster, false, kMe, opponent, won));
+	r.players[1].team = 1;
+	CHECK(!ranked(kMe));
+	r.players[1].team = 2;
+	for (const char *invalid : {"win", "left"}) {
+		r.players[1].result = invalid;
+		CHECK(!ranked(kMe));
+	}
+	r = Match();
+	r.players[1].steamId = std::to_string(kMe + 3);
+	CHECK(!ranked(kMe));
+	r = Match();
+	for (int i = 2; i < 8; ++i) {
+		auto p = r.players[i % 2];
+		p.steamId = std::to_string(kMe + i);
+		r.players.push_back(p);
+		CHECK(ranked(kMe, true) == (i % 2 == 1));
+	}
+	CHECK(!ranked(kMe));
+	CHECK(!ranked(kMe + 2, true));
+	CHECK(ranked(kThem, true) && !won && opponent == kMe);
+	r.players[2].result = "loss";
+	CHECK(!ranked(kMe, true));
+	r.players[2].result = "win";
+	r.players[2].team = 2;
+	CHECK(!ranked(kMe, true));
+	r.players[2].team = 1;
+	r.players[2].steamId = std::to_string(kMe + 12);
+	CHECK(!ranked(kMe, true));
+	r = Match();
+	roster.clans.pop_back();
+	CHECK(!ranked(kMe));
+}
+
 void Queue()
 {
 	std::vector<LeagueQueuedReport> queue;
@@ -115,6 +168,10 @@ void Queue()
 	CHECK_EQ(WarQueueDue(queue, kMe, kStart), 2);
 	queue.back().nextAt = kStart + 1;
 	CHECK_EQ(WarQueueDue(queue, kMe, kStart), -1);
+	queue.back().body.Set("steamWar", Json::MakeString("WAR CLANS 0 Roma Galia"));
+	CHECK_EQ(WarQueueDue(queue, kMe, kStart), -1);
+	queue.back().tries = 1;
+	CHECK_EQ(WarQueueDue(queue, kMe, kStart), 0);
 	queue.pop_back();
 	CHECK_EQ(WarQueueDue(queue, kMe, kStart), 0);
 }
@@ -125,6 +182,7 @@ int main()
 {
 	Start();
 	Report();
+	ClanOutcome();
 	Queue();
 	return test::Summary("warreport");
 }

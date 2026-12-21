@@ -113,6 +113,9 @@ StartBlock StartBlocker(const State &st, const GameRoomSnapshot &g)
 	int humans = 0;
 	for (const GameRoomSlot &s : g.slots) humans += s.used && s.type == 3 ? 1 : 0;
 	if (!st.lan && !WarRoomCanStart(st.room, humans)) {
+		if (st.war.enabled && st.war.opponent) {
+			return {Tr("Checking roster..."), Tr("Both leaders must play. Ranked wars require equal teams of 1 to 4 players, one clan per side and no AI.")};
+		}
 		return {Tr("Checking roster..."), Tr("WAR CLANS is checking the Steam accounts in the room.")};
 	}
 	// A cup match is played by all of its players: the room's countdown does not start one alone (every player gets ready on entering).
@@ -392,8 +395,9 @@ std::array<int, kTeamColorSlots> CachedTeamColors(const uint32_t (&palette)[kTea
 uint32_t CustomColorOf(const State &st, const GameRoomSnapshot &g, int slot)
 {
 	if (slot < 0 || slot >= 8) return 0;
-	if (g.online && !g.host) return slot < static_cast<int>(st.room.info.customColors.size()) ? st.room.info.customColors[slot] : 0;
-	return st.customColors[slot];
+	uint32_t rgb = st.customColors[slot];
+	if (g.online && !g.host) rgb = slot < static_cast<int>(st.room.info.customColors.size()) ? st.room.info.customColors[slot] : 0;
+	return rgb && IsReservedCustomColor(rgb) && !TeamColorsOn(st, g) ? 0 : rgb;
 }
 
 COLORREF SlotColor(const State &st, const GameRoomSnapshot &g, int slot)
@@ -422,7 +426,7 @@ int CloserSlot(const State &st, const GameRoomSnapshot &g, int slot, uint32_t rg
 bool UseCustomColor(State &st, int slot, uint32_t rgb)
 {
 	const GameRoomSnapshot &g = st.game;
-	if (slot < 0 || slot >= 8 || !rgb || IsReservedPlayerColor(rgb)) return false;
+	if (slot < 0 || slot >= 8 || IsReservedCustomColor(rgb)) return false;
 	const int other = CloserSlot(st, g, slot, rgb);
 	if (other >= 0) {
 		ModUiToast(TrFmt("Too close to the colour of %s: pick another one.", {g.slots[other].name.empty() ? Tr("another player") : g.slots[other].name}), true);
@@ -450,7 +454,7 @@ void CustomColorsStep(State &st, const GameRoomSnapshot &g)
 		while (SteamTakeColorRequest(slot, rgb)) {
 			if (slot < 0 || slot >= 8 || !g.slots[slot].used) continue;
 			// Zero restores the preset when a guest clears a custom colour.
-			if (rgb && (IsReservedPlayerColor(rgb) || CloserSlot(st, g, slot, rgb) >= 0)) continue;
+			if (rgb && (IsReservedCustomColor(rgb) || CloserSlot(st, g, slot, rgb) >= 0)) continue;
 			st.customColors[slot] = rgb;
 		}
 		// A slot left empty has the game's colour again; under the team colours each player shows a shade of their team's colour.
@@ -466,7 +470,7 @@ void CustomColorsStep(State &st, const GameRoomSnapshot &g)
 		}
 		else {
 			for (int i = 0; i < 8; i++) {
-				if (!g.slots[i].used) st.customColors[i] = 0;
+				if (!g.slots[i].used || IsReservedCustomColor(st.customColors[i])) st.customColors[i] = 0;
 			}
 		}
 		if (g.online && st.room.id) {

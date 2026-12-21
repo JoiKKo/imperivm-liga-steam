@@ -28,6 +28,7 @@ struct WarGame {
 	std::string tag, map, endedBy, result;
 	std::vector<WarPlayer> players;
 	WarFile screenshot, replay;
+	bool publicSummary = false;
 };
 
 struct WarHistory {

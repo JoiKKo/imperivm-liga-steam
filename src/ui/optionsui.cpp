@@ -254,27 +254,25 @@ Values ReadNative()
 	return v;
 }
 
-// The update panel only draws on the main menu, which is hidden while this screen is open, so the result goes in the row.
 void SetUpdateStatus(Values &v)
 {
 	const UpdaterInfo info = UpdaterGetInfo();
 	std::string text;
 	switch (info.state) {
-	case UpdaterInfo::kAvailable: text = TrFmt("Version %s is out: see the main menu", {info.newVersion}); break;
+	case UpdaterInfo::kAvailable: text = UpdaterManualOnly() ? TrFmt("Update to %s", {info.newVersion}) : TrFmt("Version %s is out: see the main menu", {info.newVersion}); break;
 	case UpdaterInfo::kDownloading: text = TrFmt("Downloading %s...", {info.visuals ? Tr("missing artwork") : info.newVersion}) + " " + std::to_string(info.percent) + " %"; break;
 	case UpdaterInfo::kReady: text = info.visuals ? Tr("Artwork installed. Restart the game.") : TrFmt("Version %s installed: restart the game", {info.newVersion}); break;
-	case UpdaterInfo::kFailed: text = Tr("Couldn't update: see the main menu"); break;
+	case UpdaterInfo::kFailed: text = UpdaterManualOnly() ? Tr("Couldn't update") : Tr("Couldn't update: see the main menu"); break;
 	default:
 		if (info.check == UpdaterInfo::kChecking) text = Tr("Checking...");
 		else if (info.check == UpdaterInfo::kUpToDate) text = Tr("You have the latest version");
 		else if (info.check == UpdaterInfo::kCheckFailed) text = Tr("Couldn't check. Try again later");
 #ifdef IMPERIVM_STEAM_LEAGUE
-		else if (info.check == UpdaterInfo::kPrivate) v.texts[kOpenPrivateRelease] = Tr("Access required. Click again to open GitHub.");
+		else if (info.check == UpdaterInfo::kPrivate) text = Tr("The update is not accessible. Check your access on GitHub.");
 #endif
 		break;
 	}
 	v.texts[kCheckUpdates] = text;
-	v.disabled[kResetChatPlace] = !ChatUiPositionMoved();
 	v.disabled[kCheckUpdates] = info.check == UpdaterInfo::kChecking || info.state == UpdaterInfo::kDownloading || info.state == UpdaterInfo::kReady;
 }
 
@@ -322,7 +320,7 @@ void Refresh(bool setBaseline = false)
 	void *dlg = OptionsDialogOpen();
 	if (!dlg) return;
 	Values fresh = ReadNative();
-	SetUpdateStatus(fresh);
+	fresh.disabled[kResetChatPlace] = !ChatUiPositionMoved();
 	std::lock_guard<std::mutex> lock(g_lock);
 	if (g_s.dlg != dlg) {
 		g_s = State();
@@ -366,7 +364,7 @@ void CommitExtras(const Values &v)
 	const auto bars = v.combos.find(kHealthBars);
 	if (bars != v.combos.end()) c.healthBarOwners = bars->second;
 	const auto palette = v.combos.find(kAllyPalette);
-	if (palette != v.combos.end()) c.allyPalette = palette->second >= 0 && palette->second <= 2 ? palette->second : 0;
+	if (palette != v.combos.end()) c.allyPalette = palette->second >= 0 && palette->second <= kAllyPaletteMax ? palette->second : 0;
 	{
 		const int ids[3] = {kAllySelf, kAllyAllies, kAllyEnemies};
 		for (int i = 0; i < 3; i++) {
@@ -533,14 +531,10 @@ void Execute(const Command &cmd)
 		}
 		else if (cmd.arg == kCheckUpdates) {
 			UpdaterCheckNow();
-			Refresh();
+			// A fast response can capture the release in the update panel.
+			std::lock_guard<std::mutex> lock(g_lock);
+			g_s.mouseDown = false;
 		}
-#ifdef IMPERIVM_STEAM_LEAGUE
-		else if (cmd.arg == kOpenPrivateRelease) {
-			UpdaterOpenPrivateRelease();
-			Refresh();
-		}
-#endif
 		break;
 	case kActControls: OptionsClick(kNativeControls); break;
 	case kActReset: {
@@ -789,6 +783,8 @@ void OptionsUiDraw(uint32_t *buf, int w, int h)
 		previous = g_s.hits;
 		mouseDown = g_s.mouseDown;
 	}
+	// The native options dialog may stop producing frames while the network request completes.
+	SetUpdateStatus(view.values);
 	// Over a running game the screen stays a window, so the map shows around it.
 	view.fullScreen = *reinterpret_cast<void **>(addr::kGame) == nullptr;
 	PanelRender r(g_canvas, buf, w, h);

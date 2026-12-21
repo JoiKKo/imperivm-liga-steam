@@ -12,6 +12,7 @@
 #include "ui/savesui.h"
 #include "ui/support.h"
 #include "ui/controlsui.h"
+#include "ui/optionsui.h"
 #include "addr/state.h"
 
 #include "ui/modui_internal.h"
@@ -121,7 +122,11 @@ void ModUiDraw(uint32_t *buf, int w, int h)
 		std::lock_guard<std::mutex> lock(g_lock);
 		iconShown = g_icon.shown;
 	}
-	if (iconShown) {
+	if (UpdaterManualOnly() && !st.open && OptionsUiNeedsDraw() && !ControlsUiNeedsDraw()) {
+		const bool inGame = *reinterpret_cast<void **>(addr::kGame) != nullptr;
+		UpdateUiDrawPanel(buf, w, h, inGame ? UpdateSurface::MatchOptions : UpdateSurface::Options);
+	}
+	else if (iconShown) {
 		DrawVersionCorner(buf, w, h);
 		RECT action = MenuCornerRect(w, h);
 		if (!SteamLeagueEnabled()) {
@@ -132,7 +137,7 @@ void ModUiDraw(uint32_t *buf, int w, int h)
 		}
 		UpdateUiDrawCorner(buf, w, h, action);
 		if (!SteamLeagueEnabled()) SupportDrawPanel(buf, w, h);
-		UpdateUiDrawPanel(buf, w, h);
+		UpdateUiDrawPanel(buf, w, h, UpdateSurface::MainMenu);
 	}
 	{
 		DrawSpectatorBar(buf, w, h, s, static_cast<int>(12 * s));

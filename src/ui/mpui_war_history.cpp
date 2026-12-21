@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <string>
 
+#include "net/steamclans.h"
 #include "ui/leaguemastery.h"
 #include "ui/leagueui.h"
 #include "ui/mpui_ranked_kit.h"
@@ -16,6 +17,7 @@ namespace {
 
 std::string Duration(uint32_t ms)
 {
+	if (!ms) return "—";
 	char text[32];
 	const unsigned s = ms / 1000;
 	if (s >= 3600) sprintf_s(text, "%u:%02u:%02u", s / 3600, s / 60 % 60, s % 60);
@@ -23,12 +25,19 @@ std::string Duration(uint32_t ms)
 	return text;
 }
 
+std::string WarName(const WarPlayer &player)
+{
+	if (player.name.empty() || player.name == player.tag) return player.tag.empty() ? Tr("Steam player") : player.tag;
+	if (player.tag.empty()) return player.name;
+	return ClanLabel(player.tag, player.academy ? ClanRole::Academy : ClanRole::Member, player.name);
+}
+
 std::string Participants(const WarGame &game)
 {
 	std::string names;
 	for (const WarPlayer &player : game.players) {
 		if (!names.empty()) names += " · ";
-		names += player.name.empty() ? Tr("Steam player") : player.name;
+		names += WarName(player);
 	}
 	return names;
 }
@@ -48,6 +57,24 @@ void PaintMatch(Painter &p, const State &st, const WarGame &g, int x, int y, int
 	const bool unsettled = g.result == "void" || g.result == "disputed";
 	const std::string reason = g.endedBy == "surrender" ? Tr("By surrender") : g.endedBy == "desync" ? Tr("Desync mark") :
 		g.endedBy == "disconnect" ? Tr("Disconnected game") : std::string();
+	if (g.publicSummary && g.players.size() == 2) {
+		const UINT center = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
+		const int column = (w - 24) / 2, top = y + std::max(0, (h - 304) / 2);
+		Caps(p, x, top, w, 36, "Confirmed by both leaders", pal::warn, center);
+		for (int i = 0; i < 2; ++i) {
+			const WarPlayer &clan = g.players[i];
+			const int left = x + (column + 24) * i;
+			p.Fill(left, top + 60, column, 162, pal::well);
+			p.Fill(left, top + 60, column, 2, clan.result == "win" ? pal::ok : pal::bad);
+			Body(p, 32, true);
+			RawText(p, left + 18, top + 82, column - 36, 64, clan.tag, pal::text, center);
+			VerdictChip(p, clan.result, left + (column - 180) / 2, top + 164, 180);
+		}
+		Body(p, 20);
+		RawText(p, x, top + 246, w, 36, DateText(g.at, true) + "   ·   " + Tr("Duration") + "  " + Duration(g.durationMs) +
+			(reason.empty() ? "" : "   ·   " + reason), pal::body, center);
+		return;
+	}
 	const std::string map = g.map.empty() ? "—" : LeagueMapText(g.map);
 	Body(p, 19);
 	RawText(p, x, y, w, 32, map + "   ·   " + Duration(g.durationMs) + "   ·   " + DateText(g.at, true) +
@@ -76,11 +103,9 @@ void PaintMatch(Painter &p, const State &st, const WarGame &g, int x, int y, int
 		const int ry = pane.Top() + i * rowH;
 		if (!pane.Shows(ry, rowH)) continue;
 		const WarPlayer &player = g.players[i];
-		const ClanRole role = player.academy ? ClanRole::Academy : ClanRole::Member;
-		const std::string name = player.name.empty() ? Tr("Steam player") : player.name;
 		if (player.own) p.Fill(x, ry, rw, rowH - 1, pal::well);
 		Body(p, 20, true);
-		RawText(p, x + 12, ry, team - x - 24, rowH, player.own ? ClanLabel(player.tag, role, name) : name, player.own ? pal::warn : pal::text);
+		RawText(p, x + 12, ry, team - x - 24, rowH, WarName(player), player.own ? pal::warn : pal::text);
 		Body(p, 18);
 		RawText(p, team, ry, civ - team, rowH, std::to_string(player.team), pal::body);
 		RawText(p, civ, ry, result - civ - 12, rowH, player.civ.empty() ? "—" : LeagueCivName(player.civ), pal::body);
@@ -102,10 +127,11 @@ void PaintGames(Painter &p, const State &st, int x, int y, int w, int h)
 	p.Button(x + w - 182, by, 182, 42, first ? "Refresh" : "Newest", kWarLatest, 0, mx, my, !v.loading);
 	if (v.loading || !v.error.empty() || games.empty()) {
 		Body(p, 20);
-		const std::string line = v.loading ? Tr("Loading...") : v.error.empty() ? Tr("No WAR CLANS games saved on this PC yet.") : v.error;
+		const std::string line = v.loading ? Tr("Loading...") : v.error.empty() ?
+			Tr(steamclans::Enabled() ? "No wars recorded for this clan yet." : "No WAR CLANS games saved on this PC yet.") : v.error;
 		p.TextWrapped(x, y + 30, w, 80, line, v.error.empty() ? pal::body : pal::bad);
 		if (!v.error.empty()) p.Button(x, y + 115, 270, 42, "Retry", kWarLatest, 0, mx, my, true, true);
-		else if (!v.loading) {
+		else if (!v.loading && !steamclans::Enabled()) {
 			p.Font(0);
 			p.TextWrapped(x, y + 82, w, 100, Tr("Host a WAR CLANS room with your roster to record a game here."), pal::caption);
 		}
@@ -114,7 +140,7 @@ void PaintGames(Painter &p, const State &st, int x, int y, int w, int h)
 	const int rw = w - 16, chip = rw > 760 ? 152 : 130, players = x + chip + 22;
 	const int date = x + rw - 145, time = date - 106, map = players + (time - players) * 47 / 100;
 	Caps(p, x, y, chip, 26, "Result", pal::caption, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-	Caps(p, players, y, map - players - 8, 26, "Players", pal::caption);
+	Caps(p, players, y, map - players - 8, 26, steamclans::Enabled() ? "Clans / Players" : "Players", pal::caption);
 	Caps(p, map, y, time - map - 8, 26, "Map", pal::caption);
 	Caps(p, time, y, date - time - 8, 26, "Duration", pal::caption, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
 	Caps(p, date, y, 120, 26, "Date", pal::caption);
@@ -178,9 +204,10 @@ void PaintWarHistory(Painter &p, const State &st)
 	}
 	PaintGlassCard(p, left, top, width, height);
 	const WarGame *g = v.detail >= 0 && v.detail < static_cast<int>(v.page.games.size()) ? &v.page.games[v.detail] : nullptr;
-	PaintSectionLabel(p, x, y, w - 188, 24, g ? "War details on this PC" : "War history on this PC");
+	if (steamclans::Enabled()) PaintSectionLabel(p, x, y, w - 188, 24, g ? "War details" : "WAR CLANS history");
+	else PaintSectionLabel(p, x, y, w - 188, 24, g ? "War details on this PC" : "War history on this PC");
 	Body(p, 32, true);
-	RawText(p, x, y + 32, w - 178, 44, g ? g->tag : v.tag, pal::text);
+	RawText(p, x, y + 32, w - 178, 44, g && !g->tag.empty() ? g->tag : v.tag, pal::text);
 	p.Button(x + w - 166, y + 12, 166, 42, "Back", kWarHistoryBack, 0, st.mouseX, st.mouseY);
 	if (g) PaintMatch(p, st, *g, x, y + 84, w, h - 84);
 	else PaintGames(p, st, x, y + 94, w, h - 94);
@@ -189,18 +216,22 @@ void PaintWarHistory(Painter &p, const State &st)
 void WarHistoryAction(int action, int arg)
 {
 	ClanPanel &clans = g_s.clans;
-	if (g_s.view != kViewClans || !clans.me || clans.me != SteamOwnId() || clans.me != clans.clan.leader || clans.loading || clans.unreadable) return;
+	if (g_s.view != kViewClans || !clans.me || clans.me != SteamOwnId() || clans.loading || clans.unreadable) return;
+	if (!steamclans::Enabled() && clans.me != clans.clan.leader) return;
 	WarHistoryPanel &v = clans.history;
 	FocusField(kNoField);
 	if (action == kWarHistory) {
+		if (v.open || arg < 0) return;
+		if (arg && (!clans.directory || !clans.standings || arg > static_cast<int>(clans.directory->clans.size()))) return;
+		if (!arg && !clans.clan.leader) return;
 		v = {};
 		v.open = true;
-		v.leader = clans.me;
-		v.tag = clans.clan.tag;
+		v.leader = arg ? clans.directory->clans[arg - 1].leader : clans.clan.leader;
+		v.tag = arg ? clans.directory->clans[arg - 1].tag : clans.clan.tag;
 		RequestWarHistory();
 		return;
 	}
-	if (!v.open || v.leader != clans.me) return;
+	if (!v.open || !v.leader) return;
 	if (action == kWarMapZoom && v.file.picture) {
 		v.file.zoom = !v.file.zoom;
 		return;
