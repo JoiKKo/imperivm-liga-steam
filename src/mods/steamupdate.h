@@ -6,7 +6,7 @@
 #include <string>
 
 namespace steamupdate {
-inline constexpr char kReleaseTag[] = "imperivm-liga-steam/1.0.5";
+inline constexpr char kReleaseTag[] = "imperivm-liga-steam/1.0.6";
 inline constexpr const char *kVersion = kReleaseTag + sizeof("imperivm-liga-steam/") - 1;
 inline constexpr char kPublicKeyHex[] = "1a07954e319d97c941d4c940a769a0df2d7da78edde1d9e453cf2b6ba346f49f3c633730b6929c9428c193a9496d983bad3b3534b552cb0af28f95d578dedf02";
 inline constexpr char kRelease[] = "https://github.com/JoiKKo/imperivm-liga-steam/releases/latest";
