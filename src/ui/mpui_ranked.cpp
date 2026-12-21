@@ -855,20 +855,32 @@ void PaintRankedContent(Painter &p, const State &st)
 
 namespace {
 
+void OpenBoard(RankedScreen &r, const std::string &pick = {}, int place = 1)
+{
+	r.sub = kRankedBoard;
+	r.boardPick = pick;
+	r.boardSeek.clear();
+	r.boardSeason = -1;
+	r.boardFriends = false;
+	r.boardSearch.clear();
+	RankedBoardAsk(LeagueBoardPageOf(place, RankedBoardRows()), false);
+}
+
 // The public profile of a player of the leaderboard, with the name the leaderboard has while the league answers.
-void OpenProfile(const RankedScreen &r, const std::string &steamId)
+void OpenProfile(RankedScreen &r, const std::string &steamId)
 {
 	const uint64_t id = _strtoui64(steamId.c_str(), nullptr, 10);
 	if (!id) return;
 	const LeagueBoardRow *row = LeagueBoardFind(r.view.page, steamId);
 	if (!row) row = LeagueBoardFind(r.view.around, steamId);
 	if (!row) row = LeagueBoardFind(r.view.top, steamId);
+	if (SteamLeagueEnabled() && row) return OpenBoard(r, steamId, row->position);
 	ProfileUiOpenPublic(id, row ? row->name : std::string());
 }
 
 void RankedProfileAction(int arg)
 {
-	const RankedScreen &r = g_s.ranked;
+	RankedScreen &r = g_s.ranked;
 	const std::string own = std::to_string(SteamOwnId());
 	if (arg == kRkProfile) OpenProfile(r, r.boardPick.empty() ? own : r.boardPick);
 	else if (arg == kRkProfileMe) OpenProfile(r, own);
@@ -969,13 +981,7 @@ void RankedAction(int arg)
 		LeagueMatchAnswer(arg == kRkAccept);
 		break;
 	case kRkBoard:
-		r.sub = kRankedBoard;
-		r.boardPick.clear();
-		r.boardSeek.clear();
-		r.boardSeason = -1;
-		r.boardFriends = false;
-		r.boardSearch.clear();
-		RankedBoardAsk(0, false);
+		OpenBoard(r);
 		break;
 	case kRkHub: r.sub = kRankedHub; break;
 	case kRkGuide: r.sub = kRankedGuide; break;

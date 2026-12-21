@@ -24,6 +24,32 @@ void DetailsKeepTheEntireMatchId()
 	CHECK(std::string(BoardName(true)) != BoardName(false));
 }
 
+void RivalsDoNotChangeScoreCompatibility()
+{
+	const SteamLeagueRow legacy{kIndividual | 23, "Me", 1030, 3, 1, 2, 0x7ffffffeffffffffLL};
+	SteamLeagueRow duel = legacy, team = legacy, restored = legacy;
+	duel.lastOpponents = {kIndividual | 0xffffffffu, 0};
+	team.lastOpponents = {kIndividual | 29, kIndividual | 0x80000000u};
+	CHECK(DetailCount(legacy, false) == 5 && DetailCount(legacy, true) == 5);
+	CHECK(DetailCount(duel, false) == 6 && DetailCount(duel, true) == 5);
+	CHECK(DetailCount(team, true) == 7 && DetailCount(team, false) == 5);
+	CHECK(Decode(restored, Encode(duel), 6));
+	CHECK(restored.lastOpponents == duel.lastOpponents);
+	CHECK(Decode(restored, Encode(team), 7, true));
+	CHECK(restored.lastOpponents == team.lastOpponents);
+	CHECK(Decode(restored, Encode(legacy), 5, true));
+	CHECK(!restored.lastOpponents[0] && !restored.lastOpponents[1]);
+	CHECK(Compare(restored, team) == Update::AlreadyApplied);
+	CHECK(Decode(restored, Encode(team), 6, true) && !restored.lastOpponents[0]);
+	CHECK(Decode(restored, Encode(team), 7, false) && !restored.lastOpponents[0]);
+	team.lastOpponents[1] = team.lastOpponents[0];
+	CHECK(Decode(restored, Encode(team), 7, true) && !restored.lastOpponents[0]);
+	duel.lastOpponents[0] = legacy.id;
+	CHECK(Decode(restored, Encode(duel), 6) && !restored.lastOpponents[0]);
+	duel.lastOpponents[0] = 123;
+	CHECK(DetailCount(duel, false) == 5);
+}
+
 void IncompleteOrMalformedDetailsDoNotInitializeAnAccount()
 {
 	SteamLeagueRow row{17};
@@ -104,20 +130,20 @@ void FakeSteam()
 		ELeaderboardDataRequest, int, int) { return ++g_call; };
 	S.SteamAPI_ISteamUserStats_GetDownloadedLeaderboardEntry = [](ISteamUserStats *, SteamLeaderboardEntries_t, int i,
 		LeaderboardEntry_t *entry, int32 *out, int size) {
-		if (i != 0 || !g_entry.id || size < 5) return false;
+		if (i != 0 || !g_entry.id || size < DetailCount(g_entry, false)) return false;
 		entry->m_steamIDUser = CSteamID(g_entry.id);
 		entry->m_nScore = g_entry.score;
 		entry->m_nGlobalRank = 1;
-		entry->m_cDetails = 5;
-		for (int j = 0; j < 5; ++j) out[j] = Encode(g_entry)[j];
+		entry->m_cDetails = DetailCount(g_entry, false);
+		for (int j = 0; j < entry->m_cDetails; ++j) out[j] = Encode(g_entry)[j];
 		return true;
 	};
 	S.SteamAPI_ISteamUserStats_UploadLeaderboardScore = [](ISteamUserStats *, SteamLeaderboard_t board,
 		ELeaderboardUploadScoreMethod method, int32 score, const int32 *details, int n) {
-		CHECK(board == kBoard && method == k_ELeaderboardUploadScoreMethodForceUpdate && n == 5);
+		CHECK(board == kBoard && method == k_ELeaderboardUploadScoreMethodForceUpdate && (n == 5 || n == 6));
 		g_entry = {kMe, "Me", score};
 		Details copy = {};
-		for (int i = 0; i < 5; ++i) copy[i] = details[i];
+		for (int i = 0; i < n; ++i) copy[i] = details[i];
 		CHECK(Decode(g_entry, copy, n));
 		++g_uploads;
 		return ++g_call;
@@ -160,7 +186,7 @@ void SimulateCallbacks()
 	Entries();
 	const auto first = SteamLeagueBoardState(false);
 	CHECK(first.loaded && first.me.score == 1000 && first.me.id == kMe && first.top.empty());
-	const SteamLeagueRow win{kMe, "Me", 1016, 1, 0, 0, 1234567899876LL};
+	const SteamLeagueRow win{kMe, "Me", 1016, 1, 0, 0, 1234567899876LL, {kMe + 1, 0}};
 	CHECK(SteamLeagueBoardUpload(false, win));
 	CHECK(!SteamLeagueBoardUpload(false, win));
 	SteamLeagueBoardTick();
@@ -177,6 +203,7 @@ void SimulateCallbacks()
 	Entries();
 	Entries();
 	CHECK(SteamLeagueBoardState(false).top.size() == 1);
+	CHECK(SteamLeagueBoardState(false).top.front().lastOpponents == win.lastOpponents);
 	CHECK(SteamLeagueBoardUpload(false, win));
 	SteamLeagueBoardTick();
 	Entries();
@@ -192,6 +219,7 @@ void SimulateCallbacks()
 	SteamLeagueBoardTick();
 	Entries();
 	CHECK(SteamLeagueBoardState(false).pageLoaded && SteamLeagueBoardState(false).page.size() == 1);
+	CHECK(SteamLeagueBoardState(false).page.front().lastOpponents == win.lastOpponents);
 	const SteamLeagueRow loss{kMe, "Me", 1000, 1, 1, 0, 1234567899877LL};
 	CHECK(SteamLeagueBoardUpload(false, loss));
 	SteamLeagueBoardTick();
@@ -210,6 +238,7 @@ void SimulateCallbacks()
 int main()
 {
 	DetailsKeepTheEntireMatchId();
+	RivalsDoNotChangeScoreCompatibility();
 	IncompleteOrMalformedDetailsDoNotInitializeAnAccount();
 	ReplayAndConflicts();
 #ifdef IMPERIVM_TEST_STEAM_BOARD

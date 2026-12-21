@@ -1,4 +1,6 @@
 [
+{"en":"Last rated match","es":"Última partida puntuable","it":"Ultima partita a punti"},
+{"en":"Opponent details unavailable","es":"Sin datos del rival","it":"Dati avversario non disponibili"},
 {"en":"You fell too far behind to catch up. Returning to the menu.","es":"Has acumulado demasiado retraso para recuperar el ritmo. Vuelves al menú.","it":"Sei rimasto troppo indietro per recuperare. Ritorno al menu."},
 {"en":"A player fell too far behind. The match continues without them.","es":"Un jugador ha acumulado demasiado retraso. La partida continúa sin él.","it":"Un giocatore è rimasto troppo indietro. La partita continua senza di lui."},
 {"en":"Several players fell too far behind. The match continues without them.","es":"Varios jugadores han acumulado demasiado retraso. La partida continúa sin ellos.","it":"Più giocatori sono rimasti troppo indietro. La partita continua senza di loro."},

@@ -6,6 +6,8 @@ struct TrRow {
 };
 
 extern const TrRow kTrRows[] = {
+	{"Last rated match", "Última partida puntuable", "Ultima partita a punti"},
+	{"Opponent details unavailable", "Sin datos del rival", "Dati avversario non disponibili"},
 	{"You fell too far behind to catch up. Returning to the menu.", "Has acumulado demasiado retraso para recuperar el ritmo. Vuelves al menú.", "Sei rimasto troppo indietro per recuperare. Ritorno al menu."},
 	{"A player fell too far behind. The match continues without them.", "Un jugador ha acumulado demasiado retraso. La partida continúa sin él.", "Un giocatore è rimasto troppo indietro. La partita continua senza di lui."},
 	{"Several players fell too far behind. The match continues without them.", "Varios jugadores han acumulado demasiado retraso. La partida continúa sin ellos.", "Più giocatori sono rimasti troppo indietro. La partita continua senza di loro."},
