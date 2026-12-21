@@ -26,6 +26,9 @@ struct WorldCamSample {
 	float mcx = 0, mcy = 0, mw = 0, mh = 0;
 	// Projected map bounds, exclusive on the right and bottom. Drawing and picking share the same edges.
 	float bounds[4] = {};
+	// A hero jump can replace all visible terrain without changing scale or leaving ground view.
+	uint64_t jump = 0;
+	bool SameView(const WorldCamSample &other) const { return overview == other.overview && jump == other.jump; }
 };
 
 // The presenter can draw the world (Direct3D at feature level 10_0 or above); set by the render thread.
@@ -98,6 +101,7 @@ public:
 	const WorldCamSample &Origin() const { return origin; }
 	void Open(const WorldCamSample &ground, float mapZoom, int64_t now);
 	void Back(const WorldCamSample &map, int64_t now);
+	void Descend(const WorldCamSample &map, float wx, float wy, int64_t now);
 	WorldMapAction Pick(const WorldCamSample &map, float x, float y, WorldMapTarget (*targetAt)(int, int), int64_t now, bool nativeDouble = false);
 	void Move(float x, float y);
 	void Release(float x, float y);

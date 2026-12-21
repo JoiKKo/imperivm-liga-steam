@@ -255,6 +255,7 @@ struct Camera {
 	int64_t mouseAt = 0, startedAt = 0;
 };
 Camera g_cam;
+WorldGroupTap g_groupTap;
 // The middle button went down on the camera: its release is the camera's too, however the drag ended, or the game would open its big map.
 bool g_middleOurs = false;
 
@@ -396,7 +397,7 @@ void Report()
 void Publish(std::shared_ptr<const WorldFrame> frame)
 {
 	std::lock_guard<std::mutex> lock(g_latestLock);
-	const bool switchView = frame && g_latest && frame->camera.overview != g_latest->camera.overview;
+	const bool switchView = frame && g_latest && !frame->camera.SameView(g_latest->camera);
 	g_latest = std::move(frame);
 	if (!g_latest || !g_latest->scene) {
 		g_scenes.clear();
@@ -404,7 +405,7 @@ void Publish(std::shared_ptr<const WorldFrame> frame)
 		return;
 	}
 	const std::shared_ptr<const WorldScene> &scene = g_latest->scene;
-	if (!g_scenes.empty() && g_scenes.back() == scene) return;
+	if (!switchView && !g_scenes.empty() && g_scenes.back() == scene) return;
 	if (!g_scenes.empty() && (switchView || scene->lostSight || scene->tick < g_scenes.back()->tick || scene->epoch != g_scenes.back()->epoch ||
 		scene->fogEpoch != g_scenes.back()->fogEpoch)) {
 		g_scenes.clear();
@@ -478,6 +479,7 @@ bool Start()
 	float bounds[4];
 	BoundsOf(r, bounds);
 	g_cam = Camera();
+	g_groupTap = {};
 	g_landReady = false;
 	g_cam.on = true;
 	g_cam.gameMap = GameMap();
@@ -1130,6 +1132,7 @@ bool WorldZoomTakeBigMap()
 	else {
 		const char *selection = *reinterpret_cast<const char **>(addr::kSelectionManager);
 		if (selection && Field<int>(selection, kManagerBoxOpen)) return true;
+		g_groupTap = {};
 		if (!GetConfig().animatedOverview) {
 			// At low zoom the native view can be at the pointer. Centre it before handing the map to the game.
 			if (!ViewLocked()) MoveView(s.cx, s.cy, now);
@@ -1172,12 +1175,41 @@ bool WorldZoomTakeViewRect(const int *rect)
 	return true;
 }
 
-bool WorldZoomRecall::Begin()
+// The engine compares the group's centre to its 1:1 view, which follows the pointer at low zoom.
+// When that view is already near the group it skips CenterOn. Read the same selection and projection as the game.
+static bool SelectedGroupCenter(POINT &target)
 {
-	if (t_recalling || t_ours > 0 || !g_cam.on || WorldCamWholeMap(WorldCamTarget(), g_cam.zMin)) return false;
+	using Center = void(__cdecl *)(const void *, int *);
+	__try {
+		const char *manager = *reinterpret_cast<const char **>(addr::kSelectionManager);
+		void *map = GameMap();
+		if (!manager || !map || Field<void *>(manager, layout::kManagerArmed) || Field<int>(manager, kManagerBoxOpen)) return false;
+		// The effective selection at +0xf0 contains its list at +0x14 (size at +8).
+		const char *list = manager + 0x104;
+		if (!Field<unsigned>(list, 8)) return false;
+		int position[2] = {};
+		reinterpret_cast<Center>(addr::kGroupWorldCenter)(list, position);
+		if (position[0] <= 0 || position[1] <= 0) return false;
+		int x, y;
+		MapProject(map, position[0], position[1], x, y);
+		target = {x, y};
+		return true;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+bool WorldZoomRecall::Begin(int group)
+{
+	if (t_recalling || t_ours > 0) return false;
+	const bool classic = !g_cam.on && g_resume.camera && g_resume.classic;
+	if (!g_cam.on && !classic) return false;
+	if (group < 0 && (classic || WorldCamWholeMap(WorldCamTarget(), g_cam.zMin))) return false;
 	Rects r;
-	if (!ReadRectsRaw(r)) return false;
-	t_recall = {r.view};
+	if (!classic && !ReadRectsRaw(r)) return false;
+	t_recall = {classic ? g_resume.nativeView : r.view};
+	t_recall.group = group;
 	t_recalling = true;
 	return true;
 }
@@ -1185,12 +1217,34 @@ bool WorldZoomRecall::Begin()
 void WorldZoomRecall::End()
 {
 	t_recalling = false;
+	const bool classic = !g_cam.on && g_resume.camera && g_resume.classic;
+	if (!g_cam.on && !classic) return;
+	if (t_recall.group >= 0) {
+		const bool repeat = g_groupTap.Repeat(t_recall.group, *reinterpret_cast<const int *>(addr::kLastGroupNumber),
+			*reinterpret_cast<const unsigned *>(addr::kLastGroupTime));
+		if (!t_recall.centered && repeat && !ViewLocked() && !GameDialogOpen()) t_recall.centered = SelectedGroupCenter(t_recall.target);
+	}
 	Rects r;
 	float x, y;
-	if (!g_cam.on || !ReadRectsRaw(r) || !t_recall.Destination(r.view, x, y)) return;
+	if (!classic && !ReadRectsRaw(r)) return;
+	if (!t_recall.Destination(classic ? g_resume.nativeView : r.view, x, y)) return;
 	Ours ours;
+	if (classic) {
+		HideClassicBigMap();
+		g_resume.cx = x;
+		g_resume.cy = y;
+		if (ReadRectsRaw(r)) g_resume.nativeView = r.view;
+		return;
+	}
 	g_cam.lastView = r.view;
-	WorldCamJump(x, y, WorldCamNow());
+	const int64_t now = WorldCamNow();
+	const WorldCamSample s = WorldCamAt(now);
+	if (s.overview) {
+		g_cam.visit.Descend(s, x, y, now);
+		ResumeGround(now);
+		return;
+	}
+	WorldCamJump(x, y, now);
 	g_cam.external = false;
 	g_cam.seen = g_cam.pointerWaits = false;
 	// The previous scene may be on the other side of the map, even within the same game tick.
@@ -1199,12 +1253,13 @@ void WorldZoomRecall::End()
 
 void WorldZoomNoteCenterOn(const int *pos)
 {
-	if (t_ours > 0 || !g_cam.on) return;
+	if (t_ours > 0) return;
 	if (t_recalling) {
 		t_recall.centered = true;
 		t_recall.target = {pos[0], pos[1]};
 		return;
 	}
+	if (!g_cam.on) return;
 	Rects r;
 	if (!ReadRectsRaw(r)) return;
 	g_cam.lastView = r.view;
@@ -1228,7 +1283,7 @@ WorldShown WorldZoomShown(const WorldCamSample &cam, int64_t now)
 {
 	std::lock_guard<std::mutex> lock(g_latestLock);
 	WorldShown shown;
-	if (g_scenes.empty() || !g_latest || g_latest->camera.overview != cam.overview) return shown;
+	if (g_scenes.empty() || !g_latest || !g_latest->camera.SameView(cam)) return shown;
 	const double tick = g_playout.At(MsSince(0, now));
 	shown.scene = g_scenes.back();
 	if (tick >= shown.scene->tick || cam.z <= 0) return shown;

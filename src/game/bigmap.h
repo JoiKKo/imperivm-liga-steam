@@ -9,5 +9,6 @@ void InstallBigMap(bool knownExe);
 // Game thread: the game shows it now.
 bool BigMapShown();
 void ShowClassicBigMap();
+void HideClassicBigMap();
 // Game thread: a native menu or modal dialog of the game is open (the pause notice aside).
 bool GameDialogOpen();

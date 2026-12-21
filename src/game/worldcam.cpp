@@ -56,6 +56,7 @@ struct Glide {
 };
 std::mutex g_lock;
 Glide g_glide;
+uint64_t g_jump = 0;
 
 int64_t Frequency()
 {
@@ -106,6 +107,7 @@ WorldCamSample SampleLocked(int64_t now)
 	if (!g.on) return s;
 	const Raw r = RawLocked(g, now);
 	s.on = true;
+	s.jump = g_jump;
 	s.mcx = g.mcx;
 	s.mcy = g.mcy;
 	s.mw = g.mw;
@@ -201,6 +203,7 @@ void WorldCamStart(float mcx, float mcy, float mw, float mh, float cx, float cy,
 	g.aStartY = g.aEndY = mcy;
 	g.start = now - Frequency();
 	g_glide = g;
+	++g_jump;
 }
 
 void WorldCamRestore(float cx, float cy, float z, int64_t now)
@@ -209,7 +212,9 @@ void WorldCamRestore(float cx, float cy, float z, int64_t now)
 	Glide &g = g_glide;
 	if (!g.on) return;
 	g.turn = false;
-	g.zFrom = g.zTo = std::clamp(z, g.zMin, g.zMax);
+	const float next = std::clamp(z, g.zMin, g.zMax);
+	if (WorldCamWholeMap(next, g.zMin) != WorldCamWholeMap(g.zTo, g.zMin)) ++g_jump;
+	g.zFrom = g.zTo = next;
 	g.wx = cx;
 	g.wy = cy;
 	g.aStartX = g.aEndX = g.mcx;
@@ -324,6 +329,7 @@ void WorldCamJump(float wx, float wy, int64_t now)
 	Glide &g = g_glide;
 	if (!g.on) return;
 	// Cycling heroes must not restart a Ctrl + wheel zoom or carry its cursor anchor across the map.
+	++g_jump;
 	g.turn = false;
 	g.wx = wx;
 	g.wy = wy;
@@ -416,9 +422,14 @@ void WorldMapVisit::Open(const WorldCamSample &ground, float mapZoom, int64_t no
 
 void WorldMapVisit::Back(const WorldCamSample &map, int64_t now)
 {
-	CancelClick();
 	const auto &at = origin.on ? origin : map;
-	WorldCamRestore(at.cx, at.cy, ReturnZoom(origin, map), now);
+	Descend(map, at.cx, at.cy, now);
+}
+
+void WorldMapVisit::Descend(const WorldCamSample &map, float wx, float wy, int64_t now)
+{
+	CancelClick();
+	WorldCamRestore(wx, wy, ReturnZoom(origin, map), now);
 	origin = {};
 }
 
@@ -455,8 +466,6 @@ WorldMapAction WorldMapVisit::Pick(const WorldCamSample &map, float x, float y, 
 			return WorldMapAction::Select;
 		}
 	}
-	CancelClick();
-	WorldCamRestore(wx, wy, ReturnZoom(origin, map), now);
-	origin = {};
+	Descend(map, wx, wy, now);
 	return WorldMapAction::Descend;
 }

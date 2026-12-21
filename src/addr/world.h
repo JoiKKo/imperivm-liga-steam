@@ -246,6 +246,8 @@ inline constexpr uintptr_t kToggleGameMenu = 0x005e1a20;
 // The same visibility and selection tests as CSelectionManager's left press, without changing its target (__cdecl, projected int[2]).
 inline constexpr uintptr_t kSelectableAtPoint = 0x005e1cd0;
 inline constexpr uintptr_t kLoadCornerImages = 0x005e2120;
+// Group recall's mean world position (__cdecl, effective selection list, int[2]).
+inline constexpr uintptr_t kGroupWorldCenter = 0x005e2a10;
 inline constexpr uintptr_t kEndBoxSelect = 0x005e3180;
 inline constexpr uintptr_t kSetInterfaceHidden = 0x005e31e0;
 inline constexpr uintptr_t kBoxSelect = 0x005e32d0;
@@ -431,6 +433,8 @@ inline constexpr uintptr_t kScrollStepAlign = 0x008246a0;
 inline constexpr uintptr_t kTeleportClassName = 0x00824be0;
 inline constexpr uintptr_t kGameSpecialNames = 0x00824bf0;
 inline constexpr uintptr_t kUnitClassName = 0x00824d10;
+// CSelectionManager records a successful first group press (0-9) and its time. A double press leaves both intact.
+inline constexpr uintptr_t kLastGroupNumber = 0x00824d34;
 // g_defaultLayerTint: what CVXVisibleEntity::Draw hands a layer without its owner's tint instead of the visual's; its byte 25 is the
 // opacity in percent such a layer is drawn with (palette modes only). Its ctor leaves that byte as it is.
 inline constexpr uintptr_t kDefaultLayerTint = 0x008250d4;
@@ -444,6 +448,7 @@ inline constexpr uintptr_t kAiInitted = 0x008c8e58;
 inline constexpr uintptr_t kFakeTowerType = 0x009969a4;
 inline constexpr uintptr_t kScrollToken = 0x009bdb78;
 inline constexpr uintptr_t kScrollBits = 0x009bdb84;
+inline constexpr uintptr_t kLastGroupTime = 0x009c0948;
 inline constexpr uintptr_t kZoomMapGlobal = 0x009d2cc0;
 // The window of the strategic map, whose children are its icons (through the second entry of its virtual bases).
 inline constexpr uintptr_t kZoomMapDialog = 0x009d2cc4;

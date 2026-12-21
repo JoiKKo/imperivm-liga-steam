@@ -96,7 +96,7 @@ struct WorldFrame {
 	// Keep the previous view intact until the first matching frame. Within a view the wheel and pan stay live.
 	WorldCamSample CameraFor(const WorldCamSample &live) const
 	{
-		return live.overview == camera.overview ? live : camera;
+		return live.SameView(camera) ? live : camera;
 	}
 };
 
@@ -141,30 +141,51 @@ bool WorldZoomTakeBigMap();
 void WorldZoomScrollBegin();
 void WorldZoomScrollEnd();
 bool WorldZoomTakeViewRect(const int *rect);
+// The game records a fresh time on a first press, but keeps it on a second press even if it skips CenterOn.
+struct WorldGroupTap {
+	int number = -1;
+	unsigned time = 0;
+
+	bool Repeat(int key, int selected, unsigned at)
+	{
+		const bool repeat = key >= 0 && key == selected && number == key && time == at;
+		number = key == selected ? key : -1;
+		time = at;
+		return repeat;
+	}
+};
+
 // The game may centre on a hero or group, move the view directly, or only change the selection.
 struct WorldZoomRecall {
 	RECT before = {};
 	bool centered = false;
 	POINT target = {};
+	int group = -1;
+
+	static int Group(unsigned key)
+	{
+		const unsigned short vk = static_cast<unsigned short>(key);
+		return vk >= '0' && vk <= '9' ? vk - '0' : -1;
+	}
 
 	static bool Key(unsigned key)
 	{
-		const unsigned short vk = static_cast<unsigned short>(key);
-		return (vk >= '0' && vk <= '9') || vk == VK_OEM_COMMA;
+		return Group(key) >= 0 || static_cast<unsigned short>(key) == VK_OEM_COMMA;
 	}
 
 	bool Destination(const RECT &after, float &x, float &y) const
 	{
-		if (!centered && EqualRect(&before, &after)) return false;
+		// During a group press the native view can be at the pointer, far from the hero.
+		if (!centered && (group >= 0 || EqualRect(&before, &after))) return false;
 		// Near an edge the game's 1:1 view can be clamped even when the zoomed camera can reach the hero.
 		x = centered ? static_cast<float>(target.x) : (after.left + after.right) * 0.5f;
 		y = centered ? static_cast<float>(target.y) : (after.top + after.bottom) * 0.5f;
 		return true;
 	}
 
-	template <typename Dispatch> static void Run(const Dispatch &dispatch)
+	template <typename Dispatch> static void Run(const Dispatch &dispatch, int group = -1)
 	{
-		if (!Begin()) return dispatch();
+		if (!Begin(group)) return dispatch();
 		__try {
 			dispatch();
 		}
@@ -174,7 +195,7 @@ struct WorldZoomRecall {
 	}
 
 private:
-	static bool Begin();
+	static bool Begin(int group);
 	static void End();
 };
 // Game thread: the game centred its view on the projected point `pos` (a hero, a group, the minimap, a script, an object followed): the

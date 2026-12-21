@@ -107,8 +107,10 @@ void HeroAndGroupRecall()
 	for (unsigned key = '0'; key <= '9'; ++key) {
 		CHECK(WorldZoomRecall::Key(key));
 		CHECK(WorldZoomRecall::Key(0x12340000u | key));
+		CHECK(WorldZoomRecall::Group(0x12340000u | key) == static_cast<int>(key - '0'));
 	}
 	CHECK(WorldZoomRecall::Key(VK_OEM_COMMA));
+	CHECK(WorldZoomRecall::Group(VK_OEM_COMMA) == -1);
 	CHECK(!WorldZoomRecall::Key(VK_SPACE) && !WorldZoomRecall::Key(VK_LEFT) && !WorldZoomRecall::Key('Q'));
 
 	// Empty groups, creating a group and selecting without a focus request leave the camera alone.
@@ -135,9 +137,15 @@ void HeroAndGroupRecall()
 		WorldCamJump(x, y, first);
 		CHECK(WorldCamAt(first).cx == 13000 && WorldCamAt(first).cy == 6400);
 		CHECK(WorldCamSettled(first) && WorldCamTarget() == z);
+		WorldFrame firstHero, secondHero;
+		firstHero.camera = WorldCamAt(first);
 		recall = {movedView, true, {2400, 1100}};
 		CHECK(recall.Destination({1600, 650, 3200, 1550}, x, y));
 		WorldCamJump(x, y, second);
+		secondHero.camera = WorldCamAt(second);
+		// The camera can jump while the presenter still holds terrain and fog from the first hero, or vice versa.
+		CHECK(firstHero.CameraFor(secondHero.camera).cx == 13000);
+		CHECK(secondHero.CameraFor(firstHero.camera).cx == 2400);
 		for (double ms : {0.0, 16.0, 40.0, 500.0}) {
 			const auto s = WorldCamAt(second + Ms(ms));
 			CHECK(s.cx == 2400 && s.cy == 1100 && s.z == z);
@@ -157,6 +165,50 @@ void HeroAndGroupRecall()
 	WorldCamZoomAt(1000, 350, 1, now + Ms(400));
 	const auto after = WorldCamAt(now + Ms(900));
 	CHECK(after.cx == 12960 && after.cy == 6420 && after.z == 1);
+}
+
+void MapGroupRecall()
+{
+	WorldGroupTap tap;
+	CHECK(!tap.Repeat(1, 1, 1000));
+	CHECK(!tap.Repeat(1, 1, 2000)); // Too late, the game recorded a new first press.
+	CHECK(tap.Repeat(1, 1, 2000));
+	CHECK(!tap.Repeat(3, 1, 2000)); // Empty group.
+	CHECK(!tap.Repeat(0, 0, 2500));
+	CHECK(tap.Repeat(0, 0, 2500));
+	const int64_t now = WorldCamNow(), second = now + Ms(100);
+	for (float zoom : {0.5f, 0.8f, 1.0f, 1.25f, 2.0f}) {
+		WorldCamStart(kW / 2, kH / 2, kW, kH, 3800, 2500, kMin, 4, kBounds, now, zoom);
+		WorldFrame before, map, hero;
+		before.camera = WorldCamAt(now);
+		WorldMapVisit visit;
+		visit.Open(before.camera, kMin, now);
+		map.camera = WorldCamAt(now);
+		WorldZoomRecall recall{{3000, 2050, 4600, 2950}, false, {}, 1};
+		const RECT pointer = {1600, 300, 3200, 1200};
+		float x = 0, y = 0;
+		CHECK(!recall.Destination(pointer, x, y));
+		CHECK(WorldCamAt(now).overview);
+		recall.centered = true;
+		recall.target = {13000, 6400};
+		CHECK(recall.Destination(pointer, x, y));
+		visit.Descend(map.camera, x, y, second);
+		hero.camera = WorldCamAt(second);
+		CHECK(!visit.Origin().on && WorldCamSettled(second));
+		CHECK(map.CameraFor(hero.camera).overview);
+		CHECK(before.CameraFor(hero.camera).cx == 3800);
+		CHECK(hero.CameraFor(before.camera).cx == 13000);
+		for (double ms : {0.0, 8.0, 16.0, 100.0, 500.0}) {
+			const auto live = WorldCamAt(second + Ms(ms));
+			CHECK(!live.overview && live.z == zoom && live.cx == 13000 && live.cy == 6400);
+		}
+		// The classic map suspends the camera. Its first frame also starts directly on the requested group.
+		WorldCamStop();
+		WorldCamStart(kW / 2, kH / 2, kW, kH, x, y, kMin, 4, kBounds, second, WorldCamReturnZoom(zoom, kMin));
+		const auto resumed = WorldCamAt(second);
+		CHECK(WorldCamSettled(second) && resumed.z == zoom && resumed.cx == 13000 && resumed.cy == 6400);
+		CHECK(!resumed.SameView(hero.camera));
+	}
 }
 
 // The wheel stops at the game's own scale on the way to either limit, at every speed.
@@ -544,6 +596,7 @@ int main()
 {
 	WheelSpeed();
 	HeroAndGroupRecall();
+	MapGroupRecall();
 	WholeMap();
 	MapUnitClick();
 	MapSelection();
