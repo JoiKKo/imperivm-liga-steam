@@ -9,6 +9,7 @@
 
 #include "game/options.h"
 #include "game/gamehook.h"
+#include "game/gamelayout.h"
 #include "game/gameroom.h"
 #include "core/config.h"
 #include "hooks/displaymode.h"
@@ -187,7 +188,7 @@ template <size_t N> std::vector<std::string> Items(const char *(&labels)[N])
 // The game reads its speed slider back from the match's pace (InitGameOptions, 006e80f0) rounding down, and the top one, a pace of
 // 3000, came back as 99 of 100: the options showed 295 % after 300 % was applied, one step less on every apply. It is read again
 // rounding to the nearest step.
-const size_t kGameSpeed = 0x1244, kDialogOptions = 0x60;
+const size_t kDialogOptions = 0x60;
 const int kIdGameSpeed = 0x101d, kSpeedSlot = 8, kSpeedMin = 700, kSpeedSpan = 0x8fd;
 
 void FixSpeedSlider(void *dlg)
@@ -195,7 +196,7 @@ void FixSpeedSlider(void *dlg)
 	const char *game = *reinterpret_cast<const char *const *>(addr::kGame);
 	void *scroll = game ? FindScroll(dlg, kIdGameSpeed) : nullptr;
 	if (!scroll) return;
-	const int pace = (std::max)(kSpeedMin, (std::min)(kSpeedMin + kSpeedSpan, *reinterpret_cast<const int *>(game + kGameSpeed)));
+	const int pace = (std::max)(kSpeedMin, (std::min)(kSpeedMin + kSpeedSpan, Field<int>(game, layout::kGameSpeed)));
 	const int value = (std::max)(1, ((pace - kSpeedMin) * 100 + kSpeedSpan / 2) / kSpeedSpan);
 	int *block = reinterpret_cast<int *>(static_cast<char *>(dlg) + kDialogOptions);
 	if (block[kSpeedSlot] == value) return;

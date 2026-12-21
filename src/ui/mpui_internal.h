@@ -28,6 +28,7 @@
 #include "ui/mpui.h"
 #include "ui/roomexit.h"
 #include "game/gameroom.h"
+#include "game/gamespeed.h"
 #include "game/cupmaps.h"
 #include "game/mapinfo.h"
 #include "game/mappreview.h"
@@ -142,7 +143,7 @@ inline int SpeedSlider(int pace)
 // The percent shown for a pace, as the options show it.
 inline int SpeedPercent(int pace)
 {
-	return (pace / 10 + 2) / 5 * 5;
+	return gamespeed::Percent(pace);
 }
 // The room's speed slider takes the mouse this far on each side of its track.
 constexpr int kSpeedSliderPad = 6;
