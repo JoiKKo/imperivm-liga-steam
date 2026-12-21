@@ -29,7 +29,7 @@ Selecciona una fila de la clasificación de 1 contra 1 o de 2 contra 2. La ficha
 
 ## Recuperar los fondos
 
-Tras aceptar la actualización y reiniciar, al llegar al menú se comprueban los 22 fondos. Si falta alguno, se descarga `liga-fondos.zip` desde la publicación 1.0.2 y se comprueba su SHA-256 con la huella incluida en la DLL del parche firmado. Solo se instalan los archivos ausentes. Para volver a comprobarlos, pulsa **Opciones → Sistema → Actualizaciones → Buscar ahora**. Reinicia cuando el juego indique que ha terminado.
+Tras aceptar la actualización y reiniciar, al llegar al menú se comprueban los 22 fondos. Si falta alguno, se descarga `liga-fondos.zip` desde la publicación de la versión instalada y se comprueba su SHA-256 con la huella incluida en la DLL del parche firmado. Solo se instalan los archivos ausentes. Para volver a comprobarlos, pulsa **Opciones → Sistema → Actualizaciones → Buscar ahora**. Reinicia cuando el juego indique que ha terminado.
 
 ## Tiempos de la Liga
 

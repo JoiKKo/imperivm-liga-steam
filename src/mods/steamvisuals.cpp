@@ -12,6 +12,7 @@
 
 #include "core/sha256.h"
 #include "core/zipfile.h"
+#include "mods/steamupdate.h"
 
 namespace steamvisuals {
 namespace {
@@ -88,7 +89,8 @@ Result InstallPack(const std::string &dir, const Pack &pack, const Fetch &fetch)
 	const std::string temp = dir + "\\.visuals-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64());
 	if (!CreateDirectoryA(temp.c_str(), nullptr)) return Result::WriteFailed;
 	Stage stage{temp, pack};
-	const std::string url = std::string("https://github.com/JoiKKo/imperivm-liga-steam/releases/download/v1.0.2/") + pack.archive;
+	const std::string url = std::string("https://github.com/JoiKKo/imperivm-liga-steam/releases/download/v") +
+		steamupdate::kVersion + "/" + pack.archive;
 	const std::string zip = temp + "\\pack.zip";
 	if (!fetch(url, zip, pack.bytes)) return Result::DownloadFailed;
 	if (HashFile(zip) != pack.sha || !ZipExtract(zip, temp, {pack.files.size(), 64ull << 20}).empty()) return Result::InvalidPack;
