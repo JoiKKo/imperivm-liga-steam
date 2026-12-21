@@ -182,7 +182,7 @@ int64_t WorldCamNow()
 	return q.QuadPart;
 }
 
-void WorldCamStart(float mcx, float mcy, float mw, float mh, float cx, float cy, float zMin, float zMax, const float *bounds, int64_t now)
+void WorldCamStart(float mcx, float mcy, float mw, float mh, float cx, float cy, float zMin, float zMax, const float *bounds, int64_t now, float zoom)
 {
 	std::lock_guard<std::mutex> lock(g_lock);
 	Glide g;
@@ -193,12 +193,13 @@ void WorldCamStart(float mcx, float mcy, float mw, float mh, float cx, float cy,
 	g.mh = mh;
 	g.zMin = std::min(zMin, 1.0f);
 	g.zMax = std::max(zMax, 1.0f);
+	g.zFrom = g.zTo = std::clamp(zoom, g.zMin, g.zMax);
 	std::copy(bounds, bounds + 4, g.bounds);
 	g.wx = cx;
 	g.wy = cy;
 	g.aStartX = g.aEndX = mcx;
 	g.aStartY = g.aEndY = mcy;
-	g.start = now;
+	g.start = now - Frequency();
 	g_glide = g;
 }
 
@@ -213,7 +214,7 @@ void WorldCamRestore(float cx, float cy, float z, int64_t now)
 	g.wy = cy;
 	g.aStartX = g.aEndX = g.mcx;
 	g.aStartY = g.aEndY = g.mcy;
-	g.start = now;
+	g.start = now - Frequency();
 }
 
 void WorldCamSetFrame(float mcx, float mcy, float mw, float mh, float zMin, const float *bounds, int64_t now)

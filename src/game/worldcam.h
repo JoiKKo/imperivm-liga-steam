@@ -33,9 +33,9 @@ void WorldCamSetPresenterReady(bool ready);
 bool WorldCamPresenterReady();
 
 int64_t WorldCamNow();
-// Starts the camera on (cx, cy) at z = 1 for a map view of mw x mh centred on (mcx, mcy). `bounds` are the map's (left, top, right,
+// Starts the camera on (cx, cy) at the requested zoom for a map view of mw x mh centred on (mcx, mcy). `bounds` are the map's (left, top, right,
 // bottom, exclusive); z stays within [zMin, zMax].
-void WorldCamStart(float mcx, float mcy, float mw, float mh, float cx, float cy, float zMin, float zMax, const float *bounds, int64_t now);
+void WorldCamStart(float mcx, float mcy, float mw, float mh, float cx, float cy, float zMin, float zMax, const float *bounds, int64_t now, float zoom = 1);
 // The camera just started goes at once to the centre and the z another one had.
 void WorldCamRestore(float cx, float cy, float z, int64_t now);
 // The map view or the map changed under a camera that is on: its frame is set again, the centre kept.

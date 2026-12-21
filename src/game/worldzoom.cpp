@@ -223,6 +223,7 @@ int WheelSteps(int &rest, int delta)
 // The camera, and what it was started with.
 struct Camera {
 	bool on = false;
+	bool resumingClassic = false;
 	void *gameMap = nullptr;
 	RECT map = {}, bounds = {};
 	float zMin = 1;
@@ -395,6 +396,7 @@ void Report()
 void Publish(std::shared_ptr<const WorldFrame> frame)
 {
 	std::lock_guard<std::mutex> lock(g_latestLock);
+	const bool switchView = frame && g_latest && frame->camera.overview != g_latest->camera.overview;
 	g_latest = std::move(frame);
 	if (!g_latest || !g_latest->scene) {
 		g_scenes.clear();
@@ -403,7 +405,7 @@ void Publish(std::shared_ptr<const WorldFrame> frame)
 	}
 	const std::shared_ptr<const WorldScene> &scene = g_latest->scene;
 	if (!g_scenes.empty() && g_scenes.back() == scene) return;
-	if (!g_scenes.empty() && (scene->lostSight || scene->tick < g_scenes.back()->tick || scene->epoch != g_scenes.back()->epoch ||
+	if (!g_scenes.empty() && (switchView || scene->lostSight || scene->tick < g_scenes.back()->tick || scene->epoch != g_scenes.back()->epoch ||
 		scene->fogEpoch != g_scenes.back()->fogEpoch)) {
 		g_scenes.clear();
 		g_playout.Clear();
@@ -464,7 +466,7 @@ void BoundsOf(const Rects &r, float out[4])
 	out[3] = static_cast<float>(r.bounds.bottom);
 }
 
-void Capture(bool now, float toZ = 0, const WorldCamSample *opening = nullptr);
+void Capture(bool now, float toZ = 0);
 
 bool Start()
 {
@@ -472,7 +474,7 @@ bool Start()
 	if (!ReadRects(r)) return false;
 	const float mw = static_cast<float>(r.map.right - r.map.left), mh = static_cast<float>(r.map.bottom - r.map.top);
 	const float mcx = (r.map.left + r.map.right) * 0.5f, mcy = (r.map.top + r.map.bottom) * 0.5f;
-	const float cx = (r.view.left + r.view.right) * 0.5f, cy = (r.view.top + r.view.bottom) * 0.5f;
+	float cx = (r.view.left + r.view.right) * 0.5f, cy = (r.view.top + r.view.bottom) * 0.5f;
 	float bounds[4];
 	BoundsOf(r, bounds);
 	g_cam = Camera();
@@ -484,20 +486,25 @@ bool Start()
 	g_cam.zMin = ZMin(r);
 	g_cam.lastView = r.view;
 	g_cam.startedAt = WorldCamNow();
-	WorldCamStart(mcx, mcy, mw, mh, cx, cy, g_cam.zMin, kZMax, bounds, WorldCamNow());
+	float zoom = 1;
 	if (g_resume.camera) {
 		g_cam.visit = g_resume.visit;
+		g_cam.resumingClassic = g_resume.classic;
 		// In the classic map the game moves its own view on a click. With no move, keep even a subpixel centre near an edge.
 		const bool moved = g_resume.classic && !EqualRect(&r.view, &g_resume.nativeView);
-		const float zoom = g_resume.classic ? WorldCamReturnZoom(g_resume.z, g_cam.zMin) : g_resume.z;
-		WorldCamRestore(moved ? cx : g_resume.cx, moved ? cy : g_resume.cy, zoom, WorldCamNow());
+		zoom = g_resume.classic ? WorldCamReturnZoom(g_resume.z, g_cam.zMin) : g_resume.z;
+		if (!moved) {
+			cx = g_resume.cx;
+			cy = g_resume.cy;
+		}
 		g_resume.classic = false;
 	}
 	g_resume.camera = false;
+	WorldCamStart(mcx, mcy, mw, mh, cx, cy, g_cam.zMin, kZMax, bounds, g_cam.startedAt, zoom);
 	const WorldCamSample s = WorldCamAt(WorldCamNow());
 	LogI("game", "zoom: camera on at z %.3f, centre %.0f,%.0f (map view %ld,%ld-%ld,%ld, bounds %ld,%ld-%ld,%ld, z from %.3f to %.0f)", s.z, s.cx, s.cy, r.map.left,
 		r.map.top, r.map.right, r.map.bottom, r.bounds.left, r.bounds.top, r.bounds.right, r.bounds.bottom, g_cam.zMin, kZMax);
-	Capture(true);
+	Capture(true, g_cam.resumingClassic ? s.z : 0);
 	return true;
 }
 
@@ -682,14 +689,14 @@ void StepBackground(double landMs)
 // much again around it; and the land at 1:1 of what it shows when z is near 1 or past it. With `now` (the camera was moved by hand) even
 // without an update of the match, but never more often than kSceneEveryMs.
 //
-// With `toZ` the camera is about to be put at that z: the scene is read for it at once.
-void Capture(bool now, float toZ, const WorldCamSample *opening)
+// With `toZ` the camera has jumped to that z: the scene is read for it at once.
+void Capture(bool now, float toZ)
 {
 	if (!g_cam.on) return;
 	const int64_t t0 = WorldCamNow();
 	const double every = std::clamp(kSceneShare * g_captureMs, kSceneEveryMs, kSceneAtLeastMs);
 	if (toZ <= 0 && ((!now && g_capturedUpdates == g_updates) || (g_capturedAt && MsSince(g_capturedAt, t0) < every))) return;
-	const WorldCamSample s = opening ? *opening : WorldCamAt(t0);
+	const WorldCamSample s = WorldCamAt(t0);
 	const float target = toZ > 0 ? toZ : WorldCamTarget();
 	const float z = std::max(0.01f, std::min(s.z, target));
 	const float hw = 0.75f * s.mw / z, hh = 0.75f * s.mh / z;
@@ -721,6 +728,7 @@ void Capture(bool now, float toZ, const WorldCamSample *opening)
 		// A failed capture cannot certify the visibility of the last scene.
 		g_timing.failed++;
 		g_landReady = false;
+		g_cam.resumingClassic = false;
 		g_drawnAt = 0;
 		WorldSilenceSet(false);
 		Publish(nullptr);
@@ -728,11 +736,9 @@ void Capture(bool now, float toZ, const WorldCamSample *opening)
 	}
 	frame->serial = ++g_frameSerial;
 	frame->map = g_cam.map;
-	// The first overview scene is captured just before the camera switches.
+	frame->camera = s;
 	if (WorldCamWholeMap(z, g_cam.zMin)) {
-		WorldCamSample ground = s.overview ? g_cam.visit.Origin() : s;
-		if (!s.overview) ground.z = WorldCamTarget();
-		frame->showGroundRect = WorldCamGroundRect(ground, s, g_cam.zMin, frame->groundRect);
+		frame->showGroundRect = WorldCamGroundRect(g_cam.visit.Origin(), s, g_cam.zMin, frame->groundRect);
 	}
 	frame->scene = scene;
 	frame->water = WorldTerrainWaterNow();
@@ -983,7 +989,11 @@ void WorldZoomGameTick(bool outermost, bool recovering)
 		Follow(now);
 		const int64_t drawn = g_drawnAt.load();
 		const bool drawing = drawn != 0 && MsSince(drawn, now) < kSilenceAfterMs;
-		if (g_cam.on) WorldSilenceSet(drawing && (WorldSilenceOn() || g_landReady));
+		// The classic map paused a working presenter. Avoid a native 1:1 frame while it acknowledges the new scene.
+		if (g_cam.resumingClassic && MsSince(g_cam.startedAt, now) >= kSilenceAfterMs) g_cam.resumingClassic = false;
+		const bool resume = g_cam.resumingClassic && (g_landReady || WorldTerrainWhole());
+		if (g_cam.on) WorldSilenceSet(resume || (drawing && (WorldSilenceOn() || g_landReady)));
+		if (drawn >= g_cam.startedAt) g_cam.resumingClassic = false;
 		Capture(false);
 		if (g_cam.on) PostPointerMove(now);
 	}
@@ -1132,8 +1142,8 @@ bool WorldZoomTakeBigMap()
 			Stop("classic strategic map");
 			return false;
 		}
-		Capture(true, g_cam.zMin, &s);
-		g_cam.visit.Open(s, g_cam.zMin, WorldCamNow());
+		g_cam.visit.Open(s, g_cam.zMin, now);
+		Capture(true, g_cam.zMin);
 	}
 	return true;
 }
@@ -1218,7 +1228,7 @@ WorldShown WorldZoomShown(const WorldCamSample &cam, int64_t now)
 {
 	std::lock_guard<std::mutex> lock(g_latestLock);
 	WorldShown shown;
-	if (g_scenes.empty()) return shown;
+	if (g_scenes.empty() || !g_latest || g_latest->camera.overview != cam.overview) return shown;
 	const double tick = g_playout.At(MsSince(0, now));
 	shown.scene = g_scenes.back();
 	if (tick >= shown.scene->tick || cam.z <= 0) return shown;
