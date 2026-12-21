@@ -28,6 +28,51 @@ void RenameIfNeeded(const std::string &from, const std::string &to)
 	if (Exists(from) && !Exists(to)) MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH);
 }
 
+bool PlainDirectory(const std::string &path)
+{
+	const DWORD attr = GetFileAttributesA(path.c_str());
+	return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) && !(attr & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+// A manual DLL update can arrive before the full installer, or after it. Never overwrite installed assets
+// or newer player data. Leave the old tree intact for a rollback, and never follow a junction out of either tree.
+bool ImportTree(const std::string &from, const std::string &to, unsigned depth)
+{
+	if (depth > 32 || !PlainDirectory(from)) return false;
+	if (!CreateDirectoryA(to.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
+	if (!PlainDirectory(to)) return false;
+	WIN32_FIND_DATAA fd;
+	HANDLE f = FindFirstFileA((from + "\\*").c_str(), &fd);
+	if (f == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND;
+	bool ok = true;
+	do {
+		const std::string n = fd.cFileName;
+		if (n == "." || n == ".." || (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+		if (!depth && (_stricmp(n.c_str(), "_cache") == 0 || _stricmp(n.c_str(), "Informacion") == 0 ||
+			_stricmp(n.c_str(), "discord.png") == 0 || _stricmp(n.c_str(), "league-hybrid") == 0)) continue;
+		if (!_stricmp(n.c_str(), "logotype-light.png") || !_stricmp(n.c_str(), "isotype.png")) continue;
+		const std::string src = from + "\\" + n, dst = to + "\\" + n;
+		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+			if (!ImportTree(src, dst, depth + 1)) ok = false;
+		} else if (!Exists(dst) && !CopyFileA(src.c_str(), dst.c_str(), TRUE)) {
+			ok = false;
+		}
+	} while (FindNextFileA(f, &fd));
+	const DWORD error = GetLastError();
+	FindClose(f);
+	return ok && error == ERROR_NO_MORE_FILES;
+}
+
+void ImportLeagueData(const std::string &dir)
+{
+	const std::string from = dir + "\\imperivm-resurrected", to = dir + "\\imperivm-liga-steam";
+	const std::string marker = to + "\\.imported-v1";
+	if (!PlainDirectory(from) || (Exists(to) && !PlainDirectory(to)) || Exists(marker)) return;
+	if (!ImportTree(from, to, 0)) return;
+	HANDLE f = CreateFileA(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_HIDDEN, nullptr);
+	if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+}
+
 void MergeFolder(const std::string &from, const std::string &to)
 {
 	if (!Exists(from)) return;
@@ -298,10 +343,11 @@ void LegacyMigrate()
 	RenameIfNeeded(mods + "\\_publicar", mods + "\\_publish");
 	RenameIfNeeded(mods + "\\_recibidos.txt", mods + "\\_received.txt");
 	MigrateProfilesFolder(dir + "\\Profiles");
-	MergeFolder(dir + "\\mod", dir + "\\imperivm-resurrected");
-	RemoveIfContains(dir + "\\imperivm-resurrected\\menuini\\mainmenu.ini", "Additional content");
-	RemoveIfContains(dir + "\\imperivm-resurrected\\menuini\\gameoptions.ini", "ModWindowCheck");
-	RemoveDirectoryA((dir + "\\imperivm-resurrected\\menuini").c_str());
+	ImportLeagueData(dir);
+	MergeFolder(dir + "\\mod", dir + "\\imperivm-liga-steam");
+	RemoveIfContains(dir + "\\imperivm-liga-steam\\menuini\\mainmenu.ini", "Additional content");
+	RemoveIfContains(dir + "\\imperivm-liga-steam\\menuini\\gameoptions.ini", "ModWindowCheck");
+	RemoveDirectoryA((dir + "\\imperivm-liga-steam\\menuini").c_str());
 }
 
 const char *LegacyJsonKey(const std::string &key)

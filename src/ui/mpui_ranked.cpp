@@ -591,7 +591,6 @@ void PaintSide(Painter &p, int x, int y, int w, int h, uint64_t id, const std::s
 	if (laurel) {
 		const int ly = ny + (nh - laurel) / 2;
 		DrawPatron(p, tx, ly, laurel, nx, ny, nameW, nh, name, patron.tier, fmt);
-		PatronHotspot(p, tx, ly, laurel, patron, mx, my, kPatronLink);
 	}
 	else p.Text(nx, ny, nameW, nh, name, pal::text, fmt);
 	DrawBadgeAfterName(p, nx, ny, nameW, nh, name, badge, mx, my, id);

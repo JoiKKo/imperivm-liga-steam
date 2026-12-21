@@ -419,7 +419,7 @@ Tint LearnTint(const ConquestSnapshot &g)
 	return t;
 }
 
-// A picture of the map painted for the mod, larger than the game's: imperivm-resurrected\conquest\<conquest>\map.png (or .jpg), framed as
+// A picture of the map painted for the mod, larger than the game's: imperivm-liga-steam\conquest\<conquest>\map.png (or .jpg), framed as
 // global.bmp is (same shape; the territories where territories.bmp has them). Read once for each conquest.
 std::shared_ptr<const ui::Picture> PaintedMap(const std::string &key)
 {
@@ -438,7 +438,7 @@ std::shared_ptr<const ui::Picture> PaintedMap(const std::string &key)
 		picture = p;
 		return picture;
 	}
-	LogD("ui", "conquest \"%s\": no picture in imperivm-resurrected\\conquest\\%s, the game's map is shown", key.c_str(), key.c_str());
+	LogD("ui", "conquest \"%s\": no picture in imperivm-liga-steam\\conquest\\%s, the game's map is shown", key.c_str(), key.c_str());
 	return picture;
 }
 

@@ -526,7 +526,6 @@ void PaintWho(Painter &p, const State &st, int x, int cy, int w, uint64_t who, c
 	if (patron.tier != PatronTier::None) {
 		const int lx = tx - laurel - 4, ly = cy - laurel / 2;
 		DrawPatron(p, lx, ly, laurel, tx, nameY, textW, nameH, name, patron.tier, fmt);
-		PatronHotspot(p, lx, ly, laurel, patron, mx, my, kPatronLink);
 	}
 	else {
 		p.Text(tx, nameY, textW, nameH, name, pal::text, fmt);

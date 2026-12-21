@@ -298,6 +298,8 @@ inline constexpr uintptr_t kLoadRleFile = 0x0060ca20;
 inline constexpr uintptr_t kCreateEntityImage = 0x0060cb20;
 // ZoomMapGetObjColor (object in ESI): its RGB555 colour on the big map, white or the mode-specific alternate while selected.
 inline constexpr uintptr_t kZoomMapGetObjColor = 0x0060fb90;
+// CVXZoomMap's 2x2 unit dot. The object is passed in EAX, no stack arguments.
+inline constexpr uintptr_t kZoomMapPlotUnitDot = 0x0060fca0;
 // Returns from CNotificationMgr::OnMouse on the classic map and its building icons. Both use a map-local point.
 inline constexpr uintptr_t kZoomMapAfterNoticeMouse = 0x00610599;
 // CVXZoomMap::Show: opens the big map (__fastcall, this adjusted by its thunk).

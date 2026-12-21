@@ -322,7 +322,6 @@ int PaintPlayerName(Painter &p, const State &st, int x, int y, int w, int h, uin
 	if (laurel) {
 		const int ly = y + (h - laurel) / 2;
 		DrawPatron(p, x, ly, laurel, nx, y, nameW, h, name, patron.tier, fmt);
-		PatronHotspot(p, x, ly, laurel, patron, st.mouseX, st.mouseY, kPatronLink);
 	}
 	else p.Text(nx, y, nameW, h, name, pal::text, fmt);
 	if (person) {

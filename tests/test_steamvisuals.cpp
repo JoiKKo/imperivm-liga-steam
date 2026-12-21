@@ -8,7 +8,7 @@ int main(int argc, char **argv)
 {
 	using namespace steamvisuals;
 	const std::string game = test::TempDir("steamvisuals");
-	const std::string dir = game + "\\imperivm-resurrected";
+	const std::string dir = game + "\\imperivm-liga-steam";
 	const std::string first = dir + "\\brand\\scenes\\01-buscador.jpg";
 	const std::string menu = dir + "\\currentlang\\menubackground.bmp";
 	const std::string unit = dir + "\\RHastatus-x4.irhd";

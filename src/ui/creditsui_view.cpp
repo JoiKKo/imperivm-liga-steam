@@ -13,8 +13,6 @@
 
 #include "i18n/tr.h"
 #include "ui/fullscreen.h"
-#include "ui/ornaments.h"
-#include "ui/patronui.h"
 #include "ui/widgets.h"
 
 using namespace ui;
@@ -46,8 +44,6 @@ struct Row {
 	// In pixels, measured with the spacing of its letters.
 	int width = 0;
 	std::vector<std::wstring> cells;
-	// One per cell, or the line's, when they are patrons.
-	std::vector<PatronTier> tiers;
 };
 
 struct Layout {
@@ -109,7 +105,7 @@ struct Builder {
 		last = next;
 	}
 
-	void Line(const std::wstring &text, int font, int spacing, COLORREF color, int h, PatronTier tier = PatronTier::None)
+	void Line(const std::wstring &text, int font, int spacing, COLORREF color, int h)
 	{
 		Row r;
 		r.y = y;
@@ -119,7 +115,6 @@ struct Builder {
 		r.color = color;
 		r.text = text;
 		r.width = PixelWidth(p, text, font, spacing);
-		if (tier != PatronTier::None) r.tiers.push_back(tier);
 		out.rows.push_back(std::move(r));
 		y += h;
 	}
@@ -200,16 +195,11 @@ struct Builder {
 		y += 50;
 	}
 
-	void Names(const std::vector<std::string> &names, const std::vector<PatronTier> &tiers = {})
+	void Names(const std::vector<std::string> &names)
 	{
 		Space(kLastNames);
-		const bool patrons = tiers.size() == names.size();
 		if (names.size() <= kCreditsColumnsFrom) {
-			for (size_t i = 0; i < names.size(); i++) {
-				const std::wstring w = W(names[i]);
-				if (PixelWidth(p, w, 0, 0) <= Fits() - (patrons ? p.S(28) : 0)) Line(w, 0, 0, pal::text, 25, patrons ? tiers[i] : PatronTier::None);
-				else Wrapped(names[i], 0, pal::text, 23);
-			}
+			for (const std::string &name : names) Fitted(name, 0, pal::text, 25);
 			return;
 		}
 		for (size_t i = 0; i < names.size(); i += kColumns) {
@@ -221,7 +211,6 @@ struct Builder {
 			r.color = pal::text;
 			for (size_t c = i; c < names.size() && c < i + kColumns; c++) {
 				r.cells.push_back(W(names[c]));
-				if (patrons) r.tiers.push_back(tiers[c]);
 			}
 			out.rows.push_back(std::move(r));
 			y += 24;
@@ -272,19 +261,6 @@ void BuildLayout(Painter &p, const Content &c, int width, Layout &out)
 	for (const ModCreditsGroup &g : c.mod.groups) {
 		b.Role(g.title);
 		b.Names(g.names);
-	}
-	if (!c.patrons.empty()) {
-		b.Rule();
-		const std::string title = Tr("Patrons of Imperivm Resurrected");
-		b.Entry(title);
-		b.Heading(title);
-		std::vector<std::string> names;
-		std::vector<PatronTier> tiers;
-		for (const Patron &pa : c.patrons) {
-			names.push_back(pa.name);
-			tiers.push_back(pa.tier);
-		}
-		b.Names(names, tiers);
 	}
 	b.Rule();
 	size_t entry = 0;
@@ -356,17 +332,7 @@ void DrawLine(Painter &p, const Row &r, int centerX, int top)
 	p.Font(r.font);
 	SetTextCharacterExtra(p.dc, p.S(r.spacing));
 	SetTextColor(p.dc, r.color);
-	int x = centerX - r.width / 2;
-	if (!r.tiers.empty()) {
-		const PatronColors c = PatronColorsOf(r.tiers[0]);
-		const int laurel = p.S(20), gap = p.S(8);
-		x += (laurel + gap) / 2;
-		SetTextColor(p.dc, c.name);
-		if (r.tiers[0] != PatronTier::None) {
-			const RECT lr = {x - gap - laurel, top + (p.S(r.h) - laurel) / 2, x - gap, top + (p.S(r.h) - laurel) / 2 + laurel};
-			Blit(p, OrnamentBitmap(kOrnamentLaurel, laurel, laurel, false, c.laurel), laurel, laurel, lr);
-		}
-	}
+	const int x = centerX - r.width / 2;
 	RECT rc = {x, top, x + r.width + p.S(r.spacing) + 2, top + p.S(r.h)};
 	DrawTextW(p.dc, r.text.c_str(), static_cast<int>(r.text.size()), &rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
 	SetTextCharacterExtra(p.dc, 0);
@@ -383,7 +349,7 @@ void DrawCells(Painter &p, const Row &r, int left, int width, int top)
 		sz = ui::TextExtent(p.dc, text);
 		// The few names too long for their column get a smaller letter before they are cut.
 		if (sz.cx > rc.right - rc.left) SelectObject(p.dc, BrandFont(BrandFace::Body, 13, p.s));
-		SetTextColor(p.dc, i < r.tiers.size() ? PatronColorsOf(r.tiers[i]).name : r.color);
+		SetTextColor(p.dc, r.color);
 		DrawTextW(p.dc, text.c_str(), static_cast<int>(text.size()), &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	}
 	p.Font(r.font);

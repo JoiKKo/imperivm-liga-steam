@@ -372,7 +372,6 @@ void PaintIdentity(Painter &p, const View &v, const Card &c, const Area &a, cons
 		p.raw = true;
 		DrawPatron(p, tx, nameY + 2 + (40 - laurel) / 2, laurel, tx + laurelW, nameY, nameW, nameH, c.name, tier, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 		p.raw = false;
-		PatronHotspot(p, tx, nameY + 2 + (40 - laurel) / 2, laurel, v.patron, v.mouseX, v.mouseY, kActPatron);
 	}
 	else {
 		TextAsIs(p, tx, nameY, nameW, nameH, c.name, pal::text);
@@ -2193,7 +2192,6 @@ void PaintProfileScreen(Painter &p, const View &v)
 		p.Text(a.x, f.top + 120, a.w, 26, "Choose a player.", pal::textDim, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 	}
 	PaintTip(p, v, tip);
-	PaintPatronTip(p, v.screenW, v.screenH);
 	PaintLeagueBadgeTip(p, v.screenW, v.screenH);
 	if (!v.leagueOpen) return;
 	// Linked, the account and the badge on the left and the season's frame and title on the right.

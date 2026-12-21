@@ -1378,7 +1378,6 @@ void PaintPlayerCard(Painter &p, const State &st, const std::string &seasonText,
 	if (id && steam) p.AddHit(nameX, nameY, std::min(nameW, p.TextWidth(name)), 34, kSteamProfile, static_cast<int>(static_cast<uint32_t>(id)));
 	else if (id) p.AddHit(nameX, nameY, std::min(nameW, p.TextWidth(name)), 34, kRankedAct, kRkSteam);
 	p.raw = false;
-	if (laurel) PatronHotspot(p, tx, nameY + (34 - laurel) / 2, laurel, patron, mx, my, kPatronLink);
 	const std::string title = ready ? LeagueTitleLabel(c.title) : std::string();
 	// The title of a calendar cup held now (the Crown of the month, Champion of a season), in gold after the season's title.
 	const std::string cupTitle = ready && !c.cupTitles.empty() ? c.cupTitles.front().name : std::string();

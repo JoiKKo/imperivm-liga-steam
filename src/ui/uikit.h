@@ -118,7 +118,7 @@ constexpr COLORREF ok = RGB(0x8c, 0xc8, 0x78), bad = redText, warn = RGB(0xe6, 0
 // The secondary buttons, tabs and segments: a dark block with no border, lighter under the mouse and when chosen.
 constexpr COLORREF well = RGB(0x22, 0x1e, 0x1b), wellHover = RGB(0x2e, 0x29, 0x25), wellOn = RGB(0x3a, 0x33, 0x2e);
 // Every typeface of the interface; a different family only needs to change here. The brand's ship in
-// imperivm-resurrected\typefaces (LoadBrandFonts); the second of each pair is Windows' own, for when they are missing.
+// imperivm-liga-steam\typefaces (LoadBrandFonts); the second of each pair is Windows' own, for when they are missing.
 // Archivo's static SemiBold is a family of its own for GDI ("Archivo SemiBold", regular weight).
 constexpr const wchar_t *kFontBody = L"Archivo", *kFontUi = L"Archivo", *kFontUiStrong = L"Archivo SemiBold", *kFontDisplay = L"League Gothic";
 constexpr const wchar_t *kFontBodyFallback = L"Georgia", *kFontUiFallback = L"Segoe UI", *kFontDisplayFallback = L"Georgia";
@@ -712,17 +712,6 @@ struct Painter {
 	}
 };
 
-inline void DrawDiscordIcon(Painter &p, int x, int y, int size)
-{
-	const COLORREF blurple = RGB(88, 101, 242);
-	p.RoundRect(x, y + size / 8, size, size * 3 / 4, size / 3, blurple);
-	p.Ellipse(x + size / 6, y + size * 3 / 4 - size / 10, size / 4, size / 4, blurple);
-	p.Ellipse(x + size - size / 6 - size / 4, y + size * 3 / 4 - size / 10, size / 4, size / 4, blurple);
-	const int eye = size / 5 > 3 ? size / 5 : 3;
-	p.Ellipse(x + size / 4, y + size * 3 / 8, eye, eye + 1, RGB(255, 255, 255));
-	p.Ellipse(x + size - size / 4 - eye, y + size * 3 / 8, eye, eye + 1, RGB(255, 255, 255));
-}
-
 inline std::string HumanBytes(uint64_t b)
 {
 	char buf[32];
@@ -902,7 +891,7 @@ inline bool LoadBrandFonts()
 	std::wstring dir(exe);
 	// Not "fonts", where up to 1.2.1 they were: Windows holds the files of the fonts a game has loaded, and the in-game updater of those
 	// versions could not overwrite them, so a new folder lets it update.
-	dir = dir.substr(0, dir.find_last_of(L'\\') + 1) + L"imperivm-resurrected\\typefaces\\";
+	dir = dir.substr(0, dir.find_last_of(L'\\') + 1) + L"imperivm-liga-steam\\typefaces\\";
 	int ok = 0;
 	for (const wchar_t *file : pal::kBrandFontFiles) ok += AddFontResourceExW((dir + file).c_str(), FR_PRIVATE, nullptr) > 0 ? 1 : 0;
 	loaded = ok == static_cast<int>(sizeof(pal::kBrandFontFiles) / sizeof(pal::kBrandFontFiles[0])) ? 1 : 0;

@@ -18,6 +18,7 @@
 #include "hooks/gameload.h"
 #include "core/log.h"
 #include "game/campaignnames.h"
+#include "game/cavalrytiming.h"
 #include "game/cmdcheck.h"
 #include "game/gamelayout.h"
 #include "game/i1engine.h"
@@ -491,6 +492,7 @@ GetBonus_t g_origGetBonus = nullptr;
 // experience (Imperivm.exe 00510691); gbr.exe gives 1 + (victim's level - killer's level) / 6, from 0 to 8.
 void __cdecl HookResolveAttack(char *attacker, char *defender)
 {
+	ObserveCavalryStrike(attacker, defender);
 	g_kill = PendingKill();
 	g_origResolveAttack(attacker, defender);
 	const PendingKill k = g_kill;

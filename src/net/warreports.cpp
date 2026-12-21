@@ -39,7 +39,7 @@ std::mutex g_lock;
 // Keep this outbox separate from the previous test launcher's pending uploads.
 std::string RegistryPath()
 {
-	return winpath::GameDir() + "\\imperivm-resurrected\\war-pending.dat";
+	return winpath::GameDir() + "\\imperivm-liga-steam\\war-pending.dat";
 }
 
 bool ReadQueue()

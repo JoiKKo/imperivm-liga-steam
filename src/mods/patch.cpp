@@ -122,7 +122,7 @@ bool ReadFileText(const std::string &path, std::string &out)
 
 void AddError(const std::string &folder, const std::string &rel, const std::string &message)
 {
-	const std::string who = folder.empty() ? "imperivm-resurrected\\patches" : folder;
+	const std::string who = folder.empty() ? "imperivm-liga-steam\\patches" : folder;
 	const std::string line = rel + ": " + message;
 	bool first = false, toast = false;
 	{
@@ -146,11 +146,11 @@ void PatchRebuild()
 		const std::string folder = it->substr(it->find_last_of('\\') + 1);
 		Walk(*it + "\\patches\\", "", folder, found);
 	}
-	Walk(GameDir() + "\\imperivm-resurrected\\patches\\", "", "", found);
+	Walk(GameDir() + "\\imperivm-liga-steam\\patches\\", "", "", found);
 	const bool patchCaves = !found.count(kHeroTeleport) && !found.count(kUnitEnter) && !found.count(kTeleportForceExit);
 	for (const BuiltinPatch &b : UsableBuiltinPatches(true)) {
 		if (b.path == kHeroTeleport && !patchCaves) continue;
-		found[b.path].insert(found[b.path].begin(), {"Imperivm Resurrected", "", b.text, b.gameFileSha256});
+		found[b.path].insert(found[b.path].begin(), {"Imperivm Liga Steam", "", b.text, b.gameFileSha256});
 	}
 	unsigned files = 0;
 	for (const auto &kv : found) files += static_cast<unsigned>(kv.second.size());
@@ -229,7 +229,7 @@ bool PatchApply(const std::string &rel, std::string &data)
 		for (const std::string &e : errors) AddError(s.folder, rel, e);
 		if (ok) {
 			changed = true;
-			LogI("patch", "(%s) %s applied%s", s.folder.empty() ? "imperivm-resurrected\\patches" : s.folder.c_str(), rel.c_str(),
+			LogI("patch", "(%s) %s applied%s", s.folder.empty() ? "imperivm-liga-steam\\patches" : s.folder.c_str(), rel.c_str(),
 				errors.empty() ? "" : (" (" + std::to_string(errors.size()) + " operations with errors)").c_str());
 		}
 	}

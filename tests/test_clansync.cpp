@@ -201,7 +201,7 @@ void TestLimits()
 
 int main()
 {
-	const std::string mod = winpath::GameDir() + "\\imperivm-resurrected";
+	const std::string mod = winpath::GameDir() + "\\imperivm-liga-steam";
 	const std::string base = mod + "\\Clans";
 	if (GetFileAttributesA((winpath::GameDir() + "\\gbr.exe").c_str()) != INVALID_FILE_ATTRIBUTES ||
 		GetFileAttributesA(base.c_str()) != INVALID_FILE_ATTRIBUTES) return 1;

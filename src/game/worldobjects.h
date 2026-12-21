@@ -104,6 +104,9 @@ struct WorldScene {
 // Game thread, with each update of a match in which the world may be drawn: reads the map's decor (once per map, a slice at a time) and
 // loads the entities of the classes met.
 void WorldObjectsStep();
+// The game's classic map paints units separately after the background. Use the same vision as the animated view.
+void WorldObjectsPrepareClassic();
+bool WorldClassicUnitVisible(char *obj);
 // Game thread, with the updates of the match while the world is drawn: the scene of the objects in `view` (the projected rectangle the
 // camera may show before the next scene: left, top, right, bottom), or null when it cannot be read. In the overview the selection
 // remains visible even when the owner indicators are disabled.

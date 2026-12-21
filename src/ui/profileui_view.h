@@ -108,7 +108,7 @@ struct View {
 };
 
 enum Action {
-	kActNone = 0, kActPick, kActUse, kActBack, kActPatron, kActMetric, kActChartMode, kActChartRange, kActOutcome, kActBar, kActGame,
+	kActNone = 0, kActPick, kActUse, kActBack, kActMetric, kActChartMode, kActChartRange, kActOutcome, kActBar, kActGame,
 	kActHistory, kActLeague, kActLeagueClose, kActLeagueLink, kActLeagueOpen, kActLeagueCancel, kActLeagueUnlink, kActLeagueBadge,
 	kActLeagueFrame, kActLeagueTitle, kActTab, kActCiv, kActGloryQueue, kActGloryRange, kActCivScroll,
 };

@@ -55,7 +55,7 @@ BattleCampaignPack BattleCampaignPackOf(const std::vector<BattlePackFiles> &pack
 // "adventures/imperivm i - galia.bfhp" gives "adventures/imperivm i - galia.bmp"; empty when it is not an adventure.
 std::string BattlePicturePath(const std::string &adventureFile);
 
-// The mod's own covers of the campaigns of Imperivm I and II (files of imperivm-resurrected\campaigns), in the order the packs
+// The mod's own covers of the campaigns of Imperivm I and II (files of imperivm-liga-steam\campaigns), in the order the packs
 // install them, with the adventure each one belongs to and its English title.
 struct BattleCampaignCover {
 	const char *file, *adventure, *title;
@@ -63,7 +63,7 @@ struct BattleCampaignCover {
 std::vector<BattleCampaignCover> BattleCampaignCovers(BattleGame game);
 // The cover of an adventure, by its file name with or without its folder and extension; empty for one that has none.
 std::string BattleCampaignCoverOf(const std::string &adventurePath);
-// The mod's remastered cover of one of the game's twelve great battles and challenges (a file of imperivm-resurrected\adventures,
+// The mod's remastered cover of one of the game's twelve great battles and challenges (a file of imperivm-liga-steam\adventures,
 // named after the adventure's own file), by its file name with or without its folder and extension; empty for any other adventure.
 std::string BattleRemasteredCoverOf(const std::string &adventurePath);
 

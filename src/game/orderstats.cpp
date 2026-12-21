@@ -14,6 +14,8 @@
 #include "addr/script.h"
 #include "addr/world.h"
 #include "core/log.h"
+#include "hooks/selectionguard.h"
+#include "game/cavalrytiming.h"
 #include "game/gamehook.h"
 #include "game/pathsearch.h"
 
@@ -28,7 +30,9 @@ const unsigned kStatesFrom = 1000;
 template <class T> T &At(void *p, size_t offset) { return *reinterpret_cast<T *>(static_cast<char *>(p) + offset); }
 
 // The command's player, the head of the list of handles of its selection, and an object's place.
-const size_t kCmdPlayer = 4, kPlayerSelectionHead = 0x264 + 0x18, kNodeHandle = 8, kObjX = 0x24, kObjY = 0x28;
+const size_t kCmdPlayer = 4, kPlayerSelectionHead = 0x264 + 0x18, kPlayerSelectionSize = 0x264 + 0x1c, kObjX = 0x24, kObjY = 0x28;
+const size_t kObjFlags = 0x2c;
+const unsigned kFlagUnit = 0x400000;
 // CVXPathCoop: how long its unit has waited for the way to clear, by stages.
 const size_t kCoopWait = 0x10;
 // A unit: its clock, what moves it (3 while it walks), its route, the holder it is in and the name of its command.
@@ -69,7 +73,11 @@ typedef void *(__fastcall *FindThread_t)(void *self, void *edx, int id);
 Enter_t g_origEnter = nullptr;
 Goto_t g_origGoto = nullptr;
 
-void *ObjectOf(uint16_t handle) { return reinterpret_cast<void **>(addr::kHandleTable)[handle]; }
+void *UnitOf(uint16_t handle)
+{
+	char *object = SelectionMapObject(handle);
+	return object && (At<unsigned>(object, kObjFlags) & kFlagUnit) ? object : nullptr;
+}
 
 void Finish()
 {
@@ -86,7 +94,7 @@ void LogStates(unsigned at)
 	unsigned inside = 0, walking = 0, routed = 0, idle = 0, noScript = 0, asleep = 0, late = 0;
 	std::map<std::string, unsigned> in, out;
 	for (const Unit &u : g_order.units) {
-		if (ObjectOf(u.handle) != u.object) continue;
+		if (UnitOf(u.handle) != u.object) continue;
 		const bool held = At<uint16_t>(u.object, kUnitHolder) != 0xffff;
 		if (held) inside++;
 		else if (!At<void *>(u.object, kUnitPath)) idle++;
@@ -100,7 +108,9 @@ void LogStates(unsigned at)
 			noScript++;
 			continue;
 		}
-		const unsigned due = At<unsigned>(script, 4), now = *At<unsigned *>(u.object, kObjClock);
+		const auto *clock = At<unsigned *>(u.object, kObjClock);
+		if (!clock) continue;
+		const unsigned due = At<unsigned>(script, 4), now = *clock;
 		if (due == 0xffffffff) asleep++;
 		else if (due > now + 2500) late++;
 	}
@@ -117,22 +127,26 @@ void LogStates(unsigned at)
 void __fastcall HookExecute(void *command)
 {
 	std::vector<Unit> units;
-	char *player = At<char *>(command, kCmdPlayer);
-	if (player) {
-		void **head = At<void **>(player, kPlayerSelectionHead);
-		for (void **n = static_cast<void **>(*head); n != head; n = static_cast<void **>(*n)) {
-			const uint16_t handle = At<uint16_t>(n, kNodeHandle);
-			void *object = ObjectOf(handle);
-			if (object) units.push_back({handle, object, At<int>(object, kObjX), At<int>(object, kObjY)});
-		}
-	}
+	char *player = command ? At<char *>(command, kCmdPlayer) : nullptr;
+	const unsigned size = player ? At<unsigned>(player, kPlayerSelectionSize) : 0;
+	const auto execute = [&] {
+		g_origExecute(command);
+		ObserveCavalryOrder(player);
+	};
+	if (size < kManyUnits) return execute();
+	const auto *head = At<selection::Node *>(player, kPlayerSelectionHead);
+	const bool complete = selection::Walk(head, size, [&](uint16_t handle) {
+		void *object = UnitOf(handle);
+		if (object) units.push_back({handle, object, At<int>(object, kObjX), At<int>(object, kObjY)});
+	});
+	if (!complete || units.size() < kManyUnits) return execute();
 	const unsigned searches = PathSearches();
 	LARGE_INTEGER hz, from, to;
 	QueryPerformanceFrequency(&hz);
 	QueryPerformanceCounter(&from);
 	g_origExecute(command);
 	QueryPerformanceCounter(&to);
-	if (units.size() < kManyUnits) return;
+	ObserveCavalryOrder(player);
 	Finish();
 	g_order.units.swap(units);
 	g_order.began = g_now;
@@ -190,7 +204,7 @@ void OrderStatsAt(unsigned gameMs)
 	if (gameMs - g_order.began < kMoments[g_order.next]) return;
 	unsigned left = 0, there = 0;
 	for (const Unit &u : g_order.units) {
-		if (ObjectOf(u.handle) != u.object) continue;
+		if (UnitOf(u.handle) != u.object) continue;
 		there++;
 		const int dx = At<int>(u.object, kObjX) - u.x, dy = At<int>(u.object, kObjY) - u.y;
 		if (dx * dx + dy * dy >= kLeftPx * kLeftPx) left++;

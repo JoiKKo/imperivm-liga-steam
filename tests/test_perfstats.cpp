@@ -279,8 +279,8 @@ static void Csv()
 	f.CopySince(0, frames);
 	const FrameSummary s = Summarize(frames, 0, t, scratch);
 	const std::vector<PerfEvent> events = {{50.0, kEventLoad}};
-	const std::string csv = CaptureCsv(frames, events, 0, t, s, "Imperivm Resurrected 1.2.3\nmatch");
-	CHECK(csv.rfind("# Imperivm Resurrected 1.2.3\n# match\n", 0) == 0);
+	const std::string csv = CaptureCsv(frames, events, 0, t, s, "Imperivm Liga Steam 1.2.3\nmatch");
+	CHECK(csv.rfind("# Imperivm Liga Steam 1.2.3\n# match\n", 0) == 0);
 	CHECK(csv.find("time_s,frame_ms,counted,hitch,event\n") != std::string::npos);
 	CHECK(csv.find("0.0500,,,,load\n") != std::string::npos);
 	CHECK(csv.find(",100.000,1,1,\n") != std::string::npos);

@@ -8,14 +8,14 @@
 #include "core/version.h"
 #include "i18n/tr.h"
 
-ModCredits ResurrectedCredits()
+ModCredits LigaSteamCredits()
 {
 	ModCredits c;
-	c.name = "Imperivm Resurrected";
+	c.name = "Imperivm Liga Steam";
 	c.version = ModVersionText();
 	c.tagline = Tr("Mod for Imperivm HD / Great Battles of Rome");
-	c.author = "THIONG";
-	c.summary = {Tr("Modern rendering and audio, Steam multiplayer, content manager with GameBanana,"), Tr("saved-games screens and much more")};
+	c.author = "JoiKKo / THIONG";
+	c.summary = {Tr("Competitive matches, rankings and clans on Steam")};
 	c.groups = {
 		{Tr("Thanks to"), {"Syncrash - AlvaroPeyleth", "ImperivmVoicesPatch - Upercat"}},
 		{Tr("Libraries"), {"MinHook - Tsuda Kageyu", "miniaudio - David Reid", "miniz - Rich Geldreich", "Steamworks SDK - Valve"}},
@@ -23,7 +23,7 @@ ModCredits ResurrectedCredits()
 	return c;
 }
 
-std::string ResurrectedCreditsText(const ModCredits &c)
+std::string LigaSteamCreditsText(const ModCredits &c)
 {
 	const std::string bar = "==================================================";
 	const std::string nl = "\r\n";

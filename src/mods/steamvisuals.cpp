@@ -116,13 +116,13 @@ Result InstallPack(const std::string &dir, const Pack &pack, const Fetch &fetch)
 
 bool Missing(const std::string &game)
 {
-	const std::string dir = game + "\\imperivm-resurrected";
+	const std::string dir = game + "\\imperivm-liga-steam";
 	return Needed(dir, kArt);
 }
 
 Result Restore(const std::string &game, const Fetch &fetch)
 {
-	const std::string dir = game + "\\imperivm-resurrected";
+	const std::string dir = game + "\\imperivm-liga-steam";
 	if (!EnsureFolder(dir)) return Result::WriteFailed;
 	if (!Needed(dir, kArt)) return Result::Complete;
 	return InstallPack(dir, kArt, fetch);

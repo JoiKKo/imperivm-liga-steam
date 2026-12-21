@@ -116,7 +116,7 @@ bool UsableToken(const std::string &token)
 
 std::wstring UserAgent()
 {
-	return winpath::Widen(std::string("ImperivmResurrected/") + ModVersionText() + " (league)", CP_UTF8);
+	return winpath::Widen(std::string("ImperivmLigaSteam/") + ModVersionText() + " (league)", CP_UTF8);
 }
 
 // `token`: the one the request that was refused carried; a request of an account unlinked meanwhile does not forget the new one.
@@ -301,7 +301,7 @@ int64_t TickMs()
 
 std::string SteamLeagueFile(const std::string &own)
 {
-	const std::string dir = winpath::GameDir() + "\\imperivm-resurrected\\league-steam";
+	const std::string dir = winpath::GameDir() + "\\imperivm-liga-steam\\league-steam";
 	winpath::MakeDirs(winpath::Widen(dir, CP_ACP));
 	return dir + "\\s1-" + own + ".json";
 }

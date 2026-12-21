@@ -17,7 +17,6 @@
 #include "i18n/tr.h"
 
 #include "net/nettune.h"
-#include "net/patrons.h"
 #include "net/steamnet_internal.h"
 #include "core/version.h"
 
@@ -239,34 +238,6 @@ OnlineRoom SteamCurrentRoom()
 		}
 	}
 	return room;
-}
-
-void SteamAddPatronJoined(uint64_t room, uint64_t id, const std::string &name)
-{
-	OnlineChatLine l;
-	l.system = true;
-	l.patron = true;
-	l.id = id;
-	l.who = name;
-	l.text = PatronJoinedNotice(name, PatronOf(id).tier);
-	SYSTEMTIME now;
-	GetLocalTime(&now);
-	l.minute = now.wHour * 60 + now.wMinute;
-	std::lock_guard<std::mutex> lock(g_lock);
-	if (!room || g_room.id != room) return;
-	// The usual join line went out before the lookup answered: it becomes the patron's line.
-	for (auto it = g_room.chat.rbegin(); it != g_room.chat.rend(); ++it) {
-		if (it->system && !it->patron && it->id == id) {
-			it->patron = true;
-			it->who = name;
-			it->text = l.text;
-			g_room.chatSerial++;
-			return;
-		}
-	}
-	g_room.chat.push_back(l);
-	g_room.chatSerial++;
-	if (g_room.chat.size() > 300) g_room.chat.erase(g_room.chat.begin());
 }
 
 void SteamSendChat(const std::string &text)
@@ -862,38 +833,33 @@ std::string SteamScenarioModName()
 	return f.size() >= 6 && !f[3].empty() ? f[5] : std::string();
 }
 
+std::string SteamBuildMismatchMessage()
+{
+	return TrFmt("You have Imperivm Liga Steam %s. Everyone in the room must install the same build.", {ModVersionText()});
+}
+
 std::string SteamVersionMismatch(const std::string &roomVersion, const std::string &roomRulesLevel, const std::string &roomBuild)
 {
-	const std::string mine = ModVersionText();
-	if (roomVersion == mine) {
-		if (BuildSha256().empty() && BuildShaValid(roomBuild)) {
-			return "This game could not read its own mod DLL, so it cannot join rooms that check the build. Reinstall Imperivm Liga Steam.";
-		}
-		if (!BuildSha256().empty() && CompareBuilds(BuildSha256(), roomBuild) == BuildMatch::kDifferent) {
-			LogW("steam", "the room runs the build %s and this game %s", BuildShortId(roomBuild).c_str(), BuildShortId(BuildSha256()).c_str());
-			return TrFmt("That room uses another build of Imperivm Liga Steam %s. Both must install the same build.", {mine});
-		}
-		const std::string ownLevel = NetRulesLevel();
-		if (roomRulesLevel.empty() || roomRulesLevel == ownLevel) return "";
-		std::string roomRules, roomSim, ownRules, ownSim;
-		SplitRulesLevel(roomRulesLevel, roomRules, roomSim);
-		SplitRulesLevel(ownLevel, ownRules, ownSim);
-		if (roomRules == ownRules) {
-			LogW("steam", "the room's simulation differs from this game's: %s (room %s, here %s)", SimSignatureDiff(roomSim, ownSim).c_str(), roomSim.c_str(),
-				ownSim.c_str());
-			return Tr("That room's host plays with other settings that change the game (Config.ini, or CrashFix in imperivm-mod.ini). Both must use the same ones.");
-		}
-		LogW("steam", "the room uses %s %s and this build %s", mine.c_str(), roomRulesLevel.c_str(), ownLevel.c_str());
-		return TrFmt("That room uses another build of Imperivm Liga Steam %s. Both must install the same build.", {mine});
+	if (roomVersion != ModVersionText()) return SteamBuildMismatchMessage();
+	if (BuildSha256().empty() && BuildShaValid(roomBuild)) {
+		return Tr("This game could not read its own mod DLL, so it cannot join rooms that check the build. Reinstall Imperivm Liga Steam.");
 	}
-	if (roomVersion.empty()) {
-		return "That room uses an old version of Imperivm Liga Steam (before 0.29). The host has to update to play "
-			   "with you.";
+	if (!BuildSha256().empty() && CompareBuilds(BuildSha256(), roomBuild) == BuildMatch::kDifferent) {
+		LogW("steam", "the room runs the build %s and this game %s", BuildShortId(roomBuild).c_str(), BuildShortId(BuildSha256()).c_str());
+		return SteamBuildMismatchMessage();
 	}
-	if (ModsCompareVersions(roomVersion, mine) > 0) {
-		return TrFmt("That room uses Imperivm Liga Steam %s and you have %s. Update from the main menu to join.", {roomVersion, mine});
+	const std::string ownLevel = NetRulesLevel();
+	if (roomRulesLevel.empty() || roomRulesLevel == ownLevel) return "";
+	std::string roomRules, roomSim, ownRules, ownSim;
+	SplitRulesLevel(roomRulesLevel, roomRules, roomSim);
+	SplitRulesLevel(ownLevel, ownRules, ownSim);
+	if (roomRules == ownRules) {
+		LogW("steam", "the room's simulation differs from this game's: %s (room %s, here %s)", SimSignatureDiff(roomSim, ownSim).c_str(), roomSim.c_str(),
+			ownSim.c_str());
+		return Tr("That room's host plays with other settings that change the game (Config.ini, or CrashFix in imperivm-mod.ini). Both must use the same ones.");
 	}
-	return TrFmt("That room uses Imperivm Liga Steam %s, older than your %s. The host has to update to play with you.", {roomVersion, mine});
+	LogW("steam", "the room's rules level is %s and this build's is %s", roomRulesLevel.c_str(), ownLevel.c_str());
+	return SteamBuildMismatchMessage();
 }
 
 void SteamReportDownloadProgress(uint64_t got, uint64_t total)

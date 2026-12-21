@@ -165,23 +165,27 @@ bool Known(const Viewer &v, int x, int y)
 }
 
 // CVXFog::Draw uses the current shades at +0xc8. The next buffer contains deltas, and +0xc4 is a byte count.
+WorldNativeFog NativeFog(const Viewer &v)
+{
+	const auto *fog = Field<const char *>(v.game, kGameFog);
+	const auto *native = Field<const uint16_t *>(fog, 0xc8);
+	const int x0 = Field<int>(fog, 0xb8), y0 = Field<int>(fog, 0xbc);
+	const int cols = Field<int>(fog, 0xc0), bytes = Field<int>(fog, 0xc4);
+	if (!native || cols <= 1 || cols > 8192 || bytes <= 0 || bytes % (2 * cols) || (x0 & 15) || (y0 & 15)) return {};
+	return {native, x0, y0, cols, bytes / (2 * cols)};
+}
+
 bool ReadGround(const Viewer &v, bool &extend)
 {
 	__try {
-		const auto *fog = Field<const char *>(v.game, kGameFog);
-		const auto *native = Field<const uint16_t *>(fog, 0xc8);
-		const int x0 = Field<int>(fog, 0xb8), y0 = Field<int>(fog, 0xbc);
-		const int cols = Field<int>(fog, 0xc0), bytes = Field<int>(fog, 0xc4);
-		const bool valid = native && cols > 1 && cols <= 8192 && bytes > 0 && bytes % (2 * cols) == 0 &&
-			(x0 & 15) == 0 && (y0 & 15) == 0;
-		const int rows = valid ? bytes / (2 * cols) : 0;
+		const WorldNativeFog native = NativeFog(v);
 		Ground &a = g.land;
-		a.window.Reset((x0 - a.left) / 16, (y0 - a.top) / 16, valid ? cols : 0, rows);
+		a.window.Reset((native.left - a.left) / 16, (native.top - a.top) / 16, native.cols, native.rows);
 		for (int y = 0; y < a.rows; ++y) {
 			const int wy = a.top + y * 16;
 			for (int x = 0; x < a.cols; ++x) {
 				const size_t i = static_cast<size_t>(y) * a.cols + x;
-				if (a.window.Copy(x, y, native, a.shades, i)) continue;
+				if (a.window.Copy(x, y, native.shades, a.shades, i)) continue;
 				extend = true;
 				a.shades[i] = Known(v, a.left + x * 16, wy) ? (v.vision ? 0x2000 : 0x3c00) : 0;
 			}
@@ -229,6 +233,12 @@ bool CurrentSight(Viewer &v, int x, int y)
 	alignas(16) unsigned char query[32] = {};
 	int point[2] = {x, y};
 	return reinterpret_cast<VisionRun_t>(addr::kVisionRun)(query, nullptr, point, v.player) != 0;
+}
+
+bool OverviewSight(Viewer &v, int x, int y, const std::vector<WorldSight> &eyes)
+{
+	if (!CurrentSight(v, x, y)) return false;
+	return WorldSightBright(NativeFog(v).Shade(x, y, eyes, [&](int wx, int wy) { return Known(v, wx, wy); }));
 }
 
 void OverviewAt(Viewer &v, int x, int y, uint8_t &explored, uint8_t &seen)
@@ -359,14 +369,27 @@ void WorldFogStep(const WorldFogView &view, const std::vector<WorldSight> &eyes)
 	}
 }
 
-bool WorldFogCanSee(int x, int y)
+bool WorldFogCanSee(int x, int y, const std::vector<WorldSight> &eyes)
 {
 	if (!g.valid) return false;
 	if (!g.viewer.vision) return true;
-	if (!g.grid || (!g.grid->overview && g.land.At(x, y) < 0x3000)) return false;
+	if (!g.grid) return false;
 	__try {
-		// The terrain fades over time. Check the unit's interpolated point again on every capture.
-		return CurrentSight(g.viewer, x, y);
+		if (g.grid->overview) return OverviewSight(g.viewer, x, y, eyes);
+		return WorldSightBright(g.land.At(x, y)) && CurrentSight(g.viewer, x, y);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+bool WorldFogClassicCanSee(int x, int y, const std::vector<WorldSight> &eyes)
+{
+	// The animated scene can belong to a different camera or spectator while the classic map is open.
+	Viewer v;
+	if (!ReadViewer(v)) return false;
+	__try {
+		return !v.vision || OverviewSight(v, x, y, eyes);
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER) {
 		return false;

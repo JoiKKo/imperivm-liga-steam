@@ -20,6 +20,7 @@
 #include "addr/state.h"
 #include "addr/world.h"
 #include "core/log.h"
+#include "game/cavalrytiming.h"
 #include "game/diplomacyrules.h"
 #include "game/gamehook.h"
 #include "game/gamelayout.h"
@@ -455,6 +456,78 @@ bool SelectedForOrder(int msg)
 	}
 	return false;
 }
+}
+
+namespace {
+CavalryTiming g_cavalry;
+constexpr ptrdiff_t kObjClass = 0x3c, kObjHandle = 8, kObjAnim = 0x50, kObjAnimAt = 0x68;
+constexpr ptrdiff_t kPlayerSelection = 0x264;
+constexpr unsigned kFlagHero = 0x1000000;
+
+const char *ChargeRider(const char *unit)
+{
+	const char *cls = Field<const char *>(unit, kObjClass);
+	if (!cls) return nullptr;
+	const char *id = layout::StringChars(cls + 4);
+	if (!id) return nullptr;
+	const unsigned n = layout::StringSize(cls + 4);
+	if (n == 8 && !_strnicmp(id, "ICavalry", n)) return "ICavalry";
+	if (n == 9 && !_strnicmp(id, "GHorseman", n)) return "GHorseman";
+	return nullptr;
+}
+
+void SampleSelection(const char *player)
+{
+	const char *game = *reinterpret_cast<const char **>(addr::kGame);
+	if (!player || !game || layout::LocalPlayer(game) != player) return;
+	if (!g_cavalry.Begin(game, GetTickCount(), Field<unsigned>(game, layout::kGameClock))) return;
+	const unsigned n = Field<unsigned>(player, kPlayerSelection + kListSize);
+	if (!n || n > CavalryTiming::kLimit || Field<int>(player, layout::kPlayerState) != layout::kStatePlaying) return;
+	const auto *head = Field<const selection::Node *>(player, kPlayerSelection + kListHead);
+	const bool complete = selection::Walk(head, n, [&](uint16_t handle) {
+		const char *unit = SelectionMapObject(handle);
+		if (!unit || !(Field<unsigned>(unit, kObjFlags) & kFlagUnit) || Field<const char *>(unit, kObjOwner) != player) return;
+		if (Field<unsigned>(unit, kOrderCount) != 1 || (!(Field<unsigned>(unit, kObjFlags) & kFlagHero) && !ChargeRider(unit))) return;
+		const char *order = OrderOf(unit, 0);
+		if (!order || Field<uintptr_t>(order, 0) != addr::kCmdObjectVtable || !Named(order, "attack")) return;
+		g_cavalry.Add(unit, SelectionMapObject(Field<uint16_t>(order, kOrderTarget)));
+	});
+	if (!complete) g_cavalry.Clear();
+}
+}
+
+void ObserveCavalryOrder(const char *player)
+{
+	__try {
+		SampleSelection(player);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		g_cavalry.Clear();
+	}
+}
+
+void ObserveCavalryStrike(const char *attacker, const char *defender)
+{
+	if (!attacker || !g_cavalry.Targets(defender)) return;
+	__try {
+		const char *game = *reinterpret_cast<const char **>(addr::kGame);
+		if (!game || SelectionMapObject(Field<uint16_t>(attacker, kObjHandle)) != attacker ||
+			SelectionMapObject(Field<uint16_t>(defender, kObjHandle)) != defender || !(Field<unsigned>(attacker, kObjFlags) & kFlagUnit) ||
+			Field<const char *>(attacker, kObjOwner) != layout::LocalPlayer(game)) return;
+		const char *rider = ChargeRider(attacker);
+		if (!rider) return;
+		const char *hero = SelectionMapObject(Field<uint16_t>(attacker, kUnitHero));
+		// Entity XML uses 1-based indices. Attack starts at 5, between Walk (1) and Die (9).
+		const int slot = Field<int>(attacker, kObjAnim);
+		const unsigned animation = slot >= 4 && slot < 8 ? Field<unsigned>(attacker, kObjAnimAt) : UINT32_MAX;
+		CavalryTiming::Sample sample;
+		if (g_cavalry.Resolve(game, attacker, hero, defender, GetTickCount(), Field<unsigned>(game, layout::kGameClock), animation, sample))
+			LogI("game", "cavalry: %s local attack order to first matching strike: %u ms real, %u ms game (before animation %d ms, animation %d ms, -1 unavailable)",
+				rider, sample.realMs, sample.gameMs, sample.approachMs, sample.animationMs);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		g_cavalry.Clear();
+	}
 }
 
 bool CanGiveUnitOrder(int msg)

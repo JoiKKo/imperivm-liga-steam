@@ -32,7 +32,7 @@ bool EnsureFolder(const std::string &path)
 
 bool Folder(uint64_t actor, std::string &dir)
 {
-	dir = winpath::GameDir() + "\\imperivm-resurrected";
+	dir = winpath::GameDir() + "\\imperivm-liga-steam";
 	if (!EnsureFolder(dir)) return false;
 	dir += "\\Clans";
 	if (!EnsureFolder(dir)) return false;

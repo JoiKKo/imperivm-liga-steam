@@ -273,7 +273,7 @@ void FinishCapture(double now)
 	perf::EventsSince(g_capture.start, events);
 	std::vector<float> scratch;
 	const perf::FrameSummary s = perf::Summarize(frames, g_capture.start, now, scratch);
-	std::string header = std::string("Imperivm Resurrected ") + ModVersionText() + ", frame times of the game's images (SetDIBitsToDevice)";
+	std::string header = std::string("Imperivm Liga Steam ") + ModVersionText() + ", frame times of the game's images (SetDIBitsToDevice)";
 	header += "\nimage " + std::to_string(g_builtW) + "x" + std::to_string(g_builtH) + ", " + std::to_string(g_second.cores) + " cores";
 	if (cut) header += "\nthe start was lost: the game sent more images than the panel keeps";
 	const std::string name = CaptureFileName();

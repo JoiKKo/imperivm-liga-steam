@@ -268,7 +268,7 @@ std::string DiskPath(const std::string &gamePath)
 
 std::string NotesPath()
 {
-	return winpath::GameDir() + "\\imperivm-resurrected\\stats\\games.txt";
+	return winpath::GameDir() + "\\imperivm-liga-steam\\stats\\games.txt";
 }
 
 std::vector<MatchNote> ReadNotes()

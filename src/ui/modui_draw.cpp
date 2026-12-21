@@ -7,10 +7,8 @@
 #include "ui/updateui.h"
 #include "ui/mpui.h"
 #include "net/spectator.h"
-#include "net/steamleague.h"
 #include "game/cheats.h"
 #include "ui/savesui.h"
-#include "ui/support.h"
 #include "ui/controlsui.h"
 #include "ui/optionsui.h"
 #include "addr/state.h"
@@ -19,6 +17,10 @@
 
 using namespace modui_impl;
 
+namespace {
+bool g_menuCorner = false;
+}
+
 bool ModUiNeedsDraw()
 {
 	const bool inGame = *reinterpret_cast<void **>(addr::kGame) != nullptr;
@@ -26,8 +28,8 @@ bool ModUiNeedsDraw()
 	const bool menu = !inGame && MpUiMainMenuVisible() && !MpUiIsOpen() && !SavesUiIsOpen() && !ControlsUiNeedsDraw();
 	const ToastNow toast = CurrentToast();
 	std::lock_guard<std::mutex> lock(g_lock);
-	g_icon.shown = menu && !g_s.open;
-	return g_s.open || (!toast.text.empty() && static_cast<int>(toast.until - GetTickCount()) > 0) || DlStatus().active || g_icon.shown || SpectatorViewing() || SpectatorControls(spState) || CheatsPanelAvailable();
+	g_menuCorner = menu && !g_s.open;
+	return g_s.open || (!toast.text.empty() && static_cast<int>(toast.until - GetTickCount()) > 0) || DlStatus().active || g_menuCorner || SpectatorViewing() || SpectatorControls(spState) || CheatsPanelAvailable();
 }
 
 void ModUiDraw(uint32_t *buf, int w, int h)
@@ -117,26 +119,18 @@ void ModUiDraw(uint32_t *buf, int w, int h)
 		card.accent = st.toastErr ? pal::bad : pal::redText;
 		DrawCard(g_toastCanvas, buf, w, h, card, s, alpha);
 	}
-	bool iconShown = false;
+	bool menuCorner = false;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
-		iconShown = g_icon.shown;
+		menuCorner = g_menuCorner;
 	}
 	if (UpdaterManualOnly() && !st.open && OptionsUiNeedsDraw() && !ControlsUiNeedsDraw()) {
 		const bool inGame = *reinterpret_cast<void **>(addr::kGame) != nullptr;
 		UpdateUiDrawPanel(buf, w, h, inGame ? UpdateSurface::MatchOptions : UpdateSurface::Options);
 	}
-	else if (iconShown) {
+	else if (menuCorner) {
 		DrawVersionCorner(buf, w, h);
-		RECT action = MenuCornerRect(w, h);
-		if (!SteamLeagueEnabled()) {
-			DrawDiscordCorner(buf, w, h);
-			SupportDrawCorner(buf, w, h, action);
-			const int size = action.right - action.left;
-			OffsetRect(&action, 0, -2 * (size + std::max(8, size / 4)));
-		}
-		UpdateUiDrawCorner(buf, w, h, action);
-		if (!SteamLeagueEnabled()) SupportDrawPanel(buf, w, h);
+		UpdateUiDrawCorner(buf, w, h, MenuCornerRect(w, h));
 		UpdateUiDrawPanel(buf, w, h, UpdateSurface::MainMenu);
 	}
 	{

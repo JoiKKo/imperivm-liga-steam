@@ -22,6 +22,24 @@ struct SpectatorBatch {
 	uint32_t clock;
 };
 
+constexpr size_t kSpectatorTickBytes = 192 * 1024;
+constexpr size_t kSpectatorSnapshotBytes = 64 * 1024 * 1024;
+
+// Keep complete buckets together. If a batch is too large, serialize a shorter
+// prefix and leave the remaining orders for the next capture.
+template<class Write>
+inline size_t CaptureSpectatorPrefix(size_t count, std::string &bytes, Write write)
+{
+	while (count) {
+		bytes.clear();
+		if (!write(count, bytes) || bytes.empty()) break;
+		if (bytes.size() <= kSpectatorTickBytes) return count;
+		count /= 2;
+	}
+	bytes.clear();
+	return 0;
+}
+
 // A command is replayed at its tick. Once the viewer runs past it, appending the command is too late.
 inline uint32_t SpectatorClockBefore(uint32_t clock, uint32_t nextTick)
 {
@@ -34,7 +52,7 @@ inline SpectatorBatch PlanSpectatorBatch(const std::vector<SpectatorRecord> &rec
 	while (end < records.size()) {
 		const SpectatorRecord &record = records[end];
 		if (kind != SpectatorBatchKind::FinalTicks && record.lastTick > visible) break;
-		if (kind != SpectatorBatchKind::Snapshot && end > start && (end - start >= 200 || bytes + record.bytes.size() > 192 * 1024)) break;
+		if (kind != SpectatorBatchKind::Snapshot && end > start && (end - start >= 200 || bytes + record.bytes.size() > kSpectatorTickBytes)) break;
 		bytes += record.bytes.size();
 		++end;
 	}

@@ -23,7 +23,7 @@ namespace {
 
 std::string Folder()
 {
-	const std::string mod = winpath::GameDir() + "\\imperivm-resurrected";
+	const std::string mod = winpath::GameDir() + "\\imperivm-liga-steam";
 	CreateDirectoryA(mod.c_str(), nullptr);
 	const std::string dir = mod + "\\Wars";
 	CreateDirectoryA(dir.c_str(), nullptr);
@@ -101,7 +101,7 @@ bool ReadRegular(const std::wstring &path, DWORD limit, std::string &bytes)
 
 std::string LocalWarMedia(const std::string &key, bool replay, const Json &file, std::string &relative, int &length)
 {
-	const std::string root = winpath::GameDir() + (replay ? "\\Profiles\\" : "\\imperivm-resurrected\\Wars\\");
+	const std::string root = winpath::GameDir() + (replay ? "\\Profiles\\" : "\\imperivm-liga-steam\\Wars\\");
 	const std::string prefix = winpath::Utf8(winpath::Widen(root, CP_ACP));
 	const std::string pending = file.GetString("path"), sha = file.GetString("sha256");
 	if (sha.size() != 64 || sha.find_first_not_of("0123456789abcdef") != std::string::npos || sha == std::string(64, '0')) return {};

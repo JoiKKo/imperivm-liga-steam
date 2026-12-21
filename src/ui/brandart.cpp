@@ -18,7 +18,7 @@ std::wstring ModArtFile(const wchar_t *folder, const wchar_t *name)
 	wchar_t exe[MAX_PATH] = {};
 	GetModuleFileNameW(nullptr, exe, MAX_PATH);
 	std::wstring dir(exe);
-	return dir.substr(0, dir.find_last_of(L'\\') + 1) + L"imperivm-resurrected\\" + folder + L"\\" + name;
+	return dir.substr(0, dir.find_last_of(L'\\') + 1) + L"imperivm-liga-steam\\" + folder + L"\\" + name;
 }
 
 std::wstring BrandFile(const wchar_t *name)

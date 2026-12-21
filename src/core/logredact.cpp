@@ -12,7 +12,7 @@ const char kSteamIdPrefix[] = "7656119";
 const size_t kSteamIdLength = 17;
 // A player called like the game or a service would erase those words from
 // every line, paths included, and the report would be unreadable.
-const char *const kNotNames[] = {"imperivm", "resurrected", "steam", "discord", "gamebanana", "windows"};
+const char *const kNotNames[] = {"imperivm", "liga", "steam", "discord", "gamebanana", "windows"};
 
 char Lower(char c)
 {

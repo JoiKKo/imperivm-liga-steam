@@ -1,26 +1,24 @@
-<p align="center">
-  <img src="assets/banner.png" alt="Imperivm Resurrected" width="640">
-</p>
+# Imperivm Liga Steam
 
-<p align="center"><a href="README.md">English</a> · <b>Español</b> · <a href="README.it.md">Italiano</a></p>
+Liga Steam es un mod de la comunidad para **Imperivm HD · Great Battles of Rome**. Puedes jugar en salas de Steam, invitar a amigos, seguir partidas como espectador y competir en Liga y en guerras de clanes.
 
-# Imperivm Resurrected
+## Instalar y actualizar
 
-Mod no oficial para **Imperivm: Great Battles of Rome HD** (Steam). Le da al juego lo que le faltaba para seguir vivo:
-online sin abrir puertos, mods con un clic, controles a tu gusto y muchos arreglos.
+1. Cierra el juego. Abre el instalador completo y selecciona la carpeta de Steam que contiene `gbr.exe`.
+2. Inicia el juego desde Steam. En **Opciones → Sistema → Actualizaciones** puedes consultar tu versión y pulsar **Buscar ahora**.
+3. Para jugar en la misma sala, incluido el modo espectador, todos debéis tener la misma compilación. Dos DLL de prueba pueden llevar el mismo número de versión y ser distintas. Si la sala rechaza la conexión, instala el mismo paquete que el anfitrión.
 
-> **Estado:** versión 1.0. Probada en partidas online de dos jugadores; todavía sin probar con más jugadores. Si algo falla, mira [Si algo falla](#si-algo-falla).
+La carpeta `imperivm-liga-steam` contiene los fondos, las fuentes y los historiales. Al actualizar, el mod recupera los datos anteriores que falten. Conserva la carpeta de la instalación anterior para poder volver atrás. El archivo `imperivm-mod.ini` mantiene tus preferencias.
 
-## Qué trae
+Consulta [cómo actualizar la DLL manualmente](README.md#actualizar-el-mod) si ya tienes los recursos instalados.
 
-- **Online por Steam**, sin abrir puertos ni usar VPN: salas, invitaciones a amigos, chat y reconexión si alguien se cae.
-- **Mods con un clic** desde el propio juego, con perfiles, versiones y dependencias. Los mods se publican en
-  [GameBanana](https://gamebanana.com/games/26069).
-- **Controles configurables**: cualquier tecla del juego y de las órdenes, con preajustes.
-- **Imagen moderna**: Direct3D 11, resoluciones actuales, ventana o pantalla completa sin parpadeos y overlay de Steam.
-- **Sonido moderno**, autoguardado, panel de rendimiento y arreglos de cierres del juego original.
-- **Informe de problemas** desde el propio juego, con los datos privados tapados.
-- **Se actualiza solo**: el juego avisa cuando hay versión nueva.
+## Liga y Clanes
+
+Activa Community Mod antes de buscar un rival. La Liga usa Conquista competitiva en 1 contra 1 y 2 contra 2. En **Multijugador → Clanes** puedes consultar el directorio y gestionar la plantilla. La [guía de Liga Steam](docs/steam-league.md) explica cómo se registran los resultados.
+
+## Controles
+
+**Ctrl + rueda** ajusta el zoom. La rueda sola cambia de héroe. **Espacio** abre y cierra el mapa estratégico. **Alt** oculta o muestra las rutas de comercio.
 
 ### Mapa estratégico
 
@@ -30,7 +28,7 @@ En el mapa animado, el recuadro blanco señala el centro de la vista que recuper
 
 ### Legionario romano HD
 
-Si está instalado el archivo opcional `imperivm-resurrected/RHastatus-x4.irhd`, usa **Ctrl + rueda** para acercarte por encima de 1×. El legionario romano y su sombra usan las imágenes de mayor resolución con la paleta del juego. A 1×, al alejarte y en el mapa estratégico se usa el dibujo original. Para comparar a igual zoom, cierra el juego, cambia la extensión del archivo a `.off` y vuelve a entrar. Restaura la extensión para reactivar el detalle.
+Si está instalado el archivo opcional `imperivm-liga-steam/RHastatus-x4.irhd`, usa **Ctrl + rueda** para acercarte por encima de 1×. El legionario romano y su sombra usan las imágenes de mayor resolución con la paleta del juego. A 1×, al alejarte y en el mapa estratégico se usa el dibujo original. Para comparar a igual zoom, cierra el juego, cambia la extensión del archivo a `.off` y vuelve a entrar. Restaura la extensión para reactivar el detalle.
 
 ### Chat de sala y de partida
 
@@ -46,43 +44,13 @@ Se necesitan dos o más jugadores humanos. Si un invitado acumula 128 turnos pen
 Funciona en salas públicas, con contraseña y Solo amigos. Usad la misma compilación en todos los equipos.
 La Liga y los torneos conservan su propio sistema de reconexión. Consulta [los detalles de la V1.4R](docs/coordinated-turns.md).
 
-## Instalar
-
-1. Descarga `imperivm-resurrected-setup-<versión>.exe` de la [última versión](https://github.com/THIONG/imperivm-resurrected/releases/latest) y ábrelo.
-   Si Windows dice «Windows protegió su PC», pulsa Más información → Ejecutar de todas formas (el instalador no está firmado).
-2. Pulsa Instalar. Encuentra el juego de Steam, quita los modos de compatibilidad de Windows, aparta restos de otros mods y restablece la resolución guardada.
-3. Abre el juego desde Steam.
-
-A mano: descomprime el zip de la misma versión en la carpeta del juego, donde está `gbr.exe` (en Steam: clic derecho en el juego → Administrar → Ver archivos locales).
-
-Si al abrir el juego no aparece la carpeta `Logs\imperivm`, el mod no se está cargando. Quita el modo de compatibilidad de `gbr.exe` (Propiedades → Compatibilidad, también en «Cambiar la configuración para todos los usuarios»), desbloquea `winmm.dll` (Propiedades → Desbloquear) y revisa el antivirus. Más detalles en la [guía](https://www.imperivmresurrected.com/guide.html#not-loading).
-
-Para quitarlo, abre otra vez el instalador y pulsa Desinstalar, o borra `winmm.dll`, `steam_api.dll` y la carpeta `imperivm-resurrected` de la carpeta del juego. No modifica ningún archivo del juego.
-
-Hace falta el juego original de Steam. Este mod no incluye ningún archivo del juego.
-
 ## Si algo falla
 
-En el menú principal del juego, pulsa el corazón de abajo a la izquierda y **Crear informe**. Se crea un zip con los registros
-y los datos de tu equipo, sin tu usuario de Windows, tus IDs de Steam ni las IP. El mod no envía nada: lo adjuntas tú.
+En **Opciones** puedes abrir la carpeta de registros o crear un informe. Revisa el contenido antes de compartirlo en una [incidencia](https://github.com/JoiKKo/imperivm-liga-steam/issues). Los registros se guardan en `Logs\imperivm` dentro de la carpeta del juego.
 
-Después, [abre una incidencia](https://github.com/THIONG/imperivm-resurrected/issues/new/choose) con el zip, o pregunta en el
-[Discord](https://discord.gg/6kCatX3Zbc). Los registros están en `Logs\imperivm\`, dentro de la carpeta del juego.
+## Desarrollo y créditos
 
-## Hacer mods
-
-El **SDK** está en [`sdk/`](sdk): guías, herramientas y ejemplos para hacer contenido sin compilar nada, en
-inglés ([empieza aquí](sdk/README.md)). Cada release lo adjunta como zip.
-Los mods terminados se publican en [GameBanana](https://gamebanana.com/games/26069).
-
-## Desarrollo
-
-El código del mod está en `src/` (C++ para Windows, 32 bits), sus pruebas en `tests/` y las comprobaciones en `tools/`.
-Cómo compilar, qué comprueba `tools\run-tests.bat` y cómo enviar un cambio: [CONTRIBUTING.md](CONTRIBUTING.md) (en inglés).
-Compilar la DLL necesita el SDK de Steamworks de Valve, que no se incluye en este repositorio.
-
-Cada release la comprueba `.github/workflows/release.yml` (etiqueta, hashes, firma y contenido del zip). Puedes hacer la misma
-comprobación con una release descargada: `node tools/verify-release.js <carpeta>`.
+Consulta las [instrucciones de compilación](README.md#compilar), las [guías para crear contenido](sdk/README.md) y los [créditos](CREDITS.md).
 
 ## Licencia
 
@@ -94,5 +62,5 @@ comprobación con una release descargada: `node tools/verify-release.js <carpeta
 
 ---
 
-Imperivm Resurrected es un proyecto de aficionados. No está afiliado a FX Interactive ni a Haemimont Games, ni cuenta con su apoyo.
+Imperivm Liga Steam es un proyecto de aficionados. No está afiliado a FX Interactive ni a Haemimont Games, ni cuenta con su apoyo.
 Imperivm y Great Battles of Rome son marcas de sus respectivos propietarios.

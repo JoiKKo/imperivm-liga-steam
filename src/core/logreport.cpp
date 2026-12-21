@@ -300,7 +300,7 @@ ReportResult ReportCreate(const LogPaths &paths, const ReportInput &input)
 	if (!desync.path.empty()) out.AddFile("game\\desync.txt", desync.path, kDesyncCap, false, "the game's desync dump, " + LocalTime(desync.time));
 	out.AddFile("game\\comp_out.txt", paths.logsDir + "\\comp_out.txt", kCompilerOutputCap, true);
 
-	std::string info = "Imperivm Resurrected - problem report\r\n";
+	std::string info = "Imperivm Liga Steam - problem report\r\n";
 	info += "Created: " + LocalTime(NowFileTime()) + " (local time)\r\n";
 	info += input.info;
 	if (info.back() != '\n') info += "\r\n";

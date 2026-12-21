@@ -11,21 +11,13 @@
 
 #include "core/creditstext.h"
 #include "core/modcredits.h"
-#include "net/patrons.h"
 #include "ui/uikit.h"
 
 namespace creditsui {
 
-struct Patron {
-	std::string name;
-	PatronTier tier = PatronTier::None;
-};
-
-// Everything the screen shows, with the texts already in the player's language. It is built once when the screen opens and again
-// only when the honour roll arrives.
+// Text in the player's language, built once when the credits open.
 struct Content {
 	ModCredits mod;
-	std::vector<Patron> patrons;
 	CreditsDoc game;
 	// Different for every Content made, so that the drawing knows when to lay the text out again.
 	unsigned stamp = 0;

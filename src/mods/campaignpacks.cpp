@@ -124,7 +124,7 @@ bool CampaignPackDownload(int game)
 	e.bytes = pack->bytes;
 	e.gbId = pack->gbId;
 	e.fileId = pack->gbFileId;
-	e.authors = {"Imperivm Resurrected"};
+	e.authors = {"THIONG"};
 	LogI("download", "campaign %s %s: downloading file %llu", pack->name.c_str(), pack->version.c_str(), static_cast<unsigned long long>(pack->gbFileId));
 	DlInstallBundle(e);
 	return true;

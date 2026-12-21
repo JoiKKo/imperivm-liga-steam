@@ -80,7 +80,7 @@ std::string ProtectSecret(const std::string &plain)
 {
 	DATA_BLOB in = {static_cast<DWORD>(plain.size()), reinterpret_cast<BYTE *>(const_cast<char *>(plain.data()))};
 	DATA_BLOB out = {};
-	if (!CryptProtectData(&in, L"Imperivm Resurrected league", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return plain;
+	if (!CryptProtectData(&in, L"Imperivm Liga Steam league", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return plain;
 	DWORD n = 0;
 	std::string text;
 	if (CryptBinaryToStringA(out.pbData, out.cbData, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, nullptr, &n) && n) {

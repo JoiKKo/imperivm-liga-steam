@@ -69,7 +69,7 @@ void WriteHeader(const LogFilesState &state, const LogSettings &settings)
 {
 	SYSTEMTIME s;
 	GetLocalTime(&s);
-	LogI("session", "Imperivm Resurrected %s, pid %lu", ModVersionText(), GetCurrentProcessId());
+	LogI("session", "Imperivm Liga Steam %s, pid %lu", ModVersionText(), GetCurrentProcessId());
 	LogI("session", "build %s", BuildStampText(BuildStamp()).c_str());
 	LogI("session", "started %04d-%02d-%02d %02d:%02d:%02d (%s)", s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute, s.wSecond,
 		UtcOffsetText().c_str());

@@ -10,6 +10,7 @@
 #include "hooks/handleguard.h"
 #include "hooks/codepatch.h"
 #include "hooks/hookcount.h"
+#include "hooks/selectionguard.h"
 #include "core/log.h"
 #include "addr/script.h"
 #include "addr/world.h"
@@ -22,6 +23,7 @@ typedef char *(__fastcall *GetFirstUnit_t)(char *squad);
 typedef char *(__cdecl *GetSquad_t)(char *unit);
 
 const unsigned kObjFlags = 0x2c;
+const unsigned kUnitSquad = 0x174;
 const uint32_t kIsHero = 0x1000000;
 
 struct Range {
@@ -97,11 +99,29 @@ char *ScriptObj(int top, int at)
 	return base + *reinterpret_cast<int *>(top + at + 4);
 }
 
+// A leader can still resolve while its previous squad has already gone away. Only guard the
+// lookup here; the game's attachment logic runs unchanged outside this check.
+bool CanEvalAttach(int top)
+{
+	__try {
+		const uint16_t handle = *reinterpret_cast<uint16_t *>(top - 0xc);
+		char *base = SelectionMapObject(handle);
+		if (!base) return false;
+		char *leader = base + *reinterpret_cast<int *>(top - 8);
+		if (!IsUnit(leader)) return false;
+		const auto id = *reinterpret_cast<uint16_t *>(leader + kUnitSquad);
+		char *squad = id ? FindArmySquad(*reinterpret_cast<char **>(addr::kGame), id) : nullptr;
+		return squad && g_rdata.Has(*reinterpret_cast<char **>(squad));
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
 int __cdecl HookEvalAttach(int *sp)
 {
 	const int top = *sp;
-	char *leader = ScriptObj(top, -0xc);
-	if (!leader || !IsUnit(leader) || !reinterpret_cast<GetSquad_t>(addr::kGetSquad)(leader)) {
+	if (!CanEvalAttach(top)) {
 		Rejected(kSiteEvalAttach);
 		*reinterpret_cast<int *>(top - 0x10) = 0;
 		*sp = top - 0xc;
@@ -280,7 +300,6 @@ OnUnitRemoved_t g_origOnUnitRemoved = nullptr;
 OnDeathFinish_t g_origOnDeathFinish = nullptr;
 const unsigned kObjHandle = 0x08;
 const unsigned kObjPlayer = 0x70;
-const unsigned kUnitSquad = 0x174;
 const unsigned kUnitFlags = 0x194;
 const uint32_t kTemplate = 0x8000000;
 const uint32_t kNoSelect = 0x800000;

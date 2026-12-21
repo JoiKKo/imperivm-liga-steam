@@ -157,8 +157,12 @@ bool ReadAll(const std::string &path, std::string &out)
 	if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) return false;
 	fseek(f, 0, SEEK_END);
 	const long size = ftell(f);
+	if (size <= 0 || static_cast<size_t>(size) > kSpectatorSnapshotBytes) {
+		fclose(f);
+		return false;
+	}
 	fseek(f, 0, SEEK_SET);
-	out.resize(size > 0 ? static_cast<size_t>(size) : 0);
+	out.resize(static_cast<size_t>(size));
 	const size_t got = out.empty() ? 0 : fread(&out[0], 1, out.size(), f);
 	fclose(f);
 	return got == out.size();
@@ -174,8 +178,31 @@ bool WriteAll(const std::string &path, const std::string &data)
 
 void Put32(std::string &s, uint32_t v) { s.append(reinterpret_cast<const char *>(&v), 4); }
 
-bool StreamWrite(const char *path, uint8_t *game, size_t first, size_t last, bool header)
+enum class ReplayOutput { Broadcast, Archive };
+
+// Open() wraps the VFS file in the engine's LZIS compressor. Closing that
+// wrapper can fault when a watcher catches up. The native reader also accepts
+// plain streams. Attach the same file directly for transient broadcasts only.
+bool OpenReplayOutput(void *stream, const char *path, ReplayOutput output)
 {
+	if (output == ReplayOutput::Archive) {
+		reinterpret_cast<StreamOpen_t>(Vt(stream)[0x8 / 4])(stream, nullptr, path);
+		return true;
+	}
+	using Open = void *(__cdecl *)(const char *, unsigned, void *);
+	using Attach = void(__fastcall *)(void *, void *, void *, int);
+	const auto open = *reinterpret_cast<Open *>(addr::kVfsOpenFilePtr);
+	const char *error = nullptr;
+	void *file = open ? open(path, 0x0f, &error) : nullptr;
+	if (!file) return false;
+	// As with the command reader, ownership passes to the stream until Close.
+	reinterpret_cast<Attach>(addr::kTickStreamAttach)(stream, nullptr, file, 1);
+	return !error;
+}
+
+bool StreamWrite(const char *path, uint8_t *game, size_t first, size_t last, bool header, ReplayOutput output)
+{
+	if (!game || first > last || last > BucketCount(game)) return false;
 	void *stream = nullptr;
 	bool ok = false;
 	const unsigned oldVersion = *reinterpret_cast<unsigned *>(addr::kPersistVersion);
@@ -188,8 +215,9 @@ bool StreamWrite(const char *path, uint8_t *game, size_t first, size_t last, boo
 		fake[5] = fake[4];
 		*reinterpret_cast<unsigned *>(addr::kPersistVersion) = *reinterpret_cast<unsigned *>(addr::kPersistVersionSrc);
 		stream = reinterpret_cast<OperatorNew_t>(addr::kOperatorNew)(0x3c);
+		if (!stream) __leave;
 		reinterpret_cast<Ctor1_t>(addr::kSaveStreamCtor)(stream, nullptr, 1);
-		reinterpret_cast<StreamOpen_t>(Vt(stream)[0x8 / 4])(stream, nullptr, path);
+		if (!OpenReplayOutput(stream, path, output)) __leave;
 		if (header) {
 			unsigned magic = kMagic;
 			reinterpret_cast<StreamInt_t>(Vt(stream)[0x44 / 4])(stream, nullptr, &magic, "magic");
@@ -315,8 +343,6 @@ const DWORD kCoverStallMs = 30000;
 const DWORD kCoverMaxMs = 10 * 60 * 1000;
 const size_t kChunk = 48 * 1024;
 const size_t kCaptureChunk = 128;
-// The size of a snapshot comes from the host: reserving more than this up front could throw out of the game's frame.
-const size_t kSnapReserveMax = 64 * 1024 * 1024;
 const double kStartBufferMs = 2000;
 
 struct Msg {
@@ -379,11 +405,11 @@ std::atomic<int> g_clientCount{0};
 bool BuildFile(uint8_t *game, size_t first, size_t last, bool header, std::string &out)
 {
 	EnsureScratchDir();
-	const std::string vfs = ScratchVfs("host.tmp");
-	DeleteFileA(DiskOf(vfs).c_str());
-	if (!StreamWrite(vfs.c_str(), game, first, last, header)) return false;
-	const bool ok = ReadAll(DiskOf(vfs), out) && !out.empty();
-	DeleteFileA(DiskOf(vfs).c_str());
+	const std::string vfs = ScratchVfs(header ? "host.tmp" : "bucket.tmp");
+	const std::string path = DiskOf(vfs);
+	if (!DeleteFileA(path.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND) return false;
+	const bool ok = StreamWrite(vfs.c_str(), game, first, last, header, ReplayOutput::Broadcast) && ReadAll(path, out);
+	DeleteFileA(path.c_str());
 	return ok;
 }
 
@@ -509,6 +535,9 @@ void HostFinish()
 	for (auto &kv : g_h.clients) kv.second.state = 0;
 }
 
+// kSpNo carries plain text for older viewers. A new viewer renders its own installed version in its own language.
+const char kWrongSpectatorBuild[] = "The host and spectator must install the same build.";
+
 void HostHello(uint64_t peer, const std::string &hello, bool open, int delaySec)
 {
 	if (!open) {
@@ -516,9 +545,8 @@ void HostHello(uint64_t peer, const std::string &hello, bool open, int delaySec)
 		return;
 	}
 	const size_t tab = hello.find('\t');
-	const std::string mismatch = SteamVersionMismatch(hello.substr(0, tab));
-	if (!mismatch.empty()) {
-		Send(peer, kSpNo, mismatch);
+	if (hello.substr(0, tab) != ModVersionText()) {
+		Send(peer, kSpNo, kWrongSpectatorBuild);
 		return;
 	}
 	// The rest is the gameplay key and, after another tab, the SHA-256 of the viewer's mod DLL.
@@ -526,7 +554,7 @@ void HostHello(uint64_t peer, const std::string &hello, bool open, int delaySec)
 	const size_t tab2 = rest.find('\t');
 	const std::string key = rest.substr(0, tab2), build = tab2 == std::string::npos ? "" : rest.substr(tab2 + 1), own = SteamOwnGameplayKey();
 	if (!BuildSha256().empty() && CompareBuilds(BuildSha256(), build) != BuildMatch::kSame) {
-		Send(peer, kSpNo, TrFmt("That room uses another build of Imperivm Liga Steam %s. Both must install the same build.", {ModVersionText()}));
+		Send(peer, kSpNo, kWrongSpectatorBuild);
 		LogW("spectator", "%llu runs %s and this game %s; not accepted", peer, build.empty() ? "no announced build" : ("the build " + BuildShortId(build)).c_str(),
 			BuildShortId(BuildSha256()).c_str());
 		return;
@@ -617,27 +645,25 @@ void HostCapture(uint8_t *game)
 {
 	const size_t n = BucketCount(game);
 	if (g_h.captured >= n) return;
-	EnsureScratchDir();
-	const std::string vfs = ScratchVfs("bucket.tmp");
 	const size_t first = g_h.captured, last = std::min(n, first + kCaptureChunk);
 	SpectatorRecord r;
-	r.first = static_cast<uint32_t>(first);
-	r.count = static_cast<uint32_t>(last - first);
-	r.firstTick = BucketTickAt(game, first);
-	r.lastTick = BucketTickAt(game, last - 1);
-	DeleteFileA(DiskOf(vfs).c_str());
-	const bool ok = StreamWrite(vfs.c_str(), game, first, last, false) && ReadAll(DiskOf(vfs), r.bytes) && !r.bytes.empty();
-	DeleteFileA(DiskOf(vfs).c_str());
-	if (!ok) {
-		static DWORD lastLog = 0;
-		if (GetTickCount() - lastLog > 5000) {
-			lastLog = GetTickCount();
-			LogW("spectator", "could not copy buckets %u to %u", static_cast<unsigned>(first), static_cast<unsigned>(last));
+	const size_t count = CaptureSpectatorPrefix(last - first, r.bytes, [&](size_t take, std::string &bytes) {
+		return BuildFile(game, first, first + take, false, bytes);
+	});
+	if (!count) {
+		LogW("spectator", "stopping broadcast: could not copy buckets %u to %u", static_cast<unsigned>(first), static_cast<unsigned>(last));
+		for (auto &kv : g_h.clients) {
+			Send(kv.second.id, kSpNo, "This game cannot be broadcast.");
+			kv.second.state = -1;
 		}
 		return;
 	}
+	r.first = static_cast<uint32_t>(first);
+	r.count = static_cast<uint32_t>(count);
+	r.firstTick = BucketTickAt(game, first);
+	r.lastTick = BucketTickAt(game, first + count - 1);
 	g_h.recs.push_back(std::move(r));
-	g_h.captured = last;
+	g_h.captured = first + count;
 }
 void HostDrive(std::deque<Msg> &msgs)
 {
@@ -1030,7 +1056,11 @@ void ViewerHandle(const Msg &m)
 		SetStatus(started ? "Receiving the game..." : "Waiting for the game to start");
 		break;
 	}
-	case kSpNo: ViewerFail(m.data.empty() ? "The host does not let you watch." : m.data); break;
+	case kSpNo:
+		// Earlier hosts sent a translated product and base version only on a build mismatch.
+		if (m.data == kWrongSpectatorBuild || m.data.find("Imperivm ") != std::string::npos) ViewerFail(SteamBuildMismatchMessage());
+		else ViewerFail(m.data.empty() ? "The host does not let you watch." : m.data);
+		break;
 	case kSpWait:
 		if (g_v.phase == kRecvSnap || g_v.phase == kWaitStart) {
 			const int left = (std::max)(1, atoi(m.data.c_str()));
@@ -1042,7 +1072,7 @@ void ViewerHandle(const Msg &m)
 	case kSpSnapBegin: {
 		if (g_v.phase != kWaitStart && g_v.phase != kRecvSnap) break;
 		g_v.snap.clear();
-		if (!ReadSpectatorSnapshotBegin(m.data, g_v.header)) {
+		if (!ReadSpectatorSnapshotBegin(m.data, g_v.header) || g_v.header.bytes > kSpectatorSnapshotBytes) {
 			ViewerFail(Tr("The game arrived incomplete."));
 			break;
 		}
@@ -1053,7 +1083,7 @@ void ViewerHandle(const Msg &m)
 			g_follow = Follow();
 			g_followAsk = 0;
 		}
-		g_v.snap.reserve((std::min<size_t>)(g_v.header.bytes, kSnapReserveMax));
+		g_v.snap.reserve(g_v.header.bytes);
 		g_v.phase = kRecvSnap;
 		SetStatus("Receiving the game...");
 		break;
@@ -1350,7 +1380,7 @@ bool StartReload(uint8_t *game, unsigned target, bool broadcast)
 	EnsureScratchDir();
 	const std::string vfs = ScratchVfs("rewind.dmo");
 	DeleteFileA(DiskOf(vfs).c_str());
-	if (!StreamWrite(vfs.c_str(), game, 0, BucketCount(game), true)) {
+	if (!StreamWrite(vfs.c_str(), game, 0, BucketCount(game), true, ReplayOutput::Broadcast)) {
 		LogW("spectator", "could not save the replay to go back");
 		return false;
 	}
@@ -1868,7 +1898,7 @@ bool SpectatorSaveWarReplay(uint64_t lobby, int64_t startedAtMs, std::string &di
 	const std::string temp = dir + "war-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount());
 	const std::string vfs = temp + "/record.dmo", path = DiskOf(vfs), side = path + ".mods.json";
 	if (side.size() >= MAX_PATH || stem.size() + 20 >= MAX_PATH || !CreateDirectoryA(DiskOf(temp).c_str(), nullptr)) return false;
-	if (StreamWrite(vfs.c_str(), game, 0, BucketCount(game), true) && WarReplayReady(vfs, path)) {
+	if (StreamWrite(vfs.c_str(), game, 0, BucketCount(game), true, ReplayOutput::Archive) && WarReplayReady(vfs, path)) {
 		for (int i = 0; i < 100; ++i) {
 			const std::string dst = stem + (i ? "-" + std::to_string(i) : "") + ".dmo";
 			const std::string meta = dst + ".mods.json";

@@ -18,6 +18,7 @@
 #include "hooks/displaymode.h"
 #include "hooks/focuspause.h"
 #include "hooks/gamestate.h"
+#include "hooks/handleguard.h"
 #include "hooks/respick.h"
 #include "core/log.h"
 #include "hooks/tweaks.h"
@@ -558,21 +559,11 @@ namespace {
 typedef int(__cdecl *ScriptFn_t)(int *sp);
 ScriptFn_t g_origGateInside = nullptr;
 
-bool SquadExists(unsigned player, unsigned index)
-{
-	char *game = *reinterpret_cast<char **>(addr::kGame);
-	if (!game || player >= 16) return false;
-	char *army = *reinterpret_cast<char **>(game + 0x12cc + player * 800 + 0x8c);
-	if (!army) return false;
-	char **begin = *reinterpret_cast<char ***>(army + 0xc), **end = *reinterpret_cast<char ***>(army + 0x10);
-	return begin && end >= begin && index < static_cast<unsigned>(end - begin) && begin[index];
-}
-
 int __cdecl HookGateInside(int *sp)
 {
 	char *top = reinterpret_cast<char *>(*sp);
 	const unsigned short id = *reinterpret_cast<unsigned short *>(top - 4);
-	if (!SquadExists(id & 0xf, id >> 4)) {
+	if (!FindArmySquad(*reinterpret_cast<char **>(addr::kGame), id)) {
 		static int logged = 0;
 		if (logged++ < 5) LogW("script", "Gate::Inside with squad %u of player %u, which does not exist: answering no", id >> 4, id & 0xf);
 		*sp = reinterpret_cast<int>(top - 0xc);

@@ -1,6 +1,6 @@
 # Publishing a mod on GameBanana
 
-Imperivm Resurrected mods are published at https://gamebanana.com/games/26069. The **Browse content** tab in the content manager reads that page: search, filter, view a mod's page and install with one click. To make your mod show up under the right type and filters, follow these steps.
+Imperivm Liga Steam mods are published at https://gamebanana.com/games/26069. The **Browse content** tab in the content manager reads that page: search, filter, view a mod's page and install with one click. To make your mod show up under the right type and filters, follow these steps.
 
 ## Before you upload
 
@@ -78,7 +78,7 @@ A scenario without `Players` doesn't show up when filtering by players, and an a
 
 The forms without a title from earlier versions (`4 players`, `Spanish`) still work, but the validator asks for the new one. The `Gameplay`, `Cosmetic` and `Online tested` tags are no longer needed: whether a mod changes gameplay, the game knows from its files.
 
-## Mods made before Imperivm Resurrected
+## Mods made before Imperivm Liga Steam
 
 Older mods were installed by copying them over the game: they ship whole `.pak` packages that replace the game's ones, and most of what's inside is untouched game files. Convert them so they contain only what they change or add:
 

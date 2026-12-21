@@ -1,6 +1,8 @@
-# Imperivm · Liga Steam
+# Imperivm Liga Steam
 
-Canal de actualizaciones de la edición Liga Steam de [Imperivm Resurrected](https://github.com/THIONG/imperivm-resurrected). Esta copia conserva la licencia y los créditos del proyecto original. Requiere el juego de Steam y una instalación previa del mod con sus recursos.
+Mod de la comunidad para **Imperivm HD · Great Battles of Rome** en Steam. Incluye Liga 1 contra 1 y 2 contra 2, clasificación, clanes y salas con espectadores. Requiere el juego instalado en Steam.
+
+Consulta la [guía del jugador](README.es.md) para instalarlo, configurar el mapa y utilizar los controles.
 
 ## Actualizar el mod
 
@@ -13,7 +15,7 @@ Desde la versión 1.0.0, **Opciones → Sistema → Actualizaciones → Buscar a
 
 El actualizador verifica la firma del manifiesto, la versión, la dirección, las notas, el tamaño y el SHA-256 del archivo. La copia manual de una DLL descargada desde el navegador o recibida por Discord queda fuera de esta comprobación.
 
-En **Multijugador → Clanes** puedes probar una plantilla local por cuenta de Steam y PC. Consulta en la [guía de Liga Steam](docs/steam-league.md) quién puede unirse a una sala WAR CLANS y dónde se guarda su historial.
+En **Multijugador → Clanes** puedes consultar el directorio de Steam y gestionar tu plantilla. Consulta en la [guía de Liga Steam](docs/steam-league.md) quién puede unirse a una sala WAR CLANS y dónde se guarda su historial.
 
 ## Compilar
 
@@ -27,17 +29,17 @@ cmake --build build\liga
 
 ## Publicar una actualización de Liga Steam
 
-El número de esta edición se mantiene en `kReleaseTag`, en [steamupdate.h](src/mods/steamupdate.h). Antes de compilar, incrementa los tres componentes de versión según corresponda y redacta `release-notes/X.Y.Z.md` en los tres idiomas. Conserva la versión base del proyecto original.
+El juego, las salas, el actualizador y las propiedades de la DLL toman su versión de [version_info.h](src/core/version_info.h). Para publicar una nueva versión, actualiza allí las formas de texto y numérica y redacta `release-notes/X.Y.Z.md` en los tres idiomas.
 
 Ejecuta estos comandos en PowerShell desde la raíz del proyecto, en el perfil de Windows que dispone de la clave de firma. La carpeta de salida debe ser nueva.
 
 ```powershell
-$version = '1.0.0'
+$version = (Get-Item .\build\liga\winmm.dll).VersionInfo.ProductVersion
 $notes = Get-Content -LiteralPath "release-notes/$version.md" -Encoding UTF8 -Raw
 .\tools\steam-update.ps1 -Dll .\build\liga\winmm.dll -Out ".\release\$version" -Notes $notes
 ```
 
-Publica el código correspondiente en esta cuenta y crea una versión estable de GitHub con la etiqueta `vX.Y.Z`. Usa las notas como descripción y adjunta los dos archivos generados, `version.json` e `imperivm-liga-steam-X.Y.Z.zip`. Comprueba que sea la última versión estable y que conserve la visibilidad prevista. El parche actual distribuye únicamente la DLL.
+Publica el código correspondiente en esta cuenta y crea una versión estable de GitHub con la etiqueta `vX.Y.Z`. Usa las notas como descripción y adjunta los dos archivos generados, `version.json` e `imperivm-liga-steam-X.Y.Z.zip`. Comprueba que sea la última versión estable y que conserve la visibilidad prevista. Adjunta también el paquete de fondos verificado por esa versión. El parche actual distribuye únicamente la DLL.
 
 La firma se realiza mediante una clave no exportable de Windows. Si pierdes ese perfil o el equipo, habrá que distribuir de forma manual una compilación que reconozca otra clave. Esta firma identifica los parches ante el mod. Windows utiliza un sistema distinto para la firma de ejecutables.
 

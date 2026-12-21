@@ -55,8 +55,8 @@ void GameWords()
 	r.AddName("Imperivm");
 	r.AddName("STEAM");
 	r.AddName("Maria");
-	CHECK_EQ(r.Apply("Imperivm Resurrected 1.0.1, Logs\\imperivm\\ and steam: room of Imperivm with Maria"),
-		std::string("Imperivm Resurrected 1.0.1, Logs\\imperivm\\ and steam: room of Imperivm with <player1>"));
+	CHECK_EQ(r.Apply("Imperivm Liga Steam 1.0.1, Logs\\imperivm\\ and steam: room of Imperivm with Maria"),
+		std::string("Imperivm Liga Steam 1.0.1, Logs\\imperivm\\ and steam: room of Imperivm with <player1>"));
 }
 
 void LongestNameFirst()

@@ -230,7 +230,7 @@ void Unpack(const Job &j, Packer &packer, WorldSpriteBlob &b)
 	const uint8_t instead = static_cast<uint8_t>(clear ^ 1);
 	int page = 0, x = 0, y = 0;
 	// The native picture stays on the left for the overview. Sharing one allocation also keeps eviction atomic.
-	static WorldHd hd(winpath::GameDir() + "\\imperivm-resurrected\\RHastatus-x4.irhd");
+	static WorldHd hd(winpath::GameDir() + "\\imperivm-liga-steam\\RHastatus-x4.irhd");
 	static std::vector<uint8_t> samples;
 	c.hd = !j.wide && w == j.w && h == j.h && hd.Read(w, h, j.format, j.packed, samples);
 	if (!packer.Place(c.Stride(), c.Rows(), g_room.load(), page, x, y)) {

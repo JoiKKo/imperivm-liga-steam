@@ -147,7 +147,7 @@ std::string TagsPath()
 	char path[MAX_PATH];
 	GetModuleFileNameA(nullptr, path, MAX_PATH);
 	std::string p = path;
-	return p.substr(0, p.find_last_of('\\') + 1) + "imperivm-resurrected\\league\\games.txt";
+	return p.substr(0, p.find_last_of('\\') + 1) + "imperivm-liga-steam\\league\\games.txt";
 }
 
 // One line for each league or cup game this computer started: "<start, seconds since 1970> <league|cup>", the newest last; the
@@ -193,7 +193,7 @@ std::string OutboxPath()
 	char path[MAX_PATH];
 	GetModuleFileNameA(nullptr, path, MAX_PATH);
 	std::string p = path;
-	return p.substr(0, p.find_last_of('\\') + 1) + "imperivm-resurrected\\league\\reports.json";
+	return p.substr(0, p.find_last_of('\\') + 1) + "imperivm-liga-steam\\league\\reports.json";
 }
 
 bool ReadAll(const std::string &path, std::string &out)

@@ -32,13 +32,13 @@ std::string Join(const std::vector<uint32_t> &values)
 void BaseUrl()
 {
 	CHECK_EQ(LeagueBaseUrl(""), std::string(kLeagueDefaultUrl));
-	CHECK_EQ(LeagueBaseUrl("  https://api.imperivmresurrected.com/  "), std::string("https://api.imperivmresurrected.com"));
+	CHECK_EQ(LeagueBaseUrl("  https://api.league.example/  "), std::string("https://api.league.example"));
 	CHECK_EQ(LeagueBaseUrl("http://localhost:8787"), std::string("http://localhost:8787"));
 	CHECK_EQ(LeagueBaseUrl("http://127.0.0.1:8787/"), std::string("http://127.0.0.1:8787"));
 	CHECK_EQ(LeagueBaseUrl("HTTP://LocalHost:8787"), std::string("HTTP://LocalHost:8787"));
 	CHECK_EQ(LeagueBaseUrl("https://staging.example.com"), std::string("https://staging.example.com"));
 	// Plain http only to this computer: a token never travels unencrypted.
-	CHECK_EQ(LeagueBaseUrl("http://api.imperivmresurrected.com"), std::string(kLeagueDefaultUrl));
+	CHECK_EQ(LeagueBaseUrl("http://api.league.example"), std::string(kLeagueDefaultUrl));
 	CHECK_EQ(LeagueBaseUrl("http://localhost.evil.com"), std::string(kLeagueDefaultUrl));
 	CHECK_EQ(LeagueBaseUrl("http://user@localhost.evil.com"), std::string(kLeagueDefaultUrl));
 	CHECK_EQ(LeagueBaseUrl("ftp://localhost"), std::string(kLeagueDefaultUrl));
@@ -298,7 +298,7 @@ void Link()
 {
 	LeagueLinkCode s;
 	CHECK(LeagueParseLinkStart(Parse("{\"code\": \"ABCD-2345\", \"pollToken\": \"pt\", \"expiresAt\": 1800000000000, \"url\": "
-									 "\"https://imperivmresurrected.com/vincular\"}"),
+									 "\"https://league.example/vincular\"}"),
 		s));
 	CHECK_EQ(s.code, std::string("ABCD-2345"));
 	CHECK_EQ(static_cast<unsigned long long>(s.expiresAt), 1800000000000ULL);
@@ -317,10 +317,10 @@ void Link()
 	CHECK_EQ(LeagueCodeDisplay("ABCD-2345"), std::string("ABCD-2345"));
 	CHECK_EQ(LeagueCodeDisplay(" ab cd-23 45 "), std::string("ABCD-2345"));
 	CHECK_EQ(LeagueCodeDisplay("XYZ"), std::string("XYZ"));
-	CHECK_EQ(LeagueUrlDisplay("https://imperivmresurrected.com/vincular?code=ABCD-2345"), std::string("imperivmresurrected.com/vincular"));
-	CHECK_EQ(LeagueUrlDisplay("https://www.imperivmresurrected.com/vincular/"), std::string("imperivmresurrected.com/vincular"));
-	CHECK_EQ(LeagueUrlDisplay(""), std::string("imperivmresurrected.com/vincular"));
-	CHECK_EQ(LeagueBrowserUrl("https://imperivmresurrected.com/vincular?code=X"), std::string("https://imperivmresurrected.com/vincular?code=X"));
+	CHECK_EQ(LeagueUrlDisplay("https://league.example/vincular?code=ABCD-2345"), std::string("league.example/vincular"));
+	CHECK_EQ(LeagueUrlDisplay("https://www.league.example/vincular/"), std::string("league.example/vincular"));
+	CHECK(LeagueUrlDisplay("").empty());
+	CHECK_EQ(LeagueBrowserUrl("https://league.example/vincular?code=X"), std::string("https://league.example/vincular?code=X"));
 	CHECK_EQ(LeagueBrowserUrl("http://localhost:8788/vincular"), std::string("http://localhost:8788/vincular"));
 	CHECK_EQ(LeagueBrowserUrl("file:///C:/Windows/system32/calc.exe"), std::string(kLeagueLinkPage));
 	CHECK_EQ(LeagueBrowserUrl("http://evil.example/vincular"), std::string(kLeagueLinkPage));
@@ -332,31 +332,32 @@ void SteamLink()
 {
 	LeagueLinkCode s;
 	CHECK(LeagueParseLinkStart(Parse("{\"code\": \"ABCD-2345\", \"pollToken\": \"pt\", \"steamUrl\": "
-									 "\"https://api.imperivmresurrected.com/v1/link/steam?code=ABCD-2345&lang=es\"}"),
+									 "\"https://api.league.example/v1/link/steam?code=ABCD-2345&lang=es\"}"),
 		s));
-	CHECK_EQ(s.steamUrl, std::string("https://api.imperivmresurrected.com/v1/link/steam?code=ABCD-2345&lang=es"));
+	CHECK_EQ(s.steamUrl, std::string("https://api.league.example/v1/link/steam?code=ABCD-2345&lang=es"));
 	CHECK(LeagueParseLinkStart(Parse("{\"code\": \"ABCD-2345\", \"pollToken\": \"pt\"}"), s));
 	CHECK(s.steamUrl.empty());
 
-	const std::string base = kLeagueDefaultUrl;
+	const std::string base = "https://api.league.example";
+	CHECK(LeagueSteamLinkUrl("/v1/link/steam?code=X", "").empty());
 	const std::string page = base + "/v1/link/steam?code=ABCD-2345&lang=es";
 	CHECK_EQ(LeagueSteamLinkUrl(page, base), page);
 	CHECK_EQ(LeagueSteamLinkUrl("  " + page + " ", base), page);
-	CHECK_EQ(LeagueSteamLinkUrl("HTTPS://API.imperivmresurrected.com/v1/link/steam?code=X", base),
-		std::string("HTTPS://API.imperivmresurrected.com/v1/link/steam?code=X"));
+	CHECK_EQ(LeagueSteamLinkUrl("HTTPS://API.league.example/v1/link/steam?code=X", base),
+		std::string("HTTPS://API.league.example/v1/link/steam?code=X"));
 	CHECK_EQ(LeagueSteamLinkUrl("http://localhost:8787/v1/link/steam?code=X", "http://localhost:8787"),
 		std::string("http://localhost:8787/v1/link/steam?code=X"));
 	// Only the league server's own page: no other host, port, scheme or path, and nothing a shell or a browser could misread.
 	CHECK(LeagueSteamLinkUrl("", base).empty());
 	CHECK(LeagueSteamLinkUrl("https://evil.example/v1/link/steam?code=X", base).empty());
-	CHECK(LeagueSteamLinkUrl("https://api.imperivmresurrected.com.evil.example/v1/link/steam?code=X", base).empty());
-	CHECK(LeagueSteamLinkUrl("https://api.imperivmresurrected.com@evil.example/v1/link/steam?code=X", base).empty());
-	CHECK(LeagueSteamLinkUrl("https://api.imperivmresurrected.com:8443/v1/link/steam?code=X", base).empty());
-	CHECK(LeagueSteamLinkUrl("http://api.imperivmresurrected.com/v1/link/steam?code=X", base).empty());
-	CHECK(LeagueSteamLinkUrl("https://api.imperivmresurrected.com/v1/link/steamy?code=X", base).empty());
-	CHECK(LeagueSteamLinkUrl("https://api.imperivmresurrected.com/v1/link/steam", base).empty());
-	CHECK(LeagueSteamLinkUrl("https://api.imperivmresurrected.com/v1/link/steam?code=X#y", base).empty());
-	CHECK(LeagueSteamLinkUrl("https://api.imperivmresurrected.com/v1/link/steam?code=\"x\" y", base).empty());
+	CHECK(LeagueSteamLinkUrl("https://api.league.example.evil.example/v1/link/steam?code=X", base).empty());
+	CHECK(LeagueSteamLinkUrl("https://api.league.example@evil.example/v1/link/steam?code=X", base).empty());
+	CHECK(LeagueSteamLinkUrl("https://api.league.example:8443/v1/link/steam?code=X", base).empty());
+	CHECK(LeagueSteamLinkUrl("http://api.league.example/v1/link/steam?code=X", base).empty());
+	CHECK(LeagueSteamLinkUrl("https://api.league.example/v1/link/steamy?code=X", base).empty());
+	CHECK(LeagueSteamLinkUrl("https://api.league.example/v1/link/steam", base).empty());
+	CHECK(LeagueSteamLinkUrl("https://api.league.example/v1/link/steam?code=X#y", base).empty());
+	CHECK(LeagueSteamLinkUrl("https://api.league.example/v1/link/steam?code=\"x\" y", base).empty());
 	CHECK(LeagueSteamLinkUrl("file:///C:/Windows/system32/calc.exe", "file:///C:").empty());
 	CHECK(LeagueSteamLinkUrl("http://evil.example/v1/link/steam?code=X", "http://evil.example").empty());
 }

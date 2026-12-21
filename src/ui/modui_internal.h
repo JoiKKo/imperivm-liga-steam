@@ -394,19 +394,6 @@ struct HoverState {
 	int y = -1;
 };
 extern HoverState g_hover;
-struct DiscordIconState {
-	Canvas canvas;
-	std::vector<uint32_t> base;
-	int baseW = 0;
-	int baseH = 0;
-	std::vector<uint32_t> scaled;
-	int scaledSize = 0;
-	bool loaded = false;
-	RECT rect = {};
-	bool shown = false;
-	bool swallowUp = false;
-};
-extern DiscordIconState g_icon;
 struct SpectatorBarState {
 	// The bar's controls; 9 to 12 are the four speeds.
 	RECT btn[13] = {};
@@ -495,7 +482,6 @@ void ChActivate(int v, int amount, bool fromKey);
 bool ChHandleKey(UINT msg, WPARAM wp, LPARAM lp);
 void DrawCheatsPanel(uint32_t *frame, int frameW, int H, float s);
 RECT MenuCornerRect(int w, int h);
-void DrawDiscordCorner(uint32_t *buf, int w, int h);
 void DrawVersionCorner(uint32_t *buf, int w, int h);
 
 }

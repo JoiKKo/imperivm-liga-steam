@@ -13,11 +13,11 @@
 // What the mod shares with the league server (imperivm-league): the shapes of its answers and of the match report, and the
 // decisions that only depend on them. Nothing here talks to the network or the game.
 
-constexpr const char *kLeagueDefaultUrl = "https://api.imperivmresurrected.com";
-constexpr const char *kLeagueLinkPage = "https://imperivmresurrected.com/vincular";
+constexpr const char *kLeagueDefaultUrl = "";
+constexpr const char *kLeagueLinkPage = "";
 
 // The server's address from the configuration: https anywhere, plain http only to this computer (a local server under
-// development). Anything else, or nothing, is the public server. Never ends in a slash.
+// development). Steam needs no web server. Other builds must supply one explicitly.
 std::string LeagueBaseUrl(const std::string &configured);
 bool LeagueUrlIsDefault(const std::string &base);
 
@@ -292,7 +292,7 @@ LeagueLinkPoll LeagueParseLinkPoll(int httpStatus, const Json &j);
 
 // "ABCD-2345": upper case, in two halves when it has the server's eight characters.
 std::string LeagueCodeDisplay(const std::string &code);
-// The address as it is read aloud: "imperivmresurrected.com/vincular", without the scheme, "www." or the query.
+// The address as it is read aloud: "league.example/vincular", without the scheme, "www." or the query.
 std::string LeagueUrlDisplay(const std::string &url);
 // A page the browser may open: http(s) only, plain http only on this computer; the link page otherwise.
 std::string LeagueBrowserUrl(const std::string &url);
