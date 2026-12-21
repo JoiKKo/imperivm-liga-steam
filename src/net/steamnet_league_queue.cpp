@@ -36,6 +36,8 @@ struct Search {
 	int seats = 0, glory = 0, wins = 0, losses = 0;
 	std::string key, offer, seat;
 	uint64_t nextStep = 0, nextSearch = 0, fullSince = 0, lostSince = 0;
+	std::map<uint64_t, uint64_t> skipUntil;
+	unsigned oneWay = 0;
 	bool ready = false;
 };
 Search q;
@@ -85,6 +87,7 @@ void Drop()
 {
 	if (q.lobby) S.SteamAPI_ISteamMatchmaking_LeaveLobby(g_steam.mm, q.lobby);
 	q.lobby = q.owner = q.call = q.fullSince = q.lostSince = 0;
+	q.oneWay = 0;
 }
 
 void Reset(bool started)
@@ -110,8 +113,9 @@ void Fail(const char *error)
 	Publish();
 }
 
-void Retry()
+void Retry(uint64_t rejected = 0)
 {
+	if (rejected) q.skipUntil[rejected] = GetTickCount64() + 15000;
 	Drop();
 	q.nextSearch = GetTickCount64() + 1000 + g_steam.me % 1000;
 }
@@ -132,7 +136,12 @@ void SearchList()
 	if (listCall) return;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
-		if (g_search.loading && GetTickCount() - g_search.loadingSince < kSearchPatienceMs) return;
+		// Give an already running browser query one second to finish. Steam supersedes it with the league query.
+		if (g_search.loading) {
+			if (GetTickCount() - g_search.loadingSince < 1000) return;
+			refreshBrowser = true;
+			g_search.loading = false;
+		}
 	}
 	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter(g_steam.mm, "irq", q.key.c_str(), k_ELobbyComparisonEqual);
 	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter(g_steam.mm, k_ELobbyDistanceFilterWorldwide);
@@ -152,20 +161,30 @@ void Matches(unsigned count)
 	uint64_t best = 0;
 	int bestGap = 0;
 	const int64_t now = Now();
+	const auto tick = GetTickCount64();
+	for (auto it = q.skipUntil.begin(); it != q.skipUntil.end();) {
+		if (it->second <= tick) it = q.skipUntil.erase(it);
+		else ++it;
+	}
+	unsigned compatible = 0;
 	for (unsigned i = 0; i < (std::min)(count, 100u); ++i) {
 		const uint64_t id = S.SteamAPI_ISteamMatchmaking_GetLobbyByIndex(g_steam.mm, static_cast<int>(i));
-		if (!id || id == q.lobby || id == retiring || Data(id, "irq") != q.key ||
-			!Data(id, "offer").empty() || Number(Data(id, "lead")) == g_steam.me) continue;
+		if (!id || id == q.lobby || id == retiring || q.skipUntil.count(id) || Data(id, "irq") != q.key ||
+			!Data(id, "offer").empty() || !Data(id, "room").empty() || !Data(id, "irm").empty() ||
+			Data(id, "playing") == "1" || Data(id, "imperivm") == "1") continue;
+		const auto lead = Number(Data(id, "lead"));
+		if (!lead || lead == g_steam.me) continue;
 		// The search returns only open lobbies, but some Steam clients have no cached member count before JoinLobby.
 		const int n = (std::max)(1, MemberCount(id));
 		if (n >= q.seats) continue;
 		const uint64_t score = Number(Data(id, "glory"), UINT64_MAX);
 		const uint64_t since = Number(Data(id, "since"));
 		if (score > 1000000 || !since || since > static_cast<uint64_t>(now + 10000)) continue;
-		seen += n;
 		const int glory = static_cast<int>(score);
 		if (!steamqueue::InWindow(q.view.window, glory) ||
 			!steamqueue::InWindow(steamqueue::Window(glory, now - static_cast<int64_t>(since)), q.glory)) continue;
+		seen += n;
+		++compatible;
 		const int gap = std::abs(glory - q.glory);
 		if (steamqueue::BetterLobby(q.lobby, id, best, gap, bestGap)) {
 			best = id;
@@ -173,8 +192,20 @@ void Matches(unsigned count)
 		}
 	}
 	q.view.searching = seen;
-	q.nextSearch = GetTickCount64() + 4000 + g_steam.me % 1500;
-	if (best && !(q.lobby && q.owner == g_steam.me && MemberCount(q.lobby) > 1)) {
+	q.nextSearch = tick + 4000 + g_steam.me % 1500;
+	const bool alone = q.lobby && q.owner == g_steam.me && MemberCount(q.lobby) == 1;
+	if (!alone || !compatible || best) q.oneWay = 0;
+	LogI("league", "Steam queue %s: %u listed, %u compatible, %d waiting, target %s", q.view.queue.c_str(), count, compatible, seen, best ? "found" : "none");
+	// The larger lobby normally joins us. If it cannot see us, withdraw our empty listing and try as a guest.
+	if (alone && compatible && !best && ++q.oneWay >= 3) {
+		if (S.SteamAPI_ISteamMatchmaking_SetLobbyJoinable(g_steam.mm, q.lobby, false)) {
+			if (MemberCount(q.lobby) == 1) {
+				LogI("league", "retrying a one-sided Steam listing as a guest");
+				Retry();
+			}
+			else S.SteamAPI_ISteamMatchmaking_SetLobbyJoinable(g_steam.mm, q.lobby, true);
+		}
+	} else if (best && !(q.lobby && q.owner == g_steam.me && MemberCount(q.lobby) > 1)) {
 		Drop();
 		Track(Operation::Join, S.SteamAPI_ISteamMatchmaking_JoinLobby(g_steam.mm, best), best);
 	} else if (!q.lobby) {
@@ -195,7 +226,7 @@ void Enter(uint64_t id, bool created)
 		}
 	} else if (!q.owner || q.owner != Number(Data(id, "lead")) || Data(id, "irq") != q.key ||
 		S.SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit(g_steam.mm, id) != q.seats) {
-		Retry();
+		Retry(id);
 		return;
 	}
 	Say("glory", std::to_string(q.glory));
@@ -297,6 +328,8 @@ void Answers(int64_t now)
 			}
 			if (at && at <= static_cast<uint64_t>(view.acceptBy) && at >= static_cast<uint64_t>(view.acceptBy - kSteamAcceptMs)) {
 				view.phase = Phase::Ready;
+				// Stop matching the search filter even if Steam still lists this closed lobby during play.
+				if (host && !Set("irq", "matched")) LogW("league", "could not retire the Steam queue listing");
 				view.readyAt = static_cast<int64_t>(at);
 				LogI("league", "Steam match %lld accepted", view.matchId);
 				return;
@@ -498,8 +531,10 @@ void SteamQueueDisconnected()
 
 bool SteamQueueDelayLobbySearch()
 {
-	if (!listCall) return false;
+	if (!listCall && q.view.phase != Phase::Searching) return false;
 	refreshBrowser = true;
+	std::lock_guard<std::mutex> lock(g_lock);
+	g_search.loading = false;
 	return true;
 }
 
@@ -529,11 +564,12 @@ bool SteamQueueCallback(uint64_t call, int callback, const void *data, unsigned 
 	if (data && !created && callback == LobbyEnter_t::k_iCallback && bytes == sizeof(LobbyEnter_t)) {
 		const auto *r = static_cast<const LobbyEnter_t *>(data);
 		if (r->m_EChatRoomEnterResponse == k_EChatRoomEnterResponseSuccess) id = r->m_ulSteamIDLobby;
+		else if (current) LogW("league", "Steam queue join rejected (%u), skipping lobby for 15 seconds", r->m_EChatRoomEnterResponse);
 	}
 	if (!current || (pending.target && pending.target != id)) {
 		if (id && !SteamQueueOwnsLobby(id) && id != g_lobby && id != g_spectate.lobby)
 			S.SteamAPI_ISteamMatchmaking_LeaveLobby(g_steam.mm, id);
-		if (current) Retry();
+		if (current) Retry(pending.target);
 	} else if (id) Enter(id, created);
 	else Fail(kStopped);
 	return true;
@@ -557,14 +593,16 @@ void SteamQueueTick()
 		}
 		++it;
 	}
-	if (refreshBrowser && !listCall) {
+	if (refreshBrowser && !listCall && (q.view.phase == Phase::Idle || q.view.phase == Phase::Failed) && !g_lobby) {
 		refreshBrowser = false;
+		bool request = false;
 		{
 			std::lock_guard<std::mutex> lock(g_lock);
+			request = !g_search.loading || GetTickCount() - g_search.loadingSince >= kSearchPatienceMs;
 			g_search.loading = true;
-			g_search.loadingSince = GetTickCount();
+			if (request) g_search.loadingSince = GetTickCount();
 		}
-		RequestLobbySearch();
+		if (request) RequestLobbySearch();
 	}
 	if (q.view.phase == Phase::Idle || q.view.phase == Phase::Failed || tick < q.nextStep) return;
 	q.nextStep = tick + 200;

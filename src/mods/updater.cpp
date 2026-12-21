@@ -18,6 +18,7 @@
 #include "mods/mods.h"
 #include "mods/updater.h"
 #include "mods/steamupdate.h"
+#include "mods/steamvisuals.h"
 #include "i18n/tr.h"
 #include "core/uiport.h"
 #include "core/version.h"
@@ -49,6 +50,7 @@ std::mutex g_mx;
 State g_state = kNone;
 std::string g_newVersion, g_notes, g_zipUrl, g_zipSha, g_error;
 unsigned long long g_zipBytes = 0;
+bool g_visuals = false;
 std::string g_zipPath;
 bool g_menuSeen = false;
 std::string g_rolledBack;
@@ -472,6 +474,50 @@ void EndCheck(State state, UpdaterInfo::Check result)
 	g_check = result;
 }
 
+#ifdef IMPERIVM_STEAM_LEAGUE
+void RestoreVisuals()
+{
+	const auto result = steamvisuals::Restore(GameDir(), [](const std::string &url, const std::string &file,
+		unsigned long long bytes) {
+		{
+			std::lock_guard<std::mutex> lock(g_mx);
+			g_zipPath = file;
+			g_zipBytes = bytes;
+		}
+		const auto error = DlHttpGet(url, nullptr, file, bytes);
+		if (!error.empty()) LogW("update", "visual pack download failed: %s", error.c_str());
+		return error.empty();
+	});
+	switch (result) {
+	case steamvisuals::Result::DownloadFailed: return Fail(Tr("Could not download the missing artwork. Check your connection and retry."));
+	case steamvisuals::Result::InvalidPack: return Fail(Tr("The artwork package could not be verified."));
+	case steamvisuals::Result::WriteFailed: return Fail(Tr("Could not save artwork in the game folder. Close other installers and retry."));
+	case steamvisuals::Result::Complete:
+		LogI("update", "missing visuals restored");
+		SetState(kReady);
+	}
+}
+
+bool StartVisuals(State expected)
+{
+	if (!steamvisuals::Missing(GameDir())) return false;
+	{
+		std::lock_guard<std::mutex> lock(g_mx);
+		if (g_state != expected) return false;
+		g_state = kDownloading;
+		g_check = UpdaterInfo::kUpToDate;
+		g_visuals = true;
+		g_newVersion = ChannelVersion();
+		g_zipPath.clear();
+		g_zipBytes = 0;
+		g_error.clear();
+	}
+	LogI("update", "restoring missing visuals");
+	SafeThread(RestoreVisuals).detach();
+	return true;
+}
+#endif
+
 void CheckNow(State before)
 {
 	Json j;
@@ -517,6 +563,9 @@ void CheckNow(State before)
 		return;
 	}
 	if (CompareReleaseVersions(version, ChannelVersion()) <= 0) {
+#ifdef IMPERIVM_STEAM_LEAGUE
+		if (StartVisuals(kChecking)) return;
+#endif
 		LogI("update", "up to date (%s)", ChannelVersion());
 		EndCheck(kNone, UpdaterInfo::kUpToDate);
 		return;
@@ -526,6 +575,8 @@ void CheckNow(State before)
 	{
 		std::lock_guard<std::mutex> lock(g_mx);
 		g_newVersion = version;
+		g_visuals = false;
+		g_zipPath.clear();
 		g_notes = j.GetString("notes");
 		g_zipUrl = url;
 		g_zipSha = sha;
@@ -606,12 +657,16 @@ void UpdaterMenuReached()
 		IniSet("Testing", "");
 		IniSet("Starts", "");
 		LogI("update", "%s started fine", ChannelVersion());
+#ifdef IMPERIVM_STEAM_LEAGUE
+		// 1.0.0 and 1.0.1 only accept a one-file patch. Finish that requested update here.
+		StartVisuals(kNone);
+#endif
 		SafeThread([] {
 			// Renamed under the lock, so an install started meanwhile keeps the backup it is making.
 			const std::string done = BackupDir() + "-done-" + std::to_string(GetTickCount());
 			{
 				std::lock_guard<std::mutex> lock(g_mx);
-				if (g_state == kDownloading || !MoveFileExA(BackupDir().c_str(), done.c_str(), 0)) return;
+				if ((g_state == kDownloading && !g_visuals) || !MoveFileExA(BackupDir().c_str(), done.c_str(), 0)) return;
 			}
 			DeleteTree(done);
 		}).detach();
@@ -636,6 +691,7 @@ UpdaterInfo UpdaterGetInfo()
 		i.newVersion = g_newVersion;
 		i.notes = g_notes;
 		i.error = g_error;
+		i.visuals = g_visuals;
 		i.check = g_check;
 		zip = g_zipPath;
 		bytes = g_zipBytes;
@@ -656,6 +712,12 @@ void UpdaterStartInstall()
 		std::lock_guard<std::mutex> lock(g_mx);
 		if (g_state != kAvailable && g_state != kFailed) return;
 		g_state = kDownloading;
+#ifdef IMPERIVM_STEAM_LEAGUE
+		if (g_visuals) {
+			SafeThread(RestoreVisuals).detach();
+			return;
+		}
+#endif
 	}
 	SafeThread(DownloadAndInstall).detach();
 }

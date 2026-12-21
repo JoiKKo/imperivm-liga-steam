@@ -160,6 +160,16 @@ void RestoreMatch(const Json &j)
 	ShowTicket();
 }
 
+// A pending upload and its history survive a restart together. Publish only the opponents of that same match.
+void ReadOpponents(SteamLeagueRow &row, const Json &game, bool team)
+{
+	const auto *rivals = game.Get("opponents");
+	if (!rivals || rivals->type != Json::Array || rivals->arr.size() != (team ? 2u : 1u)) return;
+	for (size_t i = 0; i < rivals->arr.size(); ++i)
+		row.lastOpponents[i] = steamqueue::Number(rivals->arr[i].GetString("steamId"));
+	if (!steamleague_board::OpponentsValid(row, team)) row.lastOpponents = {};
+}
+
 void Load(const std::string &own, const std::string &name)
 {
 	g = {};
@@ -184,6 +194,7 @@ void Load(const std::string &own, const std::string &name)
 			next.losses = q->GetInt("losses", -1);
 			next.lastMatch = static_cast<int64_t>(steamqueue::Number(q->GetString("match")));
 			if (steamleague_board::Valid(next) && !r.games.arr.empty() && r.games.arr.front().GetString("id") == q->GetString("match")) {
+				ReadOpponents(next, r.games.arr.front(), team);
 				r.pending = next;
 			}
 		}
@@ -206,6 +217,7 @@ LeagueBoard Board(const SteamLeagueBoardView &b, const std::vector<SteamLeagueRo
 		row.glory = p.score;
 		row.wins = p.wins;
 		row.losses = p.losses;
+		row.lastOpponents = p.lastOpponents;
 		row.position = p.rank;
 		const int index = LeagueDivisionIndex(p.score);
 		row.tier = LeagueIndexTier(index);
@@ -393,6 +405,7 @@ void Finish(const LeagueReport &r, const GameRecordFacts &facts, bool read)
 		next.score = rated.gloryAfter;
 		next.wins = me.wins + (game.won ? 1 : 0);
 		next.losses = me.losses + (game.won ? 0 : 1);
+		ReadOpponents(next, entry, team);
 		game.delta = rated.delta;
 		game.tierAfter = rated.tierAfter;
 		game.divisionAfter = rated.divisionAfter;

@@ -20,6 +20,7 @@
 #include "net/leagueclient_seasons.h"
 #include "net/patrons.h"
 #include "net/steamleague.h"
+#include "net/steamleague_board.h"
 #include "net/steamnet.h"
 #include "ui/leaguemastery.h"
 #include "ui/leaguemodsprep.h"
@@ -1205,6 +1206,39 @@ std::string ResultLetter(bool won)
 	return c < 0x80 ? std::string(1, static_cast<char>(toupper(c))) : word.substr(0, c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : 2);
 }
 
+void PaintLastOpponents(Painter &p, const State &st, const LeagueBoardRow &row, int x, int y, int w, int h)
+{
+	if (h < 44) return;
+	const auto &ids = row.lastOpponents;
+	const bool team = LeagueQueueIsTeam(st.ranked.view.queue);
+	const bool compact = h < 102;
+	const int pad = std::clamp((h - 44) / 5, 0, 20);
+	y += pad;
+	const std::string label = Tr("Last rated match") + "  \xC2\xB7  " + Tr(team ? "Opponents" : "Opponent");
+	Caps(p, x, y, w, 20, label, pal::caption, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
+	y += 20 + pad / 2;
+	if (!ids[0]) {
+		p.Font(3);
+		p.Text(x, y, w, 24, "Opponent details unavailable", pal::textDim, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		return;
+	}
+	const auto names = SteamLeagueOpponentNames(ids);
+	const int rowH = compact ? 24 : std::min(54, (h - 20 - 2 * pad) / 2);
+	const int width = compact && team ? (w - 12) / 2 : w;
+	for (size_t i = 0; i < ids.size() && ids[i]; ++i) {
+		const int left = x + (compact ? static_cast<int>(i) * (width + 12) : 0);
+		const int top = y + (compact ? 0 : static_cast<int>(i) * rowH);
+		const std::string name = names[i].empty() ? std::to_string(ids[i]) : names[i];
+		const int av = compact ? 0 : rowH - 6, indent = av ? av + 12 : 0;
+		if (av && !PaintAvatar(p, left, top + 3, av, ids[i])) p.Fill(left, top + 3, av, av, pal::hairline);
+		p.Font(compact ? 3 : 0);
+		RawText(p, left + indent, top, width - indent, rowH, name, pal::text);
+		p.raw = true;
+		SteamProfileHotspot(p, left + indent, top, width - indent, rowH, name, ids[i], st.mouseX, st.mouseY);
+		p.raw = false;
+	}
+}
+
 void PaintPlayerCard(Painter &p, const State &st, const std::string &seasonText, int x, int y, int w, int h)
 {
 	const int mx = st.mouseX, my = st.mouseY;
@@ -1308,6 +1342,7 @@ void PaintPlayerCard(Painter &p, const State &st, const std::string &seasonText,
 		Tile(p, ix, ty, tileW, tileH, std::to_string(row->wins + row->losses), "Games");
 		Tile(p, ix + tileW + 12, ty, tileW, tileH, std::to_string(row->wins) + "\xE2\x80\x93" + std::to_string(row->losses), "Record");
 		Tile(p, ix + 2 * (tileW + 12), ty, tileW, tileH, std::to_string(LeagueWinRate(row->wins, row->losses)) + " %", "Win rate");
+		PaintLastOpponents(p, st, *row, ix, ty + tileH, iw, bottom - ty - tileH);
 		PaintSteamButton(p, ix, buttonY, iw, buttonH, "Steam profile", kSteamProfile, static_cast<int>(static_cast<uint32_t>(id)), mx, my, id != 0, false);
 		return;
 	}

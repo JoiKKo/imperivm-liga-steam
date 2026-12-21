@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -35,6 +36,33 @@ struct Board {
 
 std::mutex g_boardLock;
 Board g_boards[2];
+
+// Only resolve the accounts on the open card. Steam may fill the persona cache after the first request.
+struct Opponents {
+	std::array<uint64_t, 2> ids{};
+	std::array<std::string, 2> names{};
+	DWORD requested = 0, checked = 0;
+	bool fresh = false;
+};
+Opponents g_opponents;
+
+void RefreshOpponents()
+{
+	auto &o = g_opponents;
+	if (!o.ids[0] || !g_steam.friends) return;
+	const DWORD now = GetTickCount();
+	if (!o.fresh && (now - o.requested > 10000 || now - o.checked < 500)) return;
+	for (size_t i = 0; i < o.ids.size(); ++i) {
+		const auto id = o.ids[i];
+		if (!id || !o.names[i].empty()) continue;
+		if (o.fresh) S.SteamAPI_ISteamFriends_RequestUserInformation(g_steam.friends, id, true);
+		const auto name = Name(id);
+		if (name != "[unknown]" && name != std::to_string(id)) o.names[i] = name;
+	}
+	if (o.fresh) o.requested = now;
+	o.fresh = false;
+	o.checked = now;
+}
 
 // Steam permits one outstanding DownloadLeaderboardEntriesForUsers and one UploadLeaderboardScore at a time.
 enum class Task { Refresh, Page, Upload };
@@ -105,7 +133,7 @@ SteamAPICall_t StartCall(const Request &r, const Board &b)
 	case Step::Write: {
 		const Details details = Encode(b.result);
 		return S.SteamAPI_ISteamUserStats_UploadLeaderboardScore(stats, b.handle, k_ELeaderboardUploadScoreMethodForceUpdate,
-			b.result.score, details.data(), static_cast<int>(details.size()));
+			b.result.score, details.data(), DetailCount(b.result, r.team));
 	}
 	case Step::ReadPage:
 		if (r.page.friends) {
@@ -166,7 +194,7 @@ bool ReadRows(const LeaderboardScoresDownloaded_t &answer, std::vector<SteamLeag
 		row.id = entry.m_steamIDUser.ConvertToUint64();
 		row.score = entry.m_nScore;
 		row.rank = entry.m_nGlobalRank;
-		if (row.rank <= 0 || !Decode(row, details, entry.m_cDetails)) {
+		if (row.rank <= 0 || !Decode(row, details, entry.m_cDetails, r.team)) {
 			if (row.id == g_steam.me || r.step == Step::Own || r.step == Step::Verify) ok = false;
 			continue;
 		}
@@ -250,6 +278,17 @@ SteamLeagueBoardView SteamLeagueBoardState(bool team)
 	return g_boards[team].view;
 }
 
+std::array<std::string, 2> SteamLeagueOpponentNames(const std::array<uint64_t, 2> &ids)
+{
+	std::lock_guard<std::mutex> lock(g_boardLock);
+	if (ids != g_opponents.ids) {
+		g_opponents = {};
+		g_opponents.ids = ids;
+		g_opponents.fresh = true;
+	}
+	return g_opponents.names;
+}
+
 void SteamLeagueBoardRefresh(bool team, bool force)
 {
 	std::lock_guard<std::mutex> lock(g_boardLock);
@@ -293,6 +332,7 @@ bool SteamLeagueBoardUpload(bool team, const SteamLeagueRow &result)
 void SteamLeagueBoardTick()
 {
 	std::lock_guard<std::mutex> lock(g_boardLock);
+	RefreshOpponents();
 	if (g_request.call) {
 		if (GetTickCount() - g_request.started > kTimeoutMs) Fail("timeout");
 		return;

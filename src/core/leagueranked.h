@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -202,6 +203,7 @@ struct LeagueBoardRow {
 	// The civilization of the player's highest mastery; empty without one.
 	std::string masteryCiv;
 	LeagueMastery mastery;
+	std::array<uint64_t, 2> lastOpponents{};
 };
 
 // GET /v1/league/leaderboard.

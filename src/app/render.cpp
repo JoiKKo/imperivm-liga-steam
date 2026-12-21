@@ -816,6 +816,7 @@ DWORD WINAPI RenderThread(LPVOID)
 		cam = WorldCamAt(WorldCamNow());
 		std::shared_ptr<const WorldFrame> world = cam.on && !video ? WorldZoomLatest() : nullptr;
 		if (world && !WorldGpuFits(*world, fw, fh)) world.reset();
+		if (world) cam = world->CameraFor(cam);
 		return world;
 	};
 	const auto drawPicture = [&](const WorldFrame *world, const WorldCamSample &cam) {

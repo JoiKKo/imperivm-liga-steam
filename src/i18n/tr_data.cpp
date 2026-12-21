@@ -6,6 +6,14 @@ struct TrRow {
 };
 
 extern const TrRow kTrRows[] = {
+	{"Last rated match", "Última partida puntuable", "Ultima partita a punti"},
+	{"Opponent details unavailable", "Sin datos del rival", "Dati avversario non disponibili"},
+	{"Could not download the missing artwork. Check your connection and retry.", "No se pudieron descargar las imágenes que faltan. Comprueba la conexión y vuelve a intentarlo.", "Impossibile scaricare le immagini mancanti. Controlla la connessione e riprova."},
+	{"The artwork package could not be verified.", "No se pudo verificar el paquete de imágenes.", "Impossibile verificare il pacchetto di immagini."},
+	{"Could not save artwork in the game folder. Close other installers and retry.", "No se pudieron guardar las imágenes en la carpeta del juego. Cierra otros instaladores y vuelve a intentarlo.", "Impossibile salvare le immagini nella cartella del gioco. Chiudi gli altri programmi di installazione e riprova."},
+	{"missing artwork", "las imágenes que faltan", "le immagini mancanti"},
+	{"Artwork installed. Restart the game.", "Imágenes instaladas. Reinicia el juego.", "Immagini installate. Riavvia il gioco."},
+	{"Artwork installed", "Imágenes instaladas", "Immagini installate"},
 	{"You fell too far behind to catch up. Returning to the menu.", "Has acumulado demasiado retraso para recuperar el ritmo. Vuelves al menú.", "Sei rimasto troppo indietro per recuperare. Ritorno al menu."},
 	{"A player fell too far behind. The match continues without them.", "Un jugador ha acumulado demasiado retraso. La partida continúa sin él.", "Un giocatore è rimasto troppo indietro. La partita continua senza di lui."},
 	{"Several players fell too far behind. The match continues without them.", "Varios jugadores han acumulado demasiado retraso. La partida continúa sin ellos.", "Più giocatori sono rimasti troppo indietro. La partita continua senza di loro."},

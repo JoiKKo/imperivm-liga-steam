@@ -1,4 +1,12 @@
 [
+{"en":"Last rated match","es":"Última partida puntuable","it":"Ultima partita a punti"},
+{"en":"Opponent details unavailable","es":"Sin datos del rival","it":"Dati avversario non disponibili"},
+{"en":"Could not download the missing artwork. Check your connection and retry.","es":"No se pudieron descargar las imágenes que faltan. Comprueba la conexión y vuelve a intentarlo.","it":"Impossibile scaricare le immagini mancanti. Controlla la connessione e riprova."},
+{"en":"The artwork package could not be verified.","es":"No se pudo verificar el paquete de imágenes.","it":"Impossibile verificare il pacchetto di immagini."},
+{"en":"Could not save artwork in the game folder. Close other installers and retry.","es":"No se pudieron guardar las imágenes en la carpeta del juego. Cierra otros instaladores y vuelve a intentarlo.","it":"Impossibile salvare le immagini nella cartella del gioco. Chiudi gli altri programmi di installazione e riprova."},
+{"en":"missing artwork","es":"las imágenes que faltan","it":"le immagini mancanti"},
+{"en":"Artwork installed. Restart the game.","es":"Imágenes instaladas. Reinicia el juego.","it":"Immagini installate. Riavvia il gioco."},
+{"en":"Artwork installed","es":"Imágenes instaladas","it":"Immagini installate"},
 {"en":"You fell too far behind to catch up. Returning to the menu.","es":"Has acumulado demasiado retraso para recuperar el ritmo. Vuelves al menú.","it":"Sei rimasto troppo indietro per recuperare. Ritorno al menu."},
 {"en":"A player fell too far behind. The match continues without them.","es":"Un jugador ha acumulado demasiado retraso. La partida continúa sin él.","it":"Un giocatore è rimasto troppo indietro. La partita continua senza di lui."},
 {"en":"Several players fell too far behind. The match continues without them.","es":"Varios jugadores han acumulado demasiado retraso. La partida continúa sin ellos.","it":"Più giocatori sono rimasti troppo indietro. La partita continua senza di loro."},

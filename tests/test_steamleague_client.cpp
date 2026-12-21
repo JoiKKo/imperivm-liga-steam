@@ -192,6 +192,7 @@ void ExpiredAfterRestart(bool pairs, bool abrupt, int64_t elapsed)
 	b.uploading = false;
 	Restart(1000);
 	CHECK(uploads == 2 && uploaded.lastMatch == 31 && uploaded.losses == 1 && uploaded.score == 984);
+	CHECK(uploaded.lastOpponents[0] == user + 1 && uploaded.lastOpponents[1] == (pairs ? user + 3 : 0));
 	b.me = uploaded;
 	b.uploadedMatch = 31;
 	b.uploading = false;
@@ -234,6 +235,7 @@ void CheckRecovery()
 	CHECK(Frame().matchId == 33 && uploads == 0);
 	RankedGameReported(game, OwnId(), {}, false);
 	CHECK(uploads == 1 && uploaded.score == 1016 && uploaded.wins == 1);
+	CHECK(uploaded.lastOpponents[0] == user + 1 && uploaded.lastOpponents[1] == user + 3);
 
 	Fresh(false);
 	game = Play(34);
@@ -297,6 +299,8 @@ void CheckLeague()
 	v = Frame();
 	CHECK(uploads == 1 && uploaded.score == 1016 && uploaded.wins == 1);
 	CHECK(v.phase == LeagueRankedPhase::Idle && v.result.state == LeagueResultState::Awaiting);
+	CHECK(uploaded.lastOpponents[0] == user + 1 && !uploaded.lastOpponents[1]);
+	CHECK(v.result.game.opponent == "Name1" && v.result.game.opponents.size() == 1);
 	RankedGameReported(report, OwnId(), {}, false);
 	LeagueQueueJoin();
 	CHECK(Frame().phase == LeagueRankedPhase::Idle && uploads == 1);
@@ -308,11 +312,14 @@ void CheckLeague()
 	user--;
 	v = Frame();
 	CHECK(uploads == 2 && uploaded.score == 1016 && uploaded.lastMatch == 11);
+	CHECK(uploaded.lastOpponents[0] == user + 1 && !uploaded.lastOpponents[1]);
 	boards[0].me = uploaded;
+	boards[0].top = {uploaded};
 	boards[0].uploadedMatch = 11;
 	boards[0].uploading = false;
 	v = Frame();
 	CHECK(v.recent.size() == 1 && v.recent[0].gloryDelta == 16 && v.recent[0].opponent.name == "Name1");
+	CHECK(v.top.rows.size() == 1 && v.top.rows[0].lastOpponents == uploaded.lastOpponents);
 	report = Play(12);
 	report.endedBy = "desync";
 	RankedGameReported(report, OwnId(), {}, false);
@@ -334,11 +341,15 @@ void CheckLeague()
 	report.endedBy = "victory";
 	RankedGameReported(report, OwnId(), {}, false);
 	CHECK(uploads == 3 && uploaded.score == 1016 && uploaded.lastMatch == 13);
+	CHECK(uploaded.lastOpponents[0] == user + 1 && uploaded.lastOpponents[1] == user + 3);
 	boards[1].me = uploaded;
+	boards[1].page = {uploaded};
 	boards[1].uploadedMatch = 13;
 	boards[1].uploading = false;
 	v = Frame();
 	CHECK(v.result.answer.status == "confirmed" && v.result.answer.ranked.delta == 16);
+	CHECK(v.page.rows.size() == 1 && v.page.rows[0].lastOpponents == uploaded.lastOpponents);
+	CHECK(v.result.game.opponents.size() == 2 && v.result.game.opponents[0].second == "Name1" && v.result.game.opponents[1].second == "Name3");
 	CHECK(v.recent.size() == 1 && v.recent[0].opponents.size() == 2 && v.recent[0].partner.name == "Name2");
 	LeagueRankedSelectQueue("1v1");
 	CHECK(Frame().recent.size() == 2);

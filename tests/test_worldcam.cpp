@@ -432,6 +432,50 @@ void MapDuringWheel()
 	CHECK(!WorldCamAt(now).overview && WorldCamTarget() == WorldCamWheelTarget(1, -8, 100, 0.5f));
 }
 
+void MapFirstFrame()
+{
+	const int64_t now = WorldCamNow();
+	for (float zoom : {0.5f, 0.8f, 1.0f, 1.25f, 2.0f}) {
+		for (bool click : {false, true}) {
+			// A paused camera (classic map) must start directly at the saved zoom.
+			WorldCamStop();
+			WorldCamStart(kW / 2, kH / 2, kW, kH, 3800, 2500, kMin, 4, kBounds, now, zoom);
+			CHECK(WorldCamAt(now).z == zoom && WorldCamTarget() == zoom && WorldCamSettled(now));
+			WorldMapVisit visit;
+			WorldFrame ground, overview;
+			for (int i = 0; i < 2; ++i) {
+				const auto open = now + Ms(1000 * i), close = open + Ms(i ? 120 : 1);
+				ground.camera = WorldCamAt(open);
+				visit.Open(ground.camera, kMin, open);
+				overview.camera = WorldCamAt(open);
+				// Either the camera or the frame may be read first across a view switch.
+				CHECK(overview.camera.overview && overview.CameraFor(ground.camera).overview);
+				CHECK(ground.CameraFor(overview.camera).z == zoom);
+				if (click) CHECK(visit.Pick(overview.camera, 600, 450, Empty, close) == WorldMapAction::Descend);
+				else visit.Back(overview.camera, close);
+				CHECK(WorldCamSettled(close));
+				const auto pending = overview.CameraFor(WorldCamAt(close));
+				CHECK(pending.overview && pending.z == kMin);
+				ground.camera = WorldCamAt(close);
+				const auto first = ground.CameraFor(overview.camera);
+				CHECK(!first.overview && first.z == zoom && first.zx == zoom && first.zy == zoom);
+				CHECK(first.cx == (click ? 6000 : 3800) && first.cy == (click ? 4000 : 2500));
+				for (double ms : {0.0, 8.0, 16.0, 40.0, 100.0, 350.0}) {
+					const auto shown = ground.CameraFor(WorldCamAt(close + Ms(ms)));
+					CHECK(shown.z == zoom && shown.cx == first.cx && shown.cy == first.cy);
+				}
+			}
+			// Scrolling and wheel glides still update between two captures of the same view.
+			const auto turn = now + Ms(2000);
+			WorldCamPan(10, -5, turn);
+			CHECK(ground.CameraFor(WorldCamAt(turn)).cx == ground.camera.cx + 10);
+			WorldCamZoomAt(kW / 2, kH / 2, zoom == 1 ? 1.25f : 1.0f, turn);
+			const auto mid = ground.CameraFor(WorldCamAt(turn + Ms(20)));
+			CHECK(mid.z != zoom && mid.z != WorldCamTarget());
+		}
+	}
+}
+
 void MapFitAndPick()
 {
 	const float bounds[] = {-80, 120, 16272, 11417};
@@ -507,6 +551,7 @@ int main()
 	MapReturn();
 	OverviewFootprint();
 	MapDuringWheel();
+	MapFirstFrame();
 	MapFitAndPick();
 	OutAndBack();
 	Anchor();

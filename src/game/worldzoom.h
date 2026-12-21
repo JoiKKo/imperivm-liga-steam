@@ -77,6 +77,7 @@ struct WorldTimer {
 struct WorldFrame {
 	uint64_t serial = 0;
 	RECT map = {};
+	WorldCamSample camera;
 	bool showGroundRect = false;
 	float groundRect[4] = {};
 	std::shared_ptr<const WorldScene> scene;
@@ -90,6 +91,13 @@ struct WorldFrame {
 	UnitOrderClicks orderClicks;
 	// Either fog mask is active. Until it is available the world must stay hidden.
 	bool fogShaded = true;
+
+	// The render thread can see the new camera while the game thread still prepares its terrain and fog.
+	// Keep the previous view intact until the first matching frame. Within a view the wheel and pan stay live.
+	WorldCamSample CameraFor(const WorldCamSample &live) const
+	{
+		return live.overview == camera.overview ? live : camera;
+	}
 };
 
 // On the window's thread, before the game: true when the message was taken (Ctrl + wheel and the middle button over the map view).

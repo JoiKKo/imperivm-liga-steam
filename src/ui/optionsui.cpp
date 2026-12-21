@@ -261,8 +261,8 @@ void SetUpdateStatus(Values &v)
 	std::string text;
 	switch (info.state) {
 	case UpdaterInfo::kAvailable: text = TrFmt("Version %s is out: see the main menu", {info.newVersion}); break;
-	case UpdaterInfo::kDownloading: text = TrFmt("Downloading %s...", {info.newVersion}) + " " + std::to_string(info.percent) + " %"; break;
-	case UpdaterInfo::kReady: text = TrFmt("Version %s installed: restart the game", {info.newVersion}); break;
+	case UpdaterInfo::kDownloading: text = TrFmt("Downloading %s...", {info.visuals ? Tr("missing artwork") : info.newVersion}) + " " + std::to_string(info.percent) + " %"; break;
+	case UpdaterInfo::kReady: text = info.visuals ? Tr("Artwork installed. Restart the game.") : TrFmt("Version %s installed: restart the game", {info.newVersion}); break;
 	case UpdaterInfo::kFailed: text = Tr("Couldn't update: see the main menu"); break;
 	default:
 		if (info.check == UpdaterInfo::kChecking) text = Tr("Checking...");
