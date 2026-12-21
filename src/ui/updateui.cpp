@@ -277,8 +277,8 @@ std::string HoverText(const UpdaterInfo &i)
 {
 	switch (i.state) {
 	case UpdaterInfo::kAvailable: return TrFmt("Update to %s", {i.newVersion});
-	case UpdaterInfo::kDownloading: return TrFmt("Downloading %s...", {i.newVersion}) + " " + std::to_string(i.percent) + " %";
-	case UpdaterInfo::kReady: return TrFmt("Version %s installed: restart", {i.newVersion});
+	case UpdaterInfo::kDownloading: return TrFmt("Downloading %s...", {i.visuals ? Tr("missing artwork") : i.newVersion}) + " " + std::to_string(i.percent) + " %";
+	case UpdaterInfo::kReady: return i.visuals ? Tr("Artwork installed. Restart the game.") : TrFmt("Version %s installed: restart", {i.newVersion});
 	case UpdaterInfo::kFailed: return "Couldn't update: retry";
 	default: return "";
 	}
@@ -356,11 +356,11 @@ void UpdateUiDrawPanel(uint32_t *buf, int w, int h)
 		break;
 	case UpdaterInfo::kDownloading:
 		title = "Updating";
-		line = TrFmt("Downloading %s... You can close this window: it keeps going in the background.", {info.newVersion});
+		line = TrFmt("Downloading %s... You can close this window: it keeps going in the background.", {info.visuals ? Tr("missing artwork") : info.newVersion});
 		buttons = {{"Hide", kClose, true, false}};
 		break;
 	case UpdaterInfo::kReady:
-		title = TrFmt("Version %s installed", {info.newVersion});
+		title = info.visuals ? Tr("Artwork installed") : TrFmt("Version %s installed", {info.newVersion});
 		line = "Restart the game to use it. If you'd rather keep playing, it will be used the next time you open the game.";
 		buttons = {{"Later", kClose, true, false}, {"Restart now", kRestart, true, true}};
 		break;

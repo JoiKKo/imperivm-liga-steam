@@ -15,6 +15,14 @@ Deja `CreateBoards=0` en la sección `[SteamLeague]` de `imperivm-mod.ini`. Si f
 
 Queda por verificar el envío de puntuaciones al terminar partidas reales con varias cuentas. Esta edición requiere que Steam acepte las escrituras desde el cliente. Si Steam rechaza la consulta o falta una tabla, la búsqueda de esa modalidad queda bloqueada. Si falla el envío del resultado, el mod lo guarda y lo reintenta. Los registros de `Logs/imperivm` permiten distinguir errores de Steam y tablas ausentes.
 
+## Rivales de la última partida
+
+Selecciona una fila de la clasificación de 1 contra 1 o de 2 contra 2. La ficha muestra los rivales de la última partida puntuable enviada a Steam en esa modalidad. A partir de la 1.0.2 la puntuación incluye los identificadores públicos de las cuentas rivales. Al abrir la ficha, el cliente consulta sus nombres en Steam. Si todavía no hay nombre disponible, aparece el identificador de Steam. Las puntuaciones antiguas siguen siendo válidas y se muestran sin rivales hasta que el jugador envíe un resultado nuevo. El historial completo sigue siendo local.
+
+## Recuperar los fondos
+
+Tras aceptar la actualización y reiniciar, al llegar al menú se comprueban los 22 fondos. Si falta alguno, se descarga `liga-fondos.zip` desde la publicación 1.0.2 y se comprueba su SHA-256 con la huella incluida en la DLL del parche firmado. Solo se instalan los archivos ausentes. Para volver a comprobarlos, pulsa **Opciones → Sistema → Actualizaciones → Buscar ahora**. Reinicia cuando el juego indique que ha terminado.
+
 ## Tiempos de la Liga
 
 Hay 30 segundos para aceptar. Tras la aceptación, el anfitrión dispone de hasta 90 segundos para crear la sala. Cuando la sala está registrada, los jugadores tienen 60 segundos para elegir y pulsar **Listo**. Si todos están listos, comienza la cuenta atrás de 5 segundos del juego. El margen para recibir las confirmaciones de Steam solo se aplica a decisiones tomadas a tiempo.
