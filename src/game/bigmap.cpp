@@ -259,6 +259,14 @@ void ShowClassicBigMap()
 	if (map && !BigMapShown()) reinterpret_cast<Show>((*reinterpret_cast<void ***>(map))[0x10 / 4])(map);
 }
 
+void HideClassicBigMap()
+{
+	// HideZoomMap's virtual thunk, after the game's selection manager has finished processing the hotkey.
+	using Hide = void(__fastcall *)(void *);
+	void *map = *reinterpret_cast<void **>(addr::kZoomMapGlobal);
+	if (map && BigMapShown()) reinterpret_cast<Hide>((*reinterpret_cast<void ***>(map))[0x14 / 4])(map);
+}
+
 bool BigMapShown()
 {
 	__try {

@@ -645,7 +645,7 @@ OnKey_t g_origMapViewOnKey = nullptr;
 void DispatchMapKey(void *self, void *edx, int msg, unsigned key, unsigned mods)
 {
 	const auto dispatch = [&] { g_origMapViewOnKey(self, edx, msg, key, mods); };
-	if (WorldZoomRecall::Key(key)) WorldZoomRecall::Run(dispatch);
+	if (WorldZoomRecall::Key(key)) WorldZoomRecall::Run(dispatch, msg == 0x201 && !CurrentMods() ? WorldZoomRecall::Group(key) : -1);
 	else dispatch();
 }
 
