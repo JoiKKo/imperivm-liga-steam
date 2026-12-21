@@ -93,7 +93,7 @@ bool ModsParseProfileCode(const std::string &code, ModsSharedProfile &out, std::
 	error.clear();
 	int problem = kProfileCodeOk;
 	if (!DecodeProfileCode(code, out, &problem)) {
-		if (problem == kProfileCodeNewer) error = Tr("This content profile code needs a newer Imperivm Resurrected: update it first");
+		if (problem == kProfileCodeNewer) error = Tr("This content profile code needs a newer Imperivm Liga Steam: update it first");
 		else if (problem == kProfileCodeDamaged) error = Tr("This content profile code is damaged or incomplete: copy it again");
 		else error = Tr("This is not a content profile code");
 		return false;

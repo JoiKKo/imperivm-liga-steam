@@ -21,7 +21,7 @@ const char *YesNo(bool v)
 
 }
 
-LeagueRoomRequest LeagueRoomRequestOf(const LeagueRoomSettings &s)
+LeagueRoomRequest LeagueRoomRequestOf(const LeagueRoomSettings &s, bool requireConquest)
 {
 	LeagueRoomRequest r;
 	r.preset = s.preset;
@@ -32,6 +32,7 @@ LeagueRoomRequest LeagueRoomRequestOf(const LeagueRoomSettings &s)
 	r.timers = s.timers;
 	r.diplomacy = s.diplomacy;
 	r.gameTypeKey = s.gameType;
+	r.requireConquest = requireConquest;
 	return r;
 }
 
@@ -124,6 +125,7 @@ LeagueRoomOptions LeagueRoomOptionsFor(const LeagueRoomRequest &r)
 	o.climate = r.climate >= 0 && r.climate <= 2 ? r.climate : 0;
 	o.gameSpeed = r.speed >= 70 && r.speed <= 300 ? r.speed * 10 : -1;
 	o.gameTypeKey = r.gameTypeKey;
+	o.requireConquest = r.requireConquest;
 	if (!r.goldKey.empty()) o.goldKey = r.goldKey;
 	if (!r.populationKey.empty()) o.populationKey = r.populationKey;
 	if (r.bonuses >= 0) o.bonuses = r.bonuses != 0;
@@ -136,8 +138,9 @@ std::string LeagueRoomOptionsText(const LeagueRoomOptions &o)
 {
 	std::string s = std::string("preset ") + LeagueRoomPresetId(o.preset);
 	s += ", gold " + o.goldKey + ", population " + o.populationKey;
-	s += ", game type " + (o.gameTypeKey.empty() ? "item " + std::to_string(o.gameType) : "\"" + o.gameTypeKey + "\" (else item " + std::to_string(o.gameType) + ")") +
-		", limit item " + std::to_string(o.limit);
+	if (o.requireConquest) s += ", required game type \"" + o.gameTypeKey + "\"";
+	else s += ", game type " + (o.gameTypeKey.empty() ? "item " + std::to_string(o.gameType) : "\"" + o.gameTypeKey + "\" (else item " + std::to_string(o.gameType) + ")");
+	s += ", limit item " + std::to_string(o.limit);
 	s += std::string(", bonuses ") + YesNo(o.bonuses) + ", fog " + YesNo(o.fog) + ", explored " + YesNo(o.explored);
 	s += std::string(", shared support ") + YesNo(o.sharedSupport) + ", shared control " + YesNo(o.sharedControl);
 	s += std::string(", diplomacy ") + (o.lockDiplomacy ? "locked" : "free") + ", hidden civilizations " + YesNo(o.hideCivs);

@@ -14,13 +14,12 @@ BEGIN
 	BEGIN
 		BLOCK "040904B0"
 		BEGIN
-			VALUE "CompanyName", "Imperivm Resurrected"
-			VALUE "FileDescription", "Imperivm Resurrected mod"
+			VALUE "FileDescription", "Imperivm Liga Steam mod"
 			VALUE "FileVersion", IMPERIVM_VERSION_TEXT
 			VALUE "InternalName", "winmm"
 			VALUE "LegalCopyright", "Copyright (C) 2026 THIONG. GPL-3.0-or-later."
 			VALUE "OriginalFilename", "winmm.dll"
-			VALUE "ProductName", "Imperivm Resurrected"
+			VALUE "ProductName", "Imperivm Liga Steam"
 			VALUE "ProductVersion", IMPERIVM_VERSION_TEXT
 		END
 	END
@@ -30,8 +29,9 @@ BEGIN
 	END
 END
 
-// The rank emblems of the league, baked by tools/rank-emblems/bake.js and decoded by src/ui/leaguerankart.cpp. The paths are relative to
-// this file.
+LIGA_STEAM_EMBLEM RCDATA "../../assets/league/liga-steam.png"
+
+// The rank emblems of the league, baked by tools/rank-emblems/bake.js and decoded by src/ui/leaguerankart.cpp.
 LEAGUE_RECRUIT_256 RCDATA "../../assets/league/recruit-256.png"
 LEAGUE_RECRUIT_64 RCDATA "../../assets/league/recruit-64.png"
 LEAGUE_LEGIONARY_256 RCDATA "../../assets/league/legionary-256.png"

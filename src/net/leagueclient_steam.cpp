@@ -5,8 +5,10 @@
 #define NOMINMAX
 #include <windows.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -17,7 +19,9 @@
 #include "core/leagueranked.h"
 #include "core/leagueteam.h"
 #include "core/log.h"
+#include "mods/mods.h"
 #include "game/gamestats.h"
+#include "game/gametypes.h"
 #include "net/leagueclient.h"
 #include "net/leagueclient_internal.h"
 #include "net/steamleague_board.h"
@@ -33,6 +37,7 @@ using Phase = LeagueRankedPhase;
 
 struct Record {
 	Json games = Json::MakeArray();
+	std::map<int64_t, SteamLeagueRow> confirmed;
 	SteamLeagueRow pending;
 	int64_t retryAt = 0;
 };
@@ -160,14 +165,40 @@ void RestoreMatch(const Json &j)
 	ShowTicket();
 }
 
-// A pending upload and its history survive a restart together. Publish only the opponents of that same match.
-void ReadOpponents(SteamLeagueRow &row, const Json &game, bool team)
+// A pending upload and its history survive a restart together. Keep the civilizations in the report's order.
+void ReadLastGame(SteamLeagueRow &row, const Json &game, bool team)
 {
+	using namespace steamleague_board;
 	const auto *rivals = game.Get("opponents");
 	if (!rivals || rivals->type != Json::Array || rivals->arr.size() != (team ? 2u : 1u)) return;
 	for (size_t i = 0; i < rivals->arr.size(); ++i)
 		row.lastOpponents[i] = steamqueue::Number(rivals->arr[i].GetString("steamId"));
-	if (!steamleague_board::OpponentsValid(row, team)) row.lastOpponents = {};
+	if (!OpponentsValid(row, team)) {
+		row.lastOpponents = {};
+		return;
+	}
+	if (game.GetFlag("won") < 0) return;
+	auto &last = row.lastGame;
+	last.known = true;
+	last.won = game.GetBool("won");
+	last.map = kMaps[Token(kMaps, game.GetString("map"))];
+	last.endedBy = kEndings[Token(kEndings, game.GetString("endedBy"))];
+	const auto civ = [](const std::string &id) { return CivValid(id) ? id : std::string(); };
+	last.myCiv = civ(game.GetString("myCiv"));
+	for (size_t i = 0; i < rivals->arr.size(); ++i)
+		last.opponentCivs[i] = civ(rivals->arr[i].GetString("civ"));
+	if (const auto *partner = game.Get("partner"); team && partner) {
+		const auto id = steamqueue::Number(partner->GetString("steamId"));
+		if (PartnerValid(row, id)) {
+			last.partnerId = id;
+			last.partnerCiv = civ(partner->GetString("civ"));
+		}
+	}
+	// Older forfeits after a disconnect stored the reconnect deadline as game time, with no civilizations.
+	const bool timedOut = last.endedBy == "surrender" && last.myCiv.empty() && last.partnerCiv.empty() &&
+		last.opponentCivs[0].empty() && last.opponentCivs[1].empty();
+	const int duration = game.GetInt("durationMs");
+	if (!timedOut && duration > 0 && duration <= kDayMs) last.durationMs = static_cast<uint32_t>(duration);
 }
 
 void Load(const std::string &own, const std::string &name)
@@ -187,6 +218,15 @@ void Load(const std::string &own, const std::string &name)
 			const Json *q = j.Get(team ? "2v2" : "1v1");
 			if (!q) continue;
 			if (auto *h = q->Get("history"); h && h->type == Json::Array && h->arr.size() <= 500) r.games = *h;
+			for (const auto &entry : r.games.arr) {
+				if (entry.GetString("result") != (entry.GetBool("won") ? "win" : "loss")) continue;
+				SteamLeagueRow saved;
+				saved.id = steamqueue::Number(own);
+				saved.lastMatch = static_cast<int64_t>(steamqueue::Number(entry.GetString("id")));
+				if (saved.lastMatch <= 0) continue;
+				ReadLastGame(saved, entry, team);
+				if (saved.lastGame.known) r.confirmed.emplace(saved.lastMatch, std::move(saved));
+			}
 			SteamLeagueRow next;
 			next.id = SteamOwnId();
 			next.score = q->GetInt("score", -1);
@@ -194,13 +234,91 @@ void Load(const std::string &own, const std::string &name)
 			next.losses = q->GetInt("losses", -1);
 			next.lastMatch = static_cast<int64_t>(steamqueue::Number(q->GetString("match")));
 			if (steamleague_board::Valid(next) && !r.games.arr.empty() && r.games.arr.front().GetString("id") == q->GetString("match")) {
-				ReadOpponents(next, r.games.arr.front(), team);
+				ReadLastGame(next, r.games.arr.front(), team);
 				r.pending = next;
 			}
 		}
 		RestoreMatch(j);
 	}
 	History(0);
+}
+
+// Reorder a report by Steam ID. A local confirmed record also has the participants that Steam omitted before 1.0.2.
+bool Participant(const SteamLeagueRow &source, uint64_t id, bool team, std::array<uint64_t, 2> &rivals, LeagueLastMatch &out)
+{
+	if (!source.lastGame.known || !steamleague_board::OpponentsValid(source, team)) return false;
+	auto ids = source.lastOpponents;
+	auto game = source.lastGame;
+	if (source.id != id && !team) {
+		if (ids[0] != id) return false;
+		ids[0] = source.id;
+		std::swap(game.myCiv, game.opponentCivs[0]);
+		game.won = !game.won;
+	}
+	else if (source.id != id) {
+		// In 2v2 a player can leave a winning team and lose. A teammate's result does not establish theirs.
+		if (!steamleague_board::PartnerValid(source, game.partnerId)) return false;
+		game.known = game.won = false;
+		if (game.partnerId == id) {
+			game.partnerId = source.id;
+			std::swap(game.myCiv, game.partnerCiv);
+		}
+		else {
+			if (ids[0] != id && ids[1] != id) return false;
+			const int index = ids[0] == id ? 0 : 1;
+			ids = {source.id, game.partnerId};
+			game.partnerId = source.lastOpponents[1 - index];
+			game.myCiv = source.lastGame.opponentCivs[index];
+			game.partnerCiv = source.lastGame.opponentCivs[1 - index];
+			game.opponentCivs = {source.lastGame.myCiv, source.lastGame.partnerCiv};
+		}
+	}
+	if (!rivals[0] && !rivals[1]) rivals = ids;
+	if (ids != rivals) {
+		if (!team || ids[0] != rivals[1] || ids[1] != rivals[0]) return false;
+		std::swap(game.opponentCivs[0], game.opponentCivs[1]);
+	}
+	out = std::move(game);
+	return true;
+}
+
+LeagueLastMatch LastGame(const SteamLeagueBoardView &board, const SteamLeagueRow &row, std::array<uint64_t, 2> &rivals)
+{
+	if (row.lastGame.known) return row.lastGame;
+	if (!steamleague_board::Valid(row)) return {};
+	const bool team = LeagueQueueIsTeam(g.view.queue);
+	const auto &record = g.records[team];
+	if (record.pending.lastMatch == row.lastMatch && record.pending.id == row.id) return {};
+	LeagueLastMatch game;
+	const auto local = record.confirmed.find(row.lastMatch);
+	if (local != record.confirmed.end() && Participant(local->second, row.id, team, rivals, game) && game.known) return game;
+
+	// A perfect or winless record proves the latest result. A mixed record, rank or Glory does not.
+	bool won = row.wins > 0 && !row.losses, lost = row.losses > 0 && !row.wins;
+	if (rivals[0]) {
+		auto check = [&](const SteamLeagueRow &other) {
+			if (other.lastMatch != row.lastMatch) return;
+			if (!team && !rivals[1] && other.id == rivals[0] && other.lastOpponents[0] == row.id && !other.lastOpponents[1]) {
+				won |= other.losses > 0 && !other.wins;
+				lost |= other.wins > 0 && !other.losses;
+			}
+			LeagueLastMatch match;
+			if (!Participant(other, row.id, team, rivals, match)) return;
+			if (match.known) {
+				won |= match.won;
+				lost |= !match.won;
+			}
+			if (match.known || (!game.known && !game.partnerId)) game = std::move(match);
+		};
+		check(board.me);
+		for (const auto *rows : {&board.top, &board.around, &board.page}) {
+			for (const auto &other : *rows) check(other);
+		}
+	}
+	if (won && lost) return {};
+	game.known = won || lost;
+	game.won = won;
+	return game;
 }
 
 LeagueBoard Board(const SteamLeagueBoardView &b, const std::vector<SteamLeagueRow> &rows, int total, int offset)
@@ -218,6 +336,7 @@ LeagueBoard Board(const SteamLeagueBoardView &b, const std::vector<SteamLeagueRo
 		row.wins = p.wins;
 		row.losses = p.losses;
 		row.lastOpponents = p.lastOpponents;
+		row.lastGame = LastGame(b, p, row.lastOpponents);
 		row.position = p.rank;
 		const int index = LeagueDivisionIndex(p.score);
 		row.tier = LeagueIndexTier(index);
@@ -331,6 +450,7 @@ void Upload(bool team)
 	if (applied) {
 		entry.Set("gloryDelta", Json::MakeNumber(delta));
 		entry.Set("result", Json::MakeString(entry.GetBool("won") ? "win" : "loss"));
+		if (next.lastGame.known) record.confirmed[next.lastMatch] = next;
 	}
 	else {
 		entry.Set("result", Json::MakeString("void"));
@@ -405,7 +525,6 @@ void Finish(const LeagueReport &r, const GameRecordFacts &facts, bool read)
 		next.score = rated.gloryAfter;
 		next.wins = me.wins + (game.won ? 1 : 0);
 		next.losses = me.losses + (game.won ? 0 : 1);
-		ReadOpponents(next, entry, team);
 		game.delta = rated.delta;
 		game.tierAfter = rated.tierAfter;
 		game.divisionAfter = rated.divisionAfter;
@@ -413,6 +532,7 @@ void Finish(const LeagueReport &r, const GameRecordFacts &facts, bool read)
 		out.answer.status = game.status = "pending_steam";
 		entry.Set("change", Json::MakeNumber(game.delta));
 		entry.Set("won", Json::MakeBool(game.won));
+		ReadLastGame(next, entry, team);
 	}
 	else {
 		out.state = LeagueResultState::Ready;
@@ -420,7 +540,10 @@ void Finish(const LeagueReport &r, const GameRecordFacts &facts, bool read)
 		entry.Set("result", Json::MakeString("void"));
 	}
 	record.games.arr.insert(record.games.arr.begin(), std::move(entry));
-	if (record.games.arr.size() > 500) record.games.arr.pop_back();
+	if (record.games.arr.size() > 500) {
+		record.confirmed.erase(static_cast<int64_t>(steamqueue::Number(record.games.arr.back().GetString("id"))));
+		record.games.arr.pop_back();
+	}
 	g.view.queue = t.queue;
 	LogI("league", "Steam %s match %lld ended (%s), %s", t.queue.c_str(), t.id, r.endedBy.c_str(), game.status.c_str());
 	Idle(false);
@@ -447,7 +570,7 @@ void Forfeit()
 	r.key = LeagueMatchKey(LeagueTicketLobby(t), r.startedAt);
 	r.endedBy = "surrender";
 	r.contentKey = t.contentKey;
-	r.durationMs = static_cast<uint32_t>(std::clamp<int64_t>(std::min(NowMs(), g.rejoinUntil) - t.startedAt, 0, 86400000));
+	// Only the wall clock is available after a disconnect. The in-game duration is unknown.
 	for (const auto &card : t.players) {
 		LeagueReportPlayer p;
 		p.steamId = card.steamId;
@@ -456,6 +579,22 @@ void Forfeit()
 		r.players.push_back(p);
 	}
 	Finish(r, {}, false);
+}
+
+const char *RankedContentProblem()
+{
+	const ModProfile mounted = ModsMountedProfile();
+	for (const ModInfo &mod : ModsSummaries()) {
+		if (!mod.gameplay || _stricmp(mod.id.c_str(), "community-mod") != 0) continue;
+		for (const auto &folder : mounted.mods) {
+			if (_stricmp(folder.c_str(), mod.folder.c_str()) != 0) continue;
+			for (const auto &mode : GameTypesOfContent()) {
+				if (steamleague::IsConquest(mode.key)) return nullptr;
+			}
+			return "Competitive Conquest is missing. Check Community Mod and restart the game.";
+		}
+	}
+	return "Activate Community Mod in Content and restart before searching.";
 }
 
 // Match callbacks may run before the first ranked tick after the deadline.
@@ -605,9 +744,15 @@ void LeagueHistoryRequest(int64_t before)
 
 void LeagueQueueJoin()
 {
+	const char *problem = RankedContentProblem();
 	std::lock_guard<std::mutex> lock(g_mx);
 	auto &v = g.view;
 	if (v.phase != Phase::Idle) return;
+	if (problem) {
+		v.notice = problem;
+		v.noticeBad = true;
+		return;
+	}
 	const bool team = LeagueQueueIsTeam(v.queue);
 	const auto board = SteamLeagueBoardState(team);
 	if (g.own.empty() || g.own != OwnId() || !board.loaded || board.failed || board.me.id != SteamOwnId() || g.records[team].pending.lastMatch) {

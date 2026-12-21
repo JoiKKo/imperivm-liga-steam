@@ -526,7 +526,7 @@ void HostHello(uint64_t peer, const std::string &hello, bool open, int delaySec)
 	const size_t tab2 = rest.find('\t');
 	const std::string key = rest.substr(0, tab2), build = tab2 == std::string::npos ? "" : rest.substr(tab2 + 1), own = SteamOwnGameplayKey();
 	if (!BuildSha256().empty() && CompareBuilds(BuildSha256(), build) != BuildMatch::kSame) {
-		Send(peer, kSpNo, TrFmt("That room uses another build of Imperivm Resurrected %s. Both must install the same build.", {ModVersionText()}));
+		Send(peer, kSpNo, TrFmt("That room uses another build of Imperivm Liga Steam %s. Both must install the same build.", {ModVersionText()}));
 		LogW("spectator", "%llu runs %s and this game %s; not accepted", peer, build.empty() ? "no announced build" : ("the build " + BuildShortId(build)).c_str(),
 			BuildShortId(BuildSha256()).c_str());
 		return;

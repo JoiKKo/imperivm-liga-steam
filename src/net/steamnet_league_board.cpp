@@ -38,17 +38,17 @@ std::mutex g_boardLock;
 Board g_boards[2];
 
 // Only resolve the accounts on the open card. Steam may fill the persona cache after the first request.
-struct Opponents {
-	std::array<uint64_t, 2> ids{};
-	std::array<std::string, 2> names{};
+struct MatchAccounts {
+	std::array<uint64_t, 3> ids{};
+	std::array<std::string, 3> names{};
 	DWORD requested = 0, checked = 0;
 	bool fresh = false;
 };
-Opponents g_opponents;
+MatchAccounts g_accounts;
 
-void RefreshOpponents()
+void RefreshMatchAccounts()
 {
-	auto &o = g_opponents;
+	auto &o = g_accounts;
 	if (!o.ids[0] || !g_steam.friends) return;
 	const DWORD now = GetTickCount();
 	if (!o.fresh && (now - o.requested > 10000 || now - o.checked < 500)) return;
@@ -278,15 +278,15 @@ SteamLeagueBoardView SteamLeagueBoardState(bool team)
 	return g_boards[team].view;
 }
 
-std::array<std::string, 2> SteamLeagueOpponentNames(const std::array<uint64_t, 2> &ids)
+std::array<std::string, 3> SteamLeagueMatchNames(const std::array<uint64_t, 3> &ids)
 {
 	std::lock_guard<std::mutex> lock(g_boardLock);
-	if (ids != g_opponents.ids) {
-		g_opponents = {};
-		g_opponents.ids = ids;
-		g_opponents.fresh = true;
+	if (ids != g_accounts.ids) {
+		g_accounts = {};
+		g_accounts.ids = ids;
+		g_accounts.fresh = true;
 	}
-	return g_opponents.names;
+	return g_accounts.names;
 }
 
 void SteamLeagueBoardRefresh(bool team, bool force)
@@ -332,7 +332,7 @@ bool SteamLeagueBoardUpload(bool team, const SteamLeagueRow &result)
 void SteamLeagueBoardTick()
 {
 	std::lock_guard<std::mutex> lock(g_boardLock);
-	RefreshOpponents();
+	RefreshMatchAccounts();
 	if (g_request.call) {
 		if (GetTickCount() - g_request.started > kTimeoutMs) Fail("timeout");
 		return;

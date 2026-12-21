@@ -350,7 +350,7 @@ void UpdateUiDrawPanel(uint32_t *buf, int w, int h)
 	switch (info.state) {
 	case UpdaterInfo::kAvailable:
 		title = "New version available";
-		line = TrFmt("You have Imperivm Resurrected %s. Version %s is now available.", {info.current, info.newVersion});
+		line = TrFmt("You have Imperivm Liga Steam %s. Version %s is now available.", {info.current, info.newVersion});
 		notes = info.notes;
 		buttons = {{"Not now", kClose, true, false}, {"Refresh", kInstall, true, true}};
 		break;

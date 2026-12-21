@@ -29,6 +29,7 @@
 #include "core/tournament.h"
 #include "core/warreport.h"
 #include "game/civs.h"
+#include "game/gamelayout.h"
 #include "game/gamestats.h"
 #include "game/roomseat.h"
 #include "hooks/tweaks.h"
@@ -314,15 +315,34 @@ void KickSender()
 	SafeThread(SendDue).detach();
 }
 
-std::string CivOf(int index)
+int RankedRace(int index)
 {
-	const int race = CivsPlayerCiv(index + 1);
+	if (index < 0 || index >= layout::kSettingsEntryCount) return -1;
+	__try {
+		const int choice = CivsPlayerCiv(index + 1);
+		// The settings can keep the random choice (8). A named mod civilization, however, may appear as its base on the player.
+		if ((choice >= 0 && choice < 8) || choice >= 10) return choice;
+		const char *game = *reinterpret_cast<const char *const *>(addr::kGame);
+		if (!game || !Field<uint32_t>(game, layout::kGameClock)) return -1;
+		const char *player = layout::PlayerAt(game, index);
+		if (Field<int>(player, layout::kPlayerId) != index) return -1;
+		return Field<int>(player, layout::kPlayerRace);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return -1;
+	}
+}
+
+std::string CivOf(int index, bool steamRanked)
+{
+	const int race = steamRanked ? RankedRace(index) : CivsPlayerCiv(index + 1);
 	if (race < 0) return std::string();
 	if (const Civ *c = CivByIndex(race)) {
 		if (!c->id.empty()) return c->id;
 	}
 	const char *name = GameCivName(race);
-	return name && *name ? std::string(name) : std::to_string(race);
+	if (name && *name) return name;
+	return steamRanked ? std::string() : std::to_string(race);
 }
 
 bool IsWar(const Match &m)
@@ -420,6 +440,7 @@ void Poll(Match &m)
 	const int mask = ConnectedMask(localIndex);
 	m.clockMs = clock;
 	NoteWhoIsWho(m);
+	const bool steamRanked = SteamLeagueEnabled() && m.ranked;
 	for (const StatsLivePlayer &p : live) {
 		if (!p.playable || p.info.index >= 8) continue;
 		const bool fresh = m.seats.find(p.info.index) == m.seats.end();
@@ -428,9 +449,11 @@ void Poll(Match &m)
 			s.index = p.info.index;
 			s.human = p.info.human;
 			s.local = p.info.local;
-			s.civ = CivOf(s.index);
 			s.state = p.state;
 		}
+		// The ranked tag can arrive after the first poll, when a random choice still had a numeric placeholder.
+		const bool unknown = s.civ.empty() || (s.civ.front() >= '0' && s.civ.front() <= '9');
+		if (fresh || (steamRanked && unknown)) s.civ = CivOf(s.index, steamRanked);
 		const std::string name = m.dropRules ? WithoutAiSuffix(p.info.name) : p.info.name;
 		if (s.name != name || (s.human && !s.steamId)) {
 			s.name = name;

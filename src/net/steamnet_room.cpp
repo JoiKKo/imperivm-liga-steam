@@ -353,7 +353,7 @@ void UpdateRoom()
 	if (g_lobby && !g_signal.kickedHandled && IdListHas(Data(g_lobby, "nobuild"), g_steam.me) && CompareBuilds(BuildSha256(), Data(g_lobby, "irbuild")) != BuildMatch::kSame) {
 		g_signal.kickedHandled = true;
 		LogW("steam", "the host turned this game away: its build %s is not the room's %s", BuildShortId(BuildSha256()).c_str(), BuildShortId(Data(g_lobby, "irbuild")).c_str());
-		Notice(TrFmt("That room uses another build of Imperivm Resurrected %s. Both must install the same build.", {ModVersionText()}));
+		Notice(TrFmt("That room uses another build of Imperivm Liga Steam %s. Both must install the same build.", {ModVersionText()}));
 		g_signal.joinRefused = true;
 		if (DownloadActive()) FailDownload("the room uses another build");
 		Leave();

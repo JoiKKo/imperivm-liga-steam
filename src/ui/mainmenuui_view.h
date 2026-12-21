@@ -41,7 +41,6 @@ struct Item {
 
 struct View {
 	std::vector<Item> main, sub;
-	std::string tagline;
 	// The group whose submenu `sub` is, and both groups' rows.
 	int openGroup = kGroupSingle;
 	std::vector<Item> subSingle, subMulti;
@@ -55,7 +54,7 @@ struct View {
 	int mouseX = -10000, mouseY = -10000;
 };
 
-// The isotype and the logotype from imperivm-resurrected\brand, read once: false when either is missing or unreadable.
+// The league emblem is embedded in the DLL, independent of any previous menu artwork.
 bool LoadBrandArt();
 void Paint(uint32_t *buf, int w, int h, const View &v, std::vector<ui::Hit> &hits);
 

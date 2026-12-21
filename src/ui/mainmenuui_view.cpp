@@ -22,7 +22,7 @@ namespace mainmenuui {
 namespace {
 
 // Laid out in pixels of a 1920x1080 screen and scaled with its height.
-constexpr int kLeft = 80, kLogoTop = 64, kIsoW = 212, kLogoGap = 32, kLogoW = 620, kTaglineGap = 16, kTaglineH = 18;
+constexpr int kLeft = 80, kLogoTop = 64, kIsoW = 212, kLogoGap = 24, kLogoW = 620;
 // The list stands halfway between the logo and the corner's icons: some 75 px clear of each with eight rows.
 constexpr int kListTop = 322, kRowH = 70, kListFont = 58, kChevronGap = 16, kChevronW = 26;
 // A group's rows open beside the list, behind a thin line, the first level with the group's row and clear of the rows they stand by.
@@ -36,17 +36,17 @@ struct ScaledPicture {
 	int w = 0, h = 0;
 };
 
-Picture g_iso, g_logo;
+Picture g_iso;
 std::atomic<int> g_artState{0};
 std::mutex g_artLock;
 
 // Only the render thread touches these.
-ScaledPicture g_isoScaled, g_logoScaled;
+ScaledPicture g_isoScaled;
 Canvas g_canvas;
 HDC g_measure = nullptr;
 struct Fonts {
 	float s = 0;
-	HFONT list = nullptr, sub = nullptr;
+	HFONT list = nullptr, sub = nullptr, title = nullptr, league = nullptr;
 } g_f;
 
 // Averages the source pixels each target pixel covers, weighted by their alpha, and premultiplies the result for AlphaBlend.
@@ -116,10 +116,10 @@ void DrawPicture(Painter &p, const Picture &pic, ScaledPicture &cache, int x, in
 	DeleteDC(mem);
 }
 
-HFONT MakeFont(float s, int size, const wchar_t *face)
+HFONT MakeFont(float s, int size, const wchar_t *face, int weight = FW_NORMAL)
 {
 	// Grey antialiasing: ClearType's coloured fringes show over the painted background.
-	return CreateFontW(-static_cast<int>(size * s + 0.5f), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+	return CreateFontW(-static_cast<int>(size * s + 0.5f), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
 		ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
 }
 
@@ -131,13 +131,15 @@ void EnsureMenuFonts(float s)
 	for (HDC dc : {g_canvas.dc, g_measure}) {
 		if (dc) SelectObject(dc, GetStockObject(SYSTEM_FONT));
 	}
-	for (HFONT f : {g_f.list, g_f.sub}) {
+	for (HFONT f : {g_f.list, g_f.sub, g_f.title, g_f.league}) {
 		if (f) DeleteObject(f);
 	}
 	// League Gothic has one weight: asking it bold would make Windows smear a fake one.
 	const wchar_t *display = LoadBrandFonts() ? pal::kFontDisplay : pal::kFontDisplayFallback;
 	g_f.list = MakeFont(s, kListFont, display);
 	g_f.sub = MakeFont(s, kSubFont, display);
+	g_f.title = MakeFont(s, 95, L"Georgia", FW_BOLD);
+	g_f.league = MakeFont(s, 44, L"Georgia", FW_BOLD);
 	g_f.s = s;
 }
 
@@ -241,15 +243,30 @@ int HotIndex(const Painter &p, const View &v, int keyboardIndex, int x, int top,
 	return -1;
 }
 
-void PaintLogo(Painter &p, const View &v)
+void PaintLogo(Painter &p)
 {
 	DrawPicture(p, g_iso, g_isoScaled, kLeft, kLogoTop, kIsoW);
-	const int isoH = g_iso.w > 0 ? kIsoW * g_iso.h / g_iso.w : 0;
-	const int logoH = g_logo.w > 0 ? kLogoW * g_logo.h / g_logo.w : 0;
-	const int logoX = kLeft + kIsoW + kLogoGap, logoY = kLogoTop + std::max(0, (isoH - logoH - kTaglineGap - kTaglineH) / 2);
-	DrawPicture(p, g_logo, g_logoScaled, logoX, logoY, kLogoW);
-	p.Font(4);
-	p.TextCaps(logoX, logoY + logoH + kTaglineGap, kLogoW, kTaglineH, v.tagline, pal::caption, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 4);
+	constexpr int x = kLeft + kIsoW + kLogoGap, cy = kLogoTop + 157;
+	constexpr UINT style = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
+	constexpr COLORREF gold = RGB(246, 193, 102), bronze = RGB(161, 98, 36);
+	const auto lettering = [&](const char *text, int y, int h, int spacing, COLORREF ink) {
+		p.TextCaps(x + 1, y + 3, kLogoW, h, text, RGB(41, 16, 5), style, spacing);
+		p.TextCaps(x, y + 1, kLogoW, h, text, bronze, style, spacing);
+		p.TextCaps(x, y, kLogoW, h, text, ink, style, spacing);
+	};
+	HGDIOBJ old = SelectObject(p.dc, g_f.title);
+	lettering("IMPERIVM", kLogoTop + 9, 126, 5, RGB(255, 242, 211));
+	SelectObject(p.dc, g_f.league);
+	lettering("LIGA STEAM", cy - 32, 64, 8, gold);
+	const int side = (kLogoW - p.CapsWidth("LIGA STEAM", 8)) / 2 - 20;
+	if (side > 12) {
+		for (int edge : {x, x + kLogoW - side}) {
+			p.Fill(edge, cy, side, 2, bronze);
+			p.Fill(edge, cy, side, 1, gold);
+			p.Diamond(edge == x ? edge + side : edge, cy, 5, gold);
+		}
+	}
+	SelectObject(p.dc, old);
 }
 
 int HotMain(const Painter &p, const View &v, const Layout &l)
@@ -341,8 +358,8 @@ bool LoadBrandArt()
 	if (state) return state > 0;
 	std::lock_guard<std::mutex> lock(g_artLock);
 	if (g_artState.load()) return g_artState.load() > 0;
-	const bool ok = LoadPicture(BrandFile(L"isotype.png"), g_iso) && LoadPicture(BrandFile(L"logotype-light.png"), g_logo);
-	if (ok) LogI("ui", "main menu: brand art %dx%d and %dx%d", g_iso.w, g_iso.h, g_logo.w, g_logo.h);
+	const bool ok = LoadLeagueEmblem(g_iso);
+	if (ok) LogI("ui", "main menu: embedded league emblem %dx%d", g_iso.w, g_iso.h);
 	g_artState.store(ok ? 1 : -1);
 	return ok;
 }
@@ -369,7 +386,7 @@ void Paint(uint32_t *buf, int w, int h, const View &v, std::vector<Hit> &hits)
 		else if (Focused(v.sub, f.hot, 0x1002)) PaintMenuBackdrop(buf, w, h, BackdropId::Tutorial);
 	}
 	for (int y = 0; y < h; y++) memcpy(g_canvas.bits + static_cast<size_t>(y) * regionW, buf + static_cast<size_t>(y) * w, regionW * sizeof(uint32_t));
-	PaintLogo(p, v);
+	PaintLogo(p);
 	PaintList(p, v, l, hot);
 	if (f.line) PaintSubmenu(p, v, l, f, since);
 	GdiFlush();

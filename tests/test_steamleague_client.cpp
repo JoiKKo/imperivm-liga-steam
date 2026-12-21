@@ -6,6 +6,10 @@
 #include "check.h"
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
+#include "mods/mods.h"
+#include "game/gametypes.h"
 #include "net/leagueclient.h"
 #include "net/leagueclient_internal.h"
 #include "net/steamleague_board.h"
@@ -22,6 +26,32 @@ SteamQueueView queue;
 SteamLeagueBoardView boards[2];
 SteamLeagueRow uploaded;
 int uploads = 0;
+bool mounted = true, conquest = true;
+std::string modId = "community-mod";
+}
+
+ModProfile ModsMountedProfile()
+{
+	ModProfile profile;
+	profile.name = "Community Mod";
+	if (mounted) profile.mods.push_back("Custom Folder");
+	return profile;
+}
+
+std::vector<ModInfo> ModsSummaries()
+{
+	ModInfo m;
+	m.id = modId;
+	m.folder = "custom folder";
+	m.gameplay = true;
+	return {m};
+}
+
+std::vector<GameTypeChoice> GameTypesOfContent()
+{
+	std::vector<GameTypeChoice> types = {{"Elimination"}, {"[CM] COMPETITIVE TEMPO"}};
+	if (conquest) types.push_back({"[CM] COMPETITIVE CONQUEST"});
+	return types;
 }
 
 namespace leagueclient_impl {
@@ -179,6 +209,8 @@ void ExpiredAfterRestart(bool pairs, bool abrupt, int64_t elapsed)
 	CHECK(v.phase == LeagueRankedPhase::Idle);
 	CHECK(uploads == 1 && uploaded.id == user && uploaded.lastMatch == 31);
 	CHECK(uploaded.score == 984 && uploaded.wins == 0 && uploaded.losses == 1);
+	CHECK(uploaded.lastGame.known && !uploaded.lastGame.won && !uploaded.lastGame.durationMs);
+	CHECK(uploaded.lastGame.myCiv.empty() && uploaded.lastGame.opponentCivs[0].empty());
 	CHECK(v.recent.size() == 1 && v.result.game.left && v.result.answer.ranked.delta == -16);
 	CHECK(boards[team].uploading && !boards[!team].uploading);
 	CHECK(v.result.game.durationMs <= 301000);
@@ -192,6 +224,7 @@ void ExpiredAfterRestart(bool pairs, bool abrupt, int64_t elapsed)
 	b.uploading = false;
 	Restart(1000);
 	CHECK(uploads == 2 && uploaded.lastMatch == 31 && uploaded.losses == 1 && uploaded.score == 984);
+	CHECK(uploaded.lastGame.known && !uploaded.lastGame.durationMs && uploaded.lastGame.endedBy == "surrender");
 	CHECK(uploaded.lastOpponents[0] == user + 1 && uploaded.lastOpponents[1] == (pairs ? user + 3 : 0));
 	b.me = uploaded;
 	b.uploadedMatch = 31;
@@ -279,6 +312,196 @@ void CheckRecovery()
 	reload(invalid);
 }
 
+void LastRatedDuel()
+{
+	Fresh(false);
+	auto game = Play(27);
+	game.durationMs = 1293919;
+	game.players[0].civ = "Briton";
+	game.players[1].civ = "ImperialRoman";
+	RankedGameReported(game, OwnId(), {}, false);
+	CHECK(uploaded.lastGame.known && uploaded.lastGame.won);
+	CHECK(uploaded.lastGame.myCiv == "Briton" && uploaded.lastGame.opponentCivs[0] == "ImperialRoman");
+	CHECK(uploaded.lastGame.durationMs == 1293919 && uploaded.lastGame.map == "tournament");
+	CHECK(uploaded.lastGame.endedBy == "victory" && !uploaded.lastGame.partnerId);
+
+	// A 1.0.3 row only identifies the opponent. Do not use a pending game before Steam confirms it.
+	auto &b = boards[0];
+	auto old = uploaded;
+	old.lastGame = {};
+	b.top = {old};
+	auto v = Frame();
+	CHECK(v.top.rows.size() == 1 && !v.top.rows[0].lastGame.known);
+	b.me = old;
+	b.uploadedMatch = 27;
+	b.uploading = false;
+	auto opponent = old;
+	opponent.id = user + 1;
+	std::swap(opponent.wins, opponent.losses);
+	opponent.lastOpponents[0] = user;
+	b.around = {opponent};
+	v = Frame();
+	CHECK(v.top.rows.size() == 1 && v.top.rows[0].lastGame.known && v.top.rows[0].lastGame.won);
+	CHECK(v.around.rows.size() == 1 && v.around.rows[0].lastGame.known && !v.around.rows[0].lastGame.won);
+	CHECK(v.around.rows[0].lastGame.myCiv == "ImperialRoman" && v.around.rows[0].lastGame.opponentCivs[0] == "Briton");
+	v = Restart(1000);
+	CHECK(v.around.rows.size() == 1 && v.around.rows[0].lastGame.durationMs == 1293919);
+
+	// Pre-1.0.2 entries omit opponent IDs. Only the exact participants in our saved match can recover them.
+	b.top[0].lastOpponents = b.around[0].lastOpponents = {};
+	b.top[0].losses = b.around[0].wins = 1;
+	v = Frame();
+	CHECK(v.top.rows[0].lastGame.known && v.top.rows[0].lastOpponents[0] == user + 1);
+	CHECK(v.around.rows[0].lastGame.known && v.around.rows[0].lastOpponents[0] == user);
+	CHECK(v.around.rows[0].lastGame.myCiv == "ImperialRoman" && !v.around.rows[0].lastGame.won);
+	b.top[0].lastOpponents = old.lastOpponents;
+	b.around[0].lastOpponents = opponent.lastOpponents;
+	b.around[0].lastMatch++;
+	b.top[0].lastOpponents[0]++;
+	opponent.id++;
+	opponent.wins = 1;
+	b.page = {opponent};
+	v = Frame();
+	CHECK(!v.around.rows[0].lastGame.known && !v.top.rows[0].lastGame.known && !v.page.rows[0].lastGame.known);
+	auto remote = uploaded;
+	remote.id = user + 15;
+	remote.lastMatch++;
+	remote.lastGame.won = false;
+	b.page = {remote};
+	v = Frame();
+	CHECK(v.page.rows[0].lastGame.known && !v.page.rows[0].lastGame.won && v.page.rows[0].lastGame.durationMs == 1293919);
+}
+
+void LastRatedTeam()
+{
+	Fresh(true);
+	auto game = Play(28);
+	game.durationMs = 3800271;
+	game.players[0].civ = "Iberian";
+	game.players[1].civ = "Gaul";
+	game.players[2].civ = "Egyptian";
+	game.players[3].civ = "Briton";
+	game.players[0].result = "left";
+	std::swap(game.players[3], game.players[1]);
+	RankedGameReported(game, OwnId(), {}, false);
+	auto check = [](const LeagueLastMatch &m) {
+		CHECK(m.known && !m.won && m.durationMs == 3800271 && m.map == "continent");
+		CHECK(m.myCiv == "Iberian" && m.partnerId == user + 2 && m.partnerCiv == "Egyptian");
+		CHECK(m.opponentCivs[0] == "Briton" && m.opponentCivs[1] == "Gaul");
+	};
+	CHECK(uploads == 1 && uploaded.lastOpponents[0] == user + 3 && uploaded.lastOpponents[1] == user + 1);
+	check(uploaded.lastGame);
+	auto &b = boards[1];
+	b.uploading = false;
+	Restart(1000);
+	CHECK(uploads == 2 && uploaded.lastMatch == 28);
+	check(uploaded.lastGame);
+	b.uploading = false;
+	b.me = uploaded;
+	b.uploadedMatch = 28;
+	b.page = {uploaded};
+	LeagueRankedSelectQueue("2v2");
+	auto v = Frame();
+	CHECK(v.page.rows.size() == 1);
+	check(v.page.rows[0].lastGame);
+	b.page[0].lastGame = {};
+	b.top = b.page;
+	b.top[0].id = user + 2;
+	b.top[0].wins = 1;
+	b.around = b.top;
+	b.around[0].id = user + 1;
+	b.around[0].lastOpponents = {user + 2, user};
+	v = Frame();
+	check(v.page.rows[0].lastGame);
+	CHECK(!v.top.rows[0].lastGame.known);
+	CHECK(v.top.rows[0].lastGame.myCiv == "Egyptian" && v.top.rows[0].lastGame.partnerCiv == "Iberian");
+	const auto &rival = v.around.rows[0].lastGame;
+	CHECK(!rival.known && rival.myCiv == "Gaul" && rival.partnerCiv == "Briton" && rival.partnerId == user + 3);
+	CHECK(rival.opponentCivs[0] == "Egyptian" && rival.opponentCivs[1] == "Iberian");
+}
+
+void LegacySteamRows()
+{
+	Fresh(false);
+	auto &b = boards[0];
+	SteamLeagueRow old;
+	old.id = user + 30;
+	old.lastMatch = 400;
+	old.lastOpponents[0] = user + 31;
+	old.wins = 1;
+	b.page = {old};
+	auto v = Frame();
+	CHECK(v.page.rows[0].lastGame.known && v.page.rows[0].lastGame.won);
+	CHECK(v.page.rows[0].lastGame.myCiv.empty() && v.page.rows[0].lastGame.map.empty() && !v.page.rows[0].lastGame.durationMs);
+	b.page[0].wins = 0;
+	b.page[0].losses = 3;
+	v = Frame();
+	CHECK(v.page.rows[0].lastGame.known && !v.page.rows[0].lastGame.won);
+	b.page[0].wins = 2;
+	CHECK(!Frame().page.rows[0].lastGame.known);
+
+	auto peer = old;
+	std::swap(peer.id, peer.lastOpponents[0]);
+	b.around = {peer};
+	v = Frame();
+	CHECK(v.page.rows[0].lastGame.known && !v.page.rows[0].lastGame.won);
+	b.top = b.around;
+	b.top[0].wins = 0;
+	b.top[0].losses = 1;
+	CHECK(!Frame().page.rows[0].lastGame.known);
+	b.around.clear();
+	b.top[0].wins = 1;
+	b.top[0].lastGame.known = true;
+	b.top[0].lastGame.myCiv = "Gaul";
+	b.top[0].lastGame.opponentCivs[0] = "Germany";
+	b.top[0].lastGame.durationMs = 632623;
+	b.top[0].lastGame.map = "coastal";
+	v = Frame();
+	const auto &recovered = v.page.rows[0].lastGame;
+	CHECK(recovered.known && recovered.won && recovered.myCiv == "Germany" && recovered.opponentCivs[0] == "Gaul");
+	CHECK(recovered.durationMs == 632623 && recovered.map == "coastal");
+	b.top[0].lastMatch++;
+	CHECK(!Frame().page.rows[0].lastGame.known);
+	b.top[0].lastMatch--;
+	b.top[0].lastOpponents[0]++;
+	CHECK(!Frame().page.rows[0].lastGame.known);
+	b.top[0].lastOpponents[0]--;
+	b.page[0].lastOpponents = {};
+	CHECK(!Frame().page.rows[0].lastGame.known);
+	b.me = b.top[0];
+	b.me.id = user;
+	b.page[0].lastOpponents[0] = user;
+	b.top.clear();
+	CHECK(Frame().page.rows[0].lastGame.myCiv == "Germany");
+	CHECK(!uploads);
+}
+
+void RequireCommunityMod()
+{
+	for (bool pairs : {false, true}) {
+		Fresh(pairs);
+		auto blocked = [] {
+			LeagueQueueJoin();
+			const auto v = Frame();
+			CHECK(v.phase == LeagueRankedPhase::Idle && queue.phase == SteamQueuePhase::Idle);
+			CHECK(v.noticeBad && v.notice.find("Community Mod") != std::string::npos);
+		};
+		mounted = false;
+		blocked();
+		mounted = true;
+		modId = "other-mod";
+		blocked();
+		modId = "community-mod";
+		conquest = false;
+		blocked();
+		conquest = true;
+		LeagueQueueJoin();
+		CHECK(Frame().phase == LeagueRankedPhase::Searching && queue.queue == (pairs ? "2v2" : "1v1"));
+		CHECK(Frame().notice.empty());
+		LeagueQueueLeave();
+	}
+}
+
 void CheckLeague()
 {
 	auto v = Frame();
@@ -363,6 +586,10 @@ int main()
 	path = file;
 	CheckLeague();
 	CheckRecovery();
+	LastRatedDuel();
+	LastRatedTeam();
+	LegacySteamRows();
+	RequireCommunityMod();
 	for (auto id = kMe; id <= user + 1; ++id) DeleteFileA(leagueclient_impl::SteamLeagueFile(std::to_string(id)).c_str());
 	DeleteFileA(file);
 	return test::Summary("steamleague_client");

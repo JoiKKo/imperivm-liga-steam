@@ -867,11 +867,11 @@ std::string SteamVersionMismatch(const std::string &roomVersion, const std::stri
 	const std::string mine = ModVersionText();
 	if (roomVersion == mine) {
 		if (BuildSha256().empty() && BuildShaValid(roomBuild)) {
-			return "This game could not read its own mod DLL, so it cannot join rooms that check the build. Reinstall Imperivm Resurrected.";
+			return "This game could not read its own mod DLL, so it cannot join rooms that check the build. Reinstall Imperivm Liga Steam.";
 		}
 		if (!BuildSha256().empty() && CompareBuilds(BuildSha256(), roomBuild) == BuildMatch::kDifferent) {
 			LogW("steam", "the room runs the build %s and this game %s", BuildShortId(roomBuild).c_str(), BuildShortId(BuildSha256()).c_str());
-			return TrFmt("That room uses another build of Imperivm Resurrected %s. Both must install the same build.", {mine});
+			return TrFmt("That room uses another build of Imperivm Liga Steam %s. Both must install the same build.", {mine});
 		}
 		const std::string ownLevel = NetRulesLevel();
 		if (roomRulesLevel.empty() || roomRulesLevel == ownLevel) return "";
@@ -884,16 +884,16 @@ std::string SteamVersionMismatch(const std::string &roomVersion, const std::stri
 			return Tr("That room's host plays with other settings that change the game (Config.ini, or CrashFix in imperivm-mod.ini). Both must use the same ones.");
 		}
 		LogW("steam", "the room uses %s %s and this build %s", mine.c_str(), roomRulesLevel.c_str(), ownLevel.c_str());
-		return TrFmt("That room uses another build of Imperivm Resurrected %s. Both must install the same build.", {mine});
+		return TrFmt("That room uses another build of Imperivm Liga Steam %s. Both must install the same build.", {mine});
 	}
 	if (roomVersion.empty()) {
-		return "That room uses an old version of Imperivm Resurrected (before 0.29). The host has to update to play "
+		return "That room uses an old version of Imperivm Liga Steam (before 0.29). The host has to update to play "
 			   "with you.";
 	}
 	if (ModsCompareVersions(roomVersion, mine) > 0) {
-		return TrFmt("That room uses Imperivm Resurrected %s and you have %s. Update from the main menu to join.", {roomVersion, mine});
+		return TrFmt("That room uses Imperivm Liga Steam %s and you have %s. Update from the main menu to join.", {roomVersion, mine});
 	}
-	return TrFmt("That room uses Imperivm Resurrected %s, older than your %s. The host has to update to play with you.", {roomVersion, mine});
+	return TrFmt("That room uses Imperivm Liga Steam %s, older than your %s. The host has to update to play with you.", {roomVersion, mine});
 }
 
 void SteamReportDownloadProgress(uint64_t got, uint64_t total)

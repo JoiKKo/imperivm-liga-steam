@@ -187,11 +187,9 @@ const char *TipOf(const Row &r)
 	case kRespawnTimers: return "Marks on the map how long until the mushrooms, healing water and ruins you have seen have their item again.";
 	case kAnimatedOverview: return "Turn this off to use the classic strategic map. Applies the next time you open the map, only on this computer.";
 	case kOwnerOutlines: return "On the overview map, outlines show who owns each settlement and army. Selected troops keep the game's selection color.";
+	case kModVersion: return "The version of Imperivm Liga Steam you have installed.";
 #ifdef IMPERIVM_STEAM_LEAGUE
-	case kModVersion: return "The installed version of Steam League.";
 	case kOpenPrivateRelease: return "To download patches, sign in to GitHub with an account that has access to the private repository.";
-#else
-	case kModVersion: return "The version of Imperivm Resurrected you have installed.";
 #endif
 	case kUpdates: return "What the mod does when a new version comes out.";
 	case kCheckUpdates: return "Looks right now for a newer version of the mod.";
@@ -358,7 +356,8 @@ void PaintRow(Painter &p, const Metrics &m, const Row &r, const View &v, int x, 
 	}
 	case kRowInfo: {
 		p.Font(0);
-		const int textW = std::min(w / 2, p.TextWidth(r.text) + 4), labelY = y + (m.rowH - m.labelH) / 2;
+		const int available = std::max(w / 2, w - p.TextWidth(r.label) - 16);
+		const int textW = std::min(available, p.TextWidth(r.text) + 4), labelY = y + (m.rowH - m.labelH) / 2;
 		int tx = right - textW;
 		p.Text(tx, labelY, textW, m.labelH, r.text, pal::text, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 		if (!r.badge.empty()) {
@@ -585,7 +584,7 @@ Page SystemPage(const Values &v)
 #ifdef IMPERIVM_STEAM_LEAGUE
 	const auto access = v.texts.find(kOpenPrivateRelease);
 	if (access != v.texts.end()) check = ActionRow("Private patches", kOpenPrivateRelease, "Open GitHub", access->second.c_str());
-	Card updates{"Updates", {Info("Mod version", kModVersion, TrFmt("Steam League %s", {steamupdate::kVersion}))}};
+	Card updates{"Updates", {Info("Mod version", kModVersion, TrFmt("Imperivm Liga Steam %s", {steamupdate::kVersion}))}};
 #else
 	Card updates{"Updates", {Info("Mod version", kModVersion, ModVersionText(), IsBetaVersion(ModVersionText()) ? "Beta" : "")}};
 #endif

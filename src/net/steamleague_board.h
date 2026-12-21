@@ -7,12 +7,15 @@
 #include <string>
 #include <vector>
 
+#include "core/leaguelastmatch.h"
+
 struct SteamLeagueRow {
 	uint64_t id = 0;
 	std::string name;
 	int score = 1000, wins = 0, losses = 0, rank = 0;
 	int64_t lastMatch = 0;
 	std::array<uint64_t, 2> lastOpponents{};
+	LeagueLastMatch lastGame;
 };
 
 struct SteamLeagueBoardView {
@@ -27,7 +30,7 @@ struct SteamLeagueBoardView {
 };
 
 SteamLeagueBoardView SteamLeagueBoardState(bool team);
-std::array<std::string, 2> SteamLeagueOpponentNames(const std::array<uint64_t, 2> &ids);
+std::array<std::string, 3> SteamLeagueMatchNames(const std::array<uint64_t, 3> &ids);
 void SteamLeagueBoardRefresh(bool team, bool force = false);
 void SteamLeagueBoardPage(bool team, int offset, int limit, bool aroundMe, bool friends = false);
 // Absolute totals including this game. The Steam thread checks the previous entry again before replacing it.
@@ -45,25 +48,121 @@ inline const char *BoardName(bool team)
 
 // Keep the original five fields. Only public individual Steam accounts can be represented by their low 32 bits.
 constexpr uint64_t kIndividual = 0x0110000100000000ULL;
-using Details = std::array<int32_t, 7>;
+using Details = std::array<int32_t, 64>; // Steam's k_cLeaderboardDetailsMax.
+
+inline bool OtherAccount(const SteamLeagueRow &row, uint64_t id)
+{
+	return (id >> 32) == (kIndividual >> 32) && static_cast<uint32_t>(id) != 0 && id != row.id;
+}
+
 inline bool OpponentsValid(const SteamLeagueRow &row, bool team)
 {
-	const auto valid = [&](uint64_t id) {
-		return (id >> 32) == (kIndividual >> 32) && static_cast<uint32_t>(id) != 0 && id != row.id;
-	};
 	const auto &ids = row.lastOpponents;
-	return valid(ids[0]) && (team ? valid(ids[1]) && ids[1] != ids[0] : !ids[1]);
+	return OtherAccount(row, ids[0]) && (team ? OtherAccount(row, ids[1]) && ids[1] != ids[0] : !ids[1]);
+}
+
+inline bool PartnerValid(const SteamLeagueRow &row, uint64_t id)
+{
+	return OtherAccount(row, id) && id != row.lastOpponents[0] && id != row.lastOpponents[1];
+}
+
+// Slots 0..6 retain the score and rivals. The extension has its own version and zero-padded
+// civilization IDs (24 ASCII bytes like game/civs.cpp), independent of the installed language.
+constexpr int kSummaryVersion = 1, kCivWords = 6;
+constexpr int kMyCiv = 12, kFirstCiv = kMyCiv + kCivWords, kDuelCount = kFirstCiv + kCivWords;
+constexpr int kPartnerId = kDuelCount, kPartnerCiv = kPartnerId + 1, kSecondCiv = kPartnerCiv + kCivWords;
+constexpr int kTeamCount = kSecondCiv + kCivWords;
+static_assert(kTeamCount <= static_cast<int>(Details{}.size()));
+constexpr int kDayMs = 24 * 60 * 60 * 1000;
+constexpr std::array<const char *, 5> kMaps = {"", "continent", "coastal", "mountain_passes", "tournament"};
+constexpr std::array<const char *, 4> kEndings = {"", "victory", "surrender", "opponent_left"};
+
+template <size_t N>
+inline int Token(const std::array<const char *, N> &names, const std::string &name)
+{
+	for (size_t i = 1; i < N; ++i) if (name == names[i]) return static_cast<int>(i);
+	return 0;
+}
+
+inline bool CivChar(char c, bool first)
+{
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (!first && (c == '_' || (c >= '0' && c <= '9')));
+}
+
+inline bool CivValid(const std::string &id)
+{
+	if (id.empty() || id.size() > kCivWords * 4) return false;
+	for (size_t i = 0; i < id.size(); ++i) if (!CivChar(id[i], i == 0)) return false;
+	return true;
+}
+
+inline void PutCiv(Details &d, int word, const std::string &id)
+{
+	if (!CivValid(id)) return;
+	for (size_t i = 0; i < id.size(); ++i) d[word + i / 4] |= static_cast<int32_t>(id[i]) << (8 * (i % 4));
+}
+
+inline std::string GetCiv(const Details &d, int word)
+{
+	std::string id;
+	for (int i = 0; i < kCivWords * 4; ++i) {
+		const char c = static_cast<char>(static_cast<uint32_t>(d[word + i / 4]) >> (8 * (i % 4)));
+		if (!c) continue;
+		if (static_cast<int>(id.size()) != i || !CivChar(c, i == 0)) return {};
+		id += c;
+	}
+	return id;
 }
 
 inline int DetailCount(const SteamLeagueRow &row, bool team)
 {
-	return OpponentsValid(row, team) ? (team ? 7 : 6) : 5;
+	if (!OpponentsValid(row, team)) return 5;
+	if (!row.lastGame.known) return team ? 7 : 6;
+	return team ? kTeamCount : kDuelCount;
 }
 
 inline Details Encode(const SteamLeagueRow &row)
 {
-	return {1, row.wins, row.losses, static_cast<int32_t>(row.lastMatch), static_cast<int32_t>(row.lastMatch >> 32),
+	Details d = {1, row.wins, row.losses, static_cast<int32_t>(row.lastMatch), static_cast<int32_t>(row.lastMatch >> 32),
 		static_cast<int32_t>(row.lastOpponents[0]), static_cast<int32_t>(row.lastOpponents[1])};
+	const auto &g = row.lastGame;
+	if (!g.known) return d;
+	d[7] = kSummaryVersion;
+	d[8] = g.won ? 1 : 0;
+	d[9] = g.durationMs <= kDayMs ? static_cast<int32_t>(g.durationMs) : 0;
+	d[10] = Token(kMaps, g.map);
+	d[11] = Token(kEndings, g.endedBy);
+	PutCiv(d, kMyCiv, g.myCiv);
+	PutCiv(d, kFirstCiv, g.opponentCivs[0]);
+	if (row.lastOpponents[1]) {
+		if (PartnerValid(row, g.partnerId)) {
+			d[kPartnerId] = static_cast<int32_t>(g.partnerId);
+			PutCiv(d, kPartnerCiv, g.partnerCiv);
+		}
+		PutCiv(d, kSecondCiv, g.opponentCivs[1]);
+	}
+	return d;
+}
+
+inline void ReadSummary(SteamLeagueRow &row, const Details &d, bool team)
+{
+	if (d[7] != kSummaryVersion || (d[8] != 0 && d[8] != 1)) return;
+	auto &g = row.lastGame;
+	g.known = true;
+	g.won = d[8] == 1;
+	if (d[9] > 0 && d[9] <= kDayMs) g.durationMs = static_cast<uint32_t>(d[9]);
+	if (d[10] > 0 && d[10] < static_cast<int>(kMaps.size())) g.map = kMaps[d[10]];
+	if (d[11] > 0 && d[11] < static_cast<int>(kEndings.size())) g.endedBy = kEndings[d[11]];
+	g.myCiv = GetCiv(d, kMyCiv);
+	g.opponentCivs[0] = GetCiv(d, kFirstCiv);
+	if (team) {
+		const uint64_t partner = kIndividual | static_cast<uint32_t>(d[kPartnerId]);
+		if (PartnerValid(row, partner)) {
+			g.partnerId = partner;
+			g.partnerCiv = GetCiv(d, kPartnerCiv);
+		}
+		g.opponentCivs[1] = GetCiv(d, kSecondCiv);
+	}
 }
 
 inline bool Valid(const SteamLeagueRow &row)
@@ -79,10 +178,12 @@ inline bool Decode(SteamLeagueRow &row, const Details &details, int count, bool 
 	row.losses = details[2];
 	row.lastMatch = (static_cast<int64_t>(details[4]) << 32) | static_cast<uint32_t>(details[3]);
 	row.lastOpponents = {};
-	if (count == (team ? 7 : 6)) {
+	row.lastGame = {};
+	if (count == (team ? 7 : 6) || (count > 7 && (team || !details[6]))) {
 		row.lastOpponents[0] = kIndividual | static_cast<uint32_t>(details[5]);
 		if (team) row.lastOpponents[1] = kIndividual | static_cast<uint32_t>(details[6]);
 		if (!OpponentsValid(row, team)) row.lastOpponents = {};
+		else if (count == (team ? kTeamCount : kDuelCount)) ReadSummary(row, details, team);
 	}
 	return Valid(row);
 }

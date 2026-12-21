@@ -298,8 +298,11 @@ inline constexpr uintptr_t kLoadRleFile = 0x0060ca20;
 inline constexpr uintptr_t kCreateEntityImage = 0x0060cb20;
 // ZoomMapGetObjColor (object in ESI): its RGB555 colour on the big map, white or the mode-specific alternate while selected.
 inline constexpr uintptr_t kZoomMapGetObjColor = 0x0060fb90;
+// Returns from CNotificationMgr::OnMouse on the classic map and its building icons. Both use a map-local point.
+inline constexpr uintptr_t kZoomMapAfterNoticeMouse = 0x00610599;
 // CVXZoomMap::Show: opens the big map (__fastcall, this adjusted by its thunk).
 inline constexpr uintptr_t kZoomMapShow = 0x006109c0;
+inline constexpr uintptr_t kZoomMapIconAfterNoticeMouse = 0x00611efe;
 inline constexpr uintptr_t kZoomFogOverlay = 0x006154a0;
 // Draws the whole map into a bitmap through RenderToDC (the minimap's picture); 1793 bytes.
 inline constexpr uintptr_t kRenderMapToBitmapFile = 0x006158d0;
@@ -360,6 +363,8 @@ inline constexpr uintptr_t kGetNotificationMgr = 0x006b4a20;
 // CNotificationMsg::UpdateRect: fastcall(notice), to its place in the view; CNotificationMsg::DrawAt: thiscall(notice, dc, x, y).
 inline constexpr uintptr_t kNotificationMsgUpdateRect = 0x006b4d60;
 inline constexpr uintptr_t kNotificationMsgDrawAt = 0x006b50c0;
+// Classic map only: thiscall(mgr, surface, int origin[2]), even with no notices.
+inline constexpr uintptr_t kNotificationMgrDrawOnZoomMap = 0x006b56a0;
 // CNotificationMgr::OnMouse: thiscall(mgr, message, short *local point); 0 when taken.
 inline constexpr uintptr_t kNotificationMgrOnMouse = 0x006b6e40;
 inline constexpr uintptr_t kDestroyQuickIconBar = 0x006bcba0;

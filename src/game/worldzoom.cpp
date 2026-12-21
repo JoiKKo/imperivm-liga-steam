@@ -26,6 +26,7 @@
 #include "game/gamelayout.h"
 #include "game/loadcurtain.h"
 #include "game/povfog.h"
+#include "game/quickicons.h"
 #include "game/respawnsites.h"
 #include "game/supplyroutes.h"
 #include "game/worldcam.h"
@@ -1133,6 +1134,7 @@ bool WorldZoomTakeBigMap()
 		const char *selection = *reinterpret_cast<const char **>(addr::kSelectionManager);
 		if (selection && Field<int>(selection, kManagerBoxOpen)) return true;
 		g_groupTap = {};
+		QuickIconsOpenOverview();
 		if (!GetConfig().animatedOverview) {
 			// At low zoom the native view can be at the pointer. Centre it before handing the map to the game.
 			if (!ViewLocked()) MoveView(s.cx, s.cy, now);

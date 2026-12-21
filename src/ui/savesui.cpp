@@ -1384,7 +1384,7 @@ DetailLines DetailLinesOf(State &st, const SaveRec &rec)
 	add(rec.mods.empty() ? "It was saved without additional content. You have enabled:" : "It was saved without this content you have enabled:", mc.extra, pal::redText);
 	// Nothing missing, nothing else enabled, the same versions: the rules differ because an update of the mod changed them since.
 	if (d.mods.empty() && mc.warn) {
-		d.mods.push_back({"It was saved with an earlier version of Imperivm Resurrected: it loads, but some rules may play differently.", pal::warn, false});
+		d.mods.push_back({"It was saved with an earlier version of Imperivm Liga Steam: it loads, but some rules may play differently.", pal::warn, false});
 	}
 	return d;
 }
