@@ -12,6 +12,7 @@
 #include "mods/modoptions.h"
 #include "game/civs.h"
 #include "net/rejoin.h"
+#include "net/steamclans.h"
 #include "net/steamleague.h"
 
 #include "ui/gestures.h"
@@ -928,10 +929,12 @@ void PaintCreate(Painter &p, const State &st)
 	y += step;
 	const auto explain = [&](const char *title, const char *text) { HoverTip(p, lx, y, fx + fw - lx, fieldH, mx, my, title, text); };
 	HoverTip(p, lx, y, fx + 240 - lx, fieldH, mx, my, "Players", "How many players fit in the room, counting you.");
-	HoverTip(p, fx + 254, y, fw - 254, fieldH, mx, my, "WAR CLANS", "The Steam room shows your clan tag. Only players on your local roster can join, even by invitation.");
+	const bool steamWars = steamclans::Enabled();
+	HoverTip(p, fx + 254, y, fw - 254, fieldH, mx, my, "WAR CLANS", steamWars ? "Only the selected clans can join. Spectators are not allowed." :
+		"The Steam room shows your clan tag. Only players on your local roster can join, even by invitation.");
 	p.Text(lx, y, 190, fieldH, "Players", pal::textDim);
 	Combo(p, st, fx, y, 240, fieldH, std::to_string(st.createPlayers) + Tr(" players"), kDropPlayers, 0, true);
-	p.Button(fx + 254, y, fw - 254, fieldH, Tr("WAR CLANS") + " · " + Tr("Local test"),
+	p.Button(fx + 254, y, fw - 254, fieldH, Tr("WAR CLANS") + " · " + Tr(steamWars ? "Online" : "Local test"),
 		kWarOpen, 0, mx, my, st.createVisibility != 3, st.war.enabled);
 	y += step;
 	static const char *const kVisibility[] = {"Public", "Password protected", "Friends only", "Local network"};
@@ -1269,11 +1272,11 @@ void PaintDropList(Painter &p, const State &st)
 		p.Fill(x, y, w, h, pal::panel);
 		p.Frame(x, y, w, h, pal::lineStrong);
 		p.AddHit(x, y, w, h, kNone, 0);
-		colorwheel::Paint(p, x + pad, y + pad, st.colorTry, pal::panel, kGColorWheel, kGColorValue, st.dropIndex);
+		colorwheel::Paint(p, x + pad, y + pad, st.colorTry, pal::panel, kGColorWheel, kGColorValue, st.dropIndex, colorwheel::Scope::Room);
 		const int sy = y + pad + colorwheel::kWheel + 10;
 		p.Fill(x + pad, sy, colorwheel::kWidth, 28, colorwheel::Ref(st.colorTry));
 		p.Frame(x + pad, sy, colorwheel::kWidth, 28, pal::edge);
-		const bool reserved = IsReservedPlayerColor(st.colorTry);
+		const bool reserved = IsReservedCustomColor(st.colorTry);
 		if (reserved) {
 			p.Fill(x + pad + 1, sy + 1, colorwheel::kWidth - 2, 26, pal::panel);
 			p.Font(3);

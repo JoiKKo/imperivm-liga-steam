@@ -10,6 +10,10 @@ constexpr int kTeamColorPalette = 12, kTeamColorSlots = 8;
 // Black, grey and white shades reserved from player selection, in 0xRRGGBB.
 bool IsReservedPlayerColor(uint32_t rgb);
 
+// The room's custom picker reserves the inner half of the wheel and the bottom 35% of the value strip.
+constexpr double kRoomMinSaturation = 0.5, kRoomMinBrightness = 0.35;
+bool IsReservedCustomColor(uint32_t rgb);
+
 // "Team colours" of a room: each team takes the palette's colours nearest its own hue (team 1 red, 2 blue, 3 green, 4 yellow), one
 // round at a time so that every team gets its nearest first; the players without a team then take the colours furthest from those
 // already given. The hues come from the palette itself (0xRRGGBB, [PlayerColors] of const.ini, which mods change). `team[i]` is 1 to 4

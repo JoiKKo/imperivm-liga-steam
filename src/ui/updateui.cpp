@@ -24,12 +24,10 @@ using namespace ui;
 
 namespace {
 
-enum Action { kNone = 0, kClose, kInstall, kRestart };
+enum Action { kNone = 0, kClose, kInstall, kRestart, kOpenRelease };
 
 std::mutex g_lock;
-bool g_open = false;
-bool g_prompted = false;
-bool g_promptedReady = false;
+UpdatePrompt g_prompt;
 DWORD g_cornerTick = 0;
 RECT g_icon = {};
 RECT g_panel = {};
@@ -211,6 +209,9 @@ std::string NotesForPlayer(const std::string &raw)
 		text = body == std::string::npos ? std::string() : text.substr(body + 1, next == std::string::npos ? std::string::npos : next - body - 1);
 	}
 	ReplaceAll(text, "\r", "");
+	const std::string firstHeading = "**" + Tr("What's new") + "**\n";
+	const auto body = text.find_first_not_of(" \n");
+	if (body != std::string::npos && text.compare(body, firstHeading.size(), firstHeading) == 0) text.erase(0, body + firstHeading.size());
 	const size_t first = text.find_first_not_of(" \n"), last = text.find_last_not_of(" \n");
 	return first == std::string::npos ? std::string() : text.substr(first, last - first + 1);
 }
@@ -289,7 +290,7 @@ std::string HoverText(const UpdaterInfo &i)
 bool UpdateUiPanelOpen()
 {
 	std::lock_guard<std::mutex> lock(g_lock);
-	return g_open;
+	return g_prompt.open;
 }
 
 void UpdateUiDrawCorner(uint32_t *buf, int w, int h, const RECT &slot)
@@ -303,7 +304,7 @@ void UpdateUiDrawCorner(uint32_t *buf, int w, int h, const RECT &slot)
 	}
 	const int size = slot.right - slot.left;
 	g_icon = slot;
-	const bool hover = !g_open && g_mx >= g_icon.left && g_mx < g_icon.right && g_my >= g_icon.top && g_my < g_icon.bottom;
+	const bool hover = !g_prompt.open && g_mx >= g_icon.left && g_mx < g_icon.right && g_my >= g_icon.top && g_my < g_icon.bottom;
 	const IconMasks &m = Masks(size);
 	const int shadow = std::max(1, size / 24);
 	Paint(buf, w, h, g_icon.left + shadow, g_icon.top + shadow, m.circle, size, 0x000000u, 130);
@@ -322,23 +323,22 @@ void UpdateUiDrawCorner(uint32_t *buf, int w, int h, const RECT &slot)
 	if (hover) ModUiDrawHoverCard(buf, w, h, HoverText(info), pal::redText, g_icon.right + size / 3, (g_icon.top + g_icon.bottom) / 2);
 }
 
-void UpdateUiDrawPanel(uint32_t *buf, int w, int h)
+void UpdateUiDrawPanel(uint32_t *buf, int w, int h, UpdateSurface surface)
 {
 	const UpdaterInfo info = UpdaterGetInfo();
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
 		g_cornerTick = GetTickCount();
-		if (!g_open && info.state == UpdaterInfo::kAvailable && !g_prompted) {
-			g_open = true;
-			g_prompted = true;
-			LogI("update", "new version window (%s)", info.newVersion.c_str());
+		if (surface != UpdateSurface::MainMenu) g_icon = {};
+		const bool wasOpen = g_prompt.open;
+		g_prompt.Refresh(info, surface);
+		if (!g_prompt.open) return;
+		if (!wasOpen) {
+			g_tabAction = -1;
+			g_escArmed = false;
+			g_hits.clear();
+			g_notes = NotesScroll();
 		}
-		if (!g_open && info.state == UpdaterInfo::kReady && !g_promptedReady) {
-			g_open = true;
-			g_promptedReady = true;
-		}
-		if (info.state == UpdaterInfo::kNone) g_open = false;
-		if (!g_open) return;
 	}
 	std::string title, line, notes;
 	struct Btn {
@@ -348,11 +348,29 @@ void UpdateUiDrawPanel(uint32_t *buf, int w, int h)
 	};
 	std::vector<Btn> buttons;
 	switch (info.state) {
+	case UpdaterInfo::kNone:
+		title = Tr("Updates");
+		buttons = {{"Close", kClose, true, true}};
+		if (info.check == UpdaterInfo::kUpToDate) {
+			title = Tr("You have the latest version");
+			line = TrFmt("Imperivm Liga Steam %s", {info.current});
+			notes = info.notes;
+		}
+		else if (info.check == UpdaterInfo::kPrivate) {
+			line = Tr("The update is not accessible. Check your access on GitHub.");
+			buttons = {{"Close", kClose, true, false}, {"Open GitHub", kOpenRelease, true, true}};
+		}
+		else line = Tr("Couldn't check. Try again later");
+		break;
 	case UpdaterInfo::kAvailable:
 		title = "New version available";
 		line = TrFmt("You have Imperivm Liga Steam %s. Version %s is now available.", {info.current, info.newVersion});
 		notes = info.notes;
-		buttons = {{"Not now", kClose, true, false}, {"Refresh", kInstall, true, true}};
+		if (surface == UpdateSurface::MatchOptions) {
+			line += " " + Tr("Return to the main menu to install the update.");
+			buttons = {{"Close", kClose, true, true}};
+		}
+		else buttons = {{"Not now", kClose, true, false}, {"Refresh", kInstall, true, true}};
 		break;
 	case UpdaterInfo::kDownloading:
 		title = "Updating";
@@ -362,7 +380,8 @@ void UpdateUiDrawPanel(uint32_t *buf, int w, int h)
 	case UpdaterInfo::kReady:
 		title = info.visuals ? Tr("Artwork installed") : TrFmt("Version %s installed", {info.newVersion});
 		line = "Restart the game to use it. If you'd rather keep playing, it will be used the next time you open the game.";
-		buttons = {{"Later", kClose, true, false}, {"Restart now", kRestart, true, true}};
+		buttons = {{"Later", kClose, true, false}};
+		if (surface != UpdateSurface::MatchOptions) buttons.push_back({"Restart now", kRestart, true, true});
 		break;
 	case UpdaterInfo::kFailed:
 		title = "Couldn't update";
@@ -496,17 +515,17 @@ bool UpdateUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		g_mx = static_cast<short>(LOWORD(lp));
 		g_my = static_cast<short>(HIWORD(lp));
 		ScrollTo to;
-		if (g_open && ScrollbarMouse(g_notes.bar, g_hits, msg, wp, {g_mx, g_my}, to)) {
+		if (g_prompt.open && ScrollbarMouse(g_notes.bar, g_hits, msg, wp, {g_mx, g_my}, to)) {
 			ScrollNotesTo(static_cast<float>(to.pos));
 			return true;
 		}
 	}
 	if (GetTickCount() - g_cornerTick >= 300) return false;
-	if (!g_open) {
+	if (!g_prompt.open) {
 		if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {
 			const POINT pt = {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
 			if (g_icon.right > g_icon.left && PtInRect(&g_icon, pt)) {
-				g_open = true;
+				g_prompt.open = true;
 				g_tabAction = -1;
 				g_swallowUp = true;
 				return true;
@@ -520,14 +539,19 @@ bool UpdateUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 	}
 	auto perform = [&](int action) {
 		if (action == kClose) {
-			g_open = false;
+			g_prompt.open = false;
+		}
+		else if (action == kOpenRelease) {
+			g_prompt.open = false;
+			lock.unlock();
+			UpdaterOpenPrivateRelease();
 		}
 		else if (action == kInstall) {
 			lock.unlock();
 			UpdaterStartInstall();
 		}
 		else if (action == kRestart) {
-			g_open = false;
+			g_prompt.open = false;
 			lock.unlock();
 			UpdaterRestartNow();
 		}
@@ -574,7 +598,7 @@ bool UpdateUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 	case WM_KEYUP:
 		if (wp == VK_ESCAPE && g_escArmed) {
 			g_escArmed = false;
-			g_open = false;
+			g_prompt.open = false;
 		}
 		return true;
 	case WM_LBUTTONUP:

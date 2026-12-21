@@ -70,6 +70,45 @@ Json WarReportBody(uint64_t lobby, int64_t startedAt, uint64_t actor, const Leag
 	return body;
 }
 
+bool WarClanOutcome(const Json &body, const ClanRoster &roster, bool academy, uint64_t actor, uint64_t &opponent, bool &won)
+{
+	opponent = 0;
+	won = false;
+	const auto end = body.GetString("endedBy");
+	if (body.Get("unranked") || body.Get("ticket") || body.Get("media") || (end != "victory" && end != "surrender")) return false;
+	if (roster.clans.size() != 2 || roster.clans[0].leader == roster.clans[1].leader) return false;
+	const Clan &home = roster.clans[roster.clans[0].leader == actor ? 0 : 1];
+	const Clan &away = roster.clans[roster.clans[0].leader == actor ? 1 : 0];
+	if (home.leader != actor) return false;
+	const Json *players = body.Get("players");
+	if (!players || players->type != Json::Array || players->arr.size() < 2 || players->arr.size() > 8 || players->arr.size() % 2) return false;
+	struct Side {
+		int team = 0, count = 0;
+		bool won = false;
+	};
+	Side ours, theirs;
+	std::set<uint64_t> seen;
+	for (const Json &p : players->arr) {
+		const uint64_t id = ClanParseSteamId(p.GetString("steamId"));
+		if (!id || !seen.insert(id).second) return false;
+		const ClanRole a = home.Role(id), b = away.Role(id);
+		if ((a == ClanRole::None) == (b == ClanRole::None)) return false;
+		if (!academy && (a == ClanRole::Academy || b == ClanRole::Academy)) return false;
+		const double team = p.GetNumber("team");
+		const auto result = p.GetString("result");
+		if (!(team >= 1 && team <= 8) || team != static_cast<int>(team) || (result != "win" && result != "loss")) return false;
+		Side &side = a != ClanRole::None ? ours : theirs;
+		if (side.count && (side.team != team || side.won != (result == "win"))) return false;
+		side.team = static_cast<int>(team);
+		side.won = result == "win";
+		++side.count;
+	}
+	if (!seen.count(actor) || !seen.count(away.leader) || ours.team == theirs.team || ours.won == theirs.won || ours.count != theirs.count) return false;
+	opponent = away.leader;
+	won = ours.won;
+	return true;
+}
+
 void WarQueueAdd(std::vector<LeagueQueuedReport> &items, const LeagueQueuedReport &item)
 {
 	const bool start = item.body.Get("ticket") != nullptr;
@@ -96,7 +135,8 @@ int WarQueueDue(const std::vector<LeagueQueuedReport> &items, uint64_t actor, in
 	for (const LeagueQueuedReport &q : items) {
 		if (q.steamId != id) continue;
 		if (q.body.Get("ticket")) pending.insert(q.body.GetString("key"));
-		else if (!q.body.Get("media")) reporting.insert(q.body.GetString("key"));
+		// Once the first shared report is stored locally, its files need not wait for the opposing leader.
+		else if (!q.body.Get("media") && (!q.body.Get("steamWar") || !q.tries)) reporting.insert(q.body.GetString("key"));
 	}
 	for (size_t i = 0; i < items.size(); ++i) {
 		const LeagueQueuedReport &q = items[i];

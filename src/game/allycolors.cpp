@@ -32,11 +32,20 @@ constexpr unsigned Rgb555(unsigned r, unsigned g, unsigned b)
 // You, allies and enemies: the colours chosen in the options (Config::allyRgb), a preset's or the player's own.
 enum { kSelf, kAlly, kEnemy };
 
-unsigned PaletteColor(int who)
-{
-	const uint32_t rgb = GetConfig().allyRgb[who];
-	return Rgb555((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
-}
+struct Palette {
+#ifdef IMPERIVM_STEAM_LEAGUE
+	const bool league = GetConfig().allyPalette == leaguepalette::kChoice;
+	leaguepalette::Shades shades;
+#endif
+	unsigned Color(int who)
+	{
+		uint32_t rgb = GetConfig().allyRgb[who];
+#ifdef IMPERIVM_STEAM_LEAGUE
+		if (league) rgb = who == kSelf ? leaguepalette::kSelf : shades.Next(who == kAlly);
+#endif
+		return Rgb555((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
+	}
+};
 
 typedef void(__cdecl *BuildShades_t)(unsigned color, unsigned short *out);
 typedef void(__fastcall *ClearCache_t)(void *cache);
@@ -66,17 +75,20 @@ int IndexOf(const char *game, const void *player)
 // The colour a player takes on this PC: theirs without the option, else by their diplomacy with the local player. Allies are those in
 // mutual ceasefire (at peace or allied); anyone who can attack, or be attacked, is an enemy. The map's neutral player keeps its own
 // colour: red would take what belongs to nobody for an army.
-unsigned Wanted(const char *game, int index, const char *local, bool on)
+unsigned Wanted(const char *game, int index, const char *local, bool on, Palette &palette)
 {
 	if (!on || !local) return g_shown.real[index];
 	const char *player = layout::PlayerAt(game, index);
-	if (player == local) return PaletteColor(kSelf);
+#ifdef IMPERIVM_STEAM_LEAGUE
+	if (palette.league && index >= layout::kSettingsEntryCount) return g_shown.real[index];
+#endif
+	if (player == local) return palette.Color(kSelf);
 	if (layout::IsNobody(player, index)) return g_shown.real[index];
 	const int ours = At<int>(local, layout::kPlayerId), theirs = At<int>(player, layout::kPlayerId);
 	if (ours < 0 || ours >= layout::kPlayerCount || theirs < 0 || theirs >= layout::kPlayerCount) return g_shown.real[index];
 	const bool peace = (At<unsigned>(local, layout::kPlayerDiplomacy + theirs * 4) & diplomacy::kCeasefire) != 0 &&
 		(At<unsigned>(player, layout::kPlayerDiplomacy + ours * 4) & diplomacy::kCeasefire) != 0;
-	return PaletteColor(peace ? kAlly : kEnemy);
+	return palette.Color(peace ? kAlly : kEnemy);
 }
 
 // Redraws the players with their new shades, as the editor does when it changes a colour.
@@ -143,7 +155,11 @@ bool Step()
 		// Only for one of the match's eight seats: never in the editor, whose colours are the map's own, nor for the observer (player 9)
 		// a replay or a broadcast puts the watcher in, who is at peace with nobody and would see everyone red.
 		const int seat = IndexOf(game, local);
-		const bool on = GetConfig().allyColors && local && seat >= 0 && seat < layout::kSettingsEntryCount && !*reinterpret_cast<int *>(addr::kEditorMode);
+		Palette palette;
+		bool on = GetConfig().allyColors && local && seat >= 0 && seat < layout::kSettingsEntryCount && !*reinterpret_cast<int *>(addr::kEditorMode);
+#ifdef IMPERIVM_STEAM_LEAGUE
+		if (on && palette.league && layout::IsNobody(local, seat)) on = false;
+#endif
 		bool changed = false;
 		for (int i = 0; i < layout::kPlayerCount; i++) {
 			const char *player = layout::PlayerAt(game, i);
@@ -155,7 +171,7 @@ bool Step()
 			// Something else gave the player another colour (the editor, a game loaded): that one is theirs now.
 			else if (now != g_shown.drawn[i]) g_shown.real[i] = now;
 			const bool plays = At<int>(player, layout::kPlayerActive) != 0 || At<int>(player, layout::kPlayerState) != 0;
-			const unsigned want = plays ? Wanted(game, i, local, on) : g_shown.real[i];
+			const unsigned want = plays ? Wanted(game, i, local, on, palette) : g_shown.real[i];
 			g_shown.drawn[i] = want;
 			if (want == now) continue;
 			At<unsigned>(player, layout::kPlayerColor) = want;

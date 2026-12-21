@@ -4,6 +4,7 @@
 #include "core/warclans.h"
 
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -13,7 +14,7 @@ constexpr size_t kFlag = sizeof(kPrefix) - 1;
 constexpr size_t kFirstTag = kFlag + 2;
 constexpr size_t kMaxModeBytes = kFirstTag + WarClans::kMaxClans * (10 * 4 + 1) - 1;
 
-bool ReadMode(const std::string &mode, std::string *tags)
+bool ReadMode(const std::string &mode, std::vector<std::string> *tags)
 {
 	if (mode.size() <= kFirstTag || mode.size() > kMaxModeBytes || mode.compare(0, kFlag, kPrefix) != 0 ||
 		(mode[kFlag] != '0' && mode[kFlag] != '1') || mode[kFlag + 1] != ' ') return false;
@@ -22,10 +23,7 @@ bool ReadMode(const std::string &mode, std::string *tags)
 		const size_t end = mode.find(' ', at);
 		const std::string tag = mode.substr(at, end - at);
 		if (seen.size() == WarClans::kMaxClans || !ClanTagValid(tag) || !seen.insert(tag).second) return false;
-		if (tags) {
-			if (!tags->empty()) *tags += " · ";
-			*tags += tag;
-		}
+		if (tags) tags->push_back(tag);
 		if (end == std::string::npos) return true;
 		at = end + 1;
 	}
@@ -66,6 +64,7 @@ bool WarClans::Configure(const ClanRoster &roster, uint64_t host, const std::set
 	}
 	if (!accounts->count(host)) return false;
 	allowed = std::move(accounts);
+	if (leaders.size() == 2) required = leaders;
 	mode = std::string(kPrefix) + (academy ? "1 " : "0 ") + own->tag + others;
 	return true;
 }
@@ -73,6 +72,14 @@ bool WarClans::Configure(const ClanRoster &roster, uint64_t host, const std::set
 bool WarClans::Allows(uint64_t id) const
 {
 	return allowed && allowed->count(id);
+}
+
+bool WarClans::HasLeaders(const std::set<uint64_t> &players) const
+{
+	for (const auto id : required) {
+		if (!players.count(id)) return false;
+	}
+	return true;
 }
 
 std::string WarClans::Mode() const
@@ -85,10 +92,21 @@ bool IsWarClans(const std::string &mode)
 	return ReadMode(mode, nullptr);
 }
 
+std::vector<std::string> WarClanList(const std::string &mode)
+{
+	std::vector<std::string> tags;
+	if (!ReadMode(mode, &tags)) tags.clear();
+	return tags;
+}
+
 std::string WarClansTags(const std::string &mode)
 {
 	std::string tags;
-	return ReadMode(mode, &tags) ? tags : std::string();
+	for (const auto &tag : WarClanList(mode)) {
+		if (!tags.empty()) tags += " · ";
+		tags += tag;
+	}
+	return tags;
 }
 
 bool WarClansAcademy(const std::string &mode)

@@ -9,7 +9,7 @@
 #include "core/clandirectory.h"
 #include "core/warhistory.h"
 
-enum class ClanOp { Directory, Tag, Role, War, Labels, History, Screenshot, Replay };
+enum class ClanOp { Directory, Tag, Role, War, Labels, History, Screenshot, Replay, Accept, Leave };
 
 struct ClanQuery {
 	ClanOp op = ClanOp::Directory;
@@ -33,7 +33,7 @@ struct ClanResponse {
 	std::string error;
 };
 
-// Blocking disk operations on a worker thread. The Steam account determines the local directory.
+// Disk and Steam waits are confined to workers. The account selects the private local archive.
 ClanResponse ClanFetch(const ClanQuery &query);
 
 enum class WarDelivery { Sent, Retry, Rejected };

@@ -525,7 +525,7 @@ int MatchColor(Ui &u)
 		u.colorPick = GameRoomLoadSetting("TourneyColor", 0);
 		u.colorRgb = static_cast<uint32_t>(GameRoomLoadSetting("TourneyColorRgb", 0)) & 0xffffff;
 		if (u.colorPick != kOwnColor && (u.colorPick < 0 || u.colorPick >= 12)) u.colorPick = 0;
-		if (u.colorPick == kOwnColor && IsReservedPlayerColor(u.colorRgb)) {
+		if (u.colorPick == kOwnColor && IsReservedCustomColor(u.colorRgb)) {
 			u.colorPick = 0;
 			u.colorRgb = 0;
 		}
@@ -560,11 +560,11 @@ void PaintMatchColorMenu(Painter &p, const State &st, const Ui &u)
 		p.Fill(x, y, w, h, pal::panel);
 		p.Frame(x, y, w, h, pal::lineStrong);
 		p.AddHit(x, y, w, h, kNone, 0);
-		colorwheel::Paint(p, x + pad, y + pad, st.colorTry, pal::panel, kGColorWheel, kGColorValue, 0);
+		colorwheel::Paint(p, x + pad, y + pad, st.colorTry, pal::panel, kGColorWheel, kGColorValue, 0, colorwheel::Scope::Room);
 		const int sy = y + pad + colorwheel::kWheel + 10;
 		p.Fill(x + pad, sy, colorwheel::kWidth, 28, colorwheel::Ref(st.colorTry));
 		p.Frame(x + pad, sy, colorwheel::kWidth, 28, pal::edge);
-		const bool reserved = IsReservedPlayerColor(st.colorTry);
+		const bool reserved = IsReservedCustomColor(st.colorTry);
 		if (reserved) {
 			p.Fill(x + pad + 1, sy + 1, colorwheel::kWidth - 2, 26, pal::panel);
 			p.Font(3);

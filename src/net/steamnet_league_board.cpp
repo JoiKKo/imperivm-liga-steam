@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/log.h"
+#include "net/steamclans.h"
 #include "net/steamleague_board.h"
 #include "net/steamnet_internal.h"
 
@@ -132,8 +133,10 @@ SteamAPICall_t StartCall(const Request &r, const Board &b)
 	}
 	case Step::Write: {
 		const Details details = Encode(b.result);
-		return S.SteamAPI_ISteamUserStats_UploadLeaderboardScore(stats, b.handle, k_ELeaderboardUploadScoreMethodForceUpdate,
+		const auto call = S.SteamAPI_ISteamUserStats_UploadLeaderboardScore(stats, b.handle, k_ELeaderboardUploadScoreMethodForceUpdate,
 			b.result.score, details.data(), DetailCount(b.result, r.team));
+		if (call) steamclans::worker::TrackUpload();
+		return call;
 	}
 	case Step::ReadPage:
 		if (r.page.friends) {
@@ -337,6 +340,7 @@ void SteamLeagueBoardTick()
 		if (GetTickCount() - g_request.started > kTimeoutMs) Fail("timeout");
 		return;
 	}
+	if (steamclans::worker::Tick(!g_boards[0].view.uploading && !g_boards[1].view.uploading, UserStats)) return;
 	for (const Task task : {Task::Upload, Task::Refresh, Task::Page}) {
 		for (bool team : {false, true}) {
 			const SteamLeagueBoardView &v = g_boards[team].view;
@@ -349,7 +353,7 @@ bool SteamLeagueBoardCallback(uint64_t call, int callback, const void *data, uns
 {
 	std::lock_guard<std::mutex> lock(g_boardLock);
 	Request &r = g_request;
-	if (!call || r.call != call) return false;
+	if (!call || r.call != call) return steamclans::worker::Callback(call, callback, data, bytes);
 	Board &b = g_boards[r.team];
 	if (!data) Fail("Steam I/O failure");
 	else if (r.step == Step::Find && callback == LeaderboardFindResult_t::k_iCallback && bytes == sizeof(LeaderboardFindResult_t)) {

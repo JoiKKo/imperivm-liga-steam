@@ -46,6 +46,14 @@ bool IsReservedPlayerColor(uint32_t rgb)
 	return (high - low) * 8 <= high;
 }
 
+bool IsReservedCustomColor(uint32_t rgb)
+{
+	const int red = (rgb >> 16) & 255, green = (rgb >> 8) & 255, blue = rgb & 255;
+	const int high = std::max({red, green, blue}), low = std::min({red, green, blue});
+	// Round the boundary inwards so quantising an HSV pick cannot admit a colour on the shaded rim.
+	return high < kRoomMinBrightness * 255 || low >= static_cast<int>(high * (1 - kRoomMinSaturation));
+}
+
 std::array<int, kTeamColorSlots> TeamColorsFor(const uint32_t (&palette)[kTeamColorPalette], const int (&team)[kTeamColorSlots],
 	const bool (&used)[kTeamColorSlots])
 {

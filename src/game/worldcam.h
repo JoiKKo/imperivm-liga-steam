@@ -48,7 +48,7 @@ float WorldCamMapZoom(float viewW, float viewH, float mapW, float mapH);
 bool WorldCamWholeMap(float z, float mapZoom);
 float WorldCamReturnZoom(float groundZoom, float mapZoom);
 // The focus marker centred on the return view, in projected world coordinates (right and bottom exclusive).
-bool WorldCamGroundRect(const WorldCamSample &ground, const WorldCamSample &view, float mapZoom, float rect[4]);
+bool WorldCamGroundRect(const WorldCamSample &ground, const WorldCamSample &view, float mapZoom, float rect[4], bool heroFocus = false);
 // The wheel stops at the game's own scale when it crosses it. A spectator can still follow players outside the wheel's range.
 float WorldCamWheelTarget(float from, int steps, int speedPercent, float mapZoom);
 // Glides z to zTo keeping the projected point under (lx, ly) of the screen there. The steps of one turn of the wheel keep the point of the
@@ -92,6 +92,7 @@ enum class WorldMapAction { Pass, Select, Descend };
 
 class WorldMapVisit {
 	WorldCamSample origin;
+	bool heroFocus = false;
 	uintptr_t selected = 0;
 	float pressX = 0, pressY = 0;
 	int64_t pressAt = 0;
@@ -100,6 +101,11 @@ class WorldMapVisit {
 public:
 	const WorldCamSample &Origin() const { return origin; }
 	void Open(const WorldCamSample &ground, float mapZoom, int64_t now);
+	bool FocusHero(const WorldCamSample &map, float x, float y);
+	bool GroundRect(const WorldCamSample &map, float mapZoom, float rect[4]) const
+	{
+		return WorldCamGroundRect(origin, map, mapZoom, rect, heroFocus);
+	}
 	void Back(const WorldCamSample &map, int64_t now);
 	void Descend(const WorldCamSample &map, float wx, float wy, int64_t now);
 	WorldMapAction Pick(const WorldCamSample &map, float x, float y, WorldMapTarget (*targetAt)(int, int), int64_t now, bool nativeDouble = false);

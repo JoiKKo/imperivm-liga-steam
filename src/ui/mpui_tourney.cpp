@@ -1775,7 +1775,7 @@ void TourneyAction(int arg)
 		break;
 	}
 	case kSubColorUse:
-		if (IsReservedPlayerColor(g_s.colorTry)) break;
+		if (IsReservedCustomColor(g_s.colorTry)) break;
 		u.colorPick = kOwnColor;
 		u.colorRgb = g_s.colorTry;
 		u.colorOpen = u.colorWheel = false;

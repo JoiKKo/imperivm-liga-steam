@@ -14,11 +14,13 @@ struct ClanSummary {
 	uint64_t leader = 0;
 	std::string tag;
 	int members = 0, academy = 0;
+	int points = 1000, wins = 0, losses = 0;
 };
 
 struct ClanDirectory {
 	std::vector<ClanSummary> clans;
 	Clan mine;
+	std::map<uint64_t, ClanRole> invitations, pending;
 	bool Read(const Json &value, uint64_t me);
 	bool Matches(const ClanRoster &roster, const std::set<uint64_t> &leaders) const;
 };

@@ -260,22 +260,22 @@ float WorldCamReturnZoom(float groundZoom, float mapZoom)
 	return WorldCamWholeMap(groundZoom, mapZoom) ? WheelMinimum(mapZoom) : groundZoom;
 }
 
-bool WorldCamGroundRect(const WorldCamSample &ground, const WorldCamSample &view, float mapZoom, float rect[4])
+bool WorldCamGroundRect(const WorldCamSample &ground, const WorldCamSample &view, float mapZoom, float rect[4], bool heroFocus)
 {
 	if (!ground.on || ground.overview || ground.z <= 0 || !view.on || view.mw <= 0 || view.mh <= 0) return false;
 	const float mapW = view.bounds[2] - view.bounds[0], mapH = view.bounds[3] - view.bounds[1];
 	if (mapW <= 0 || mapH <= 0) return false;
-	// Clamp with the full return view first. Clamping the smaller marker would move it away from the camera near an edge.
 	const float z = WorldCamReturnZoom(ground.z, mapZoom);
 	const float hw = view.mw * 0.5f / z, hh = view.mh * 0.5f / z;
-	const float cx = Keep(ground.cx, hw, view.bounds[0], view.bounds[2]);
-	const float cy = Keep(ground.cy, hh, view.bounds[1], view.bounds[3]);
 	const float w = std::min(2 * hw, mapW), h = std::min(2 * hh, mapH);
 	// DrawGroundRect needs room for both borders. The first frame still has the ground camera's zx and zy.
 	const float shortest = std::min(w * view.mw / mapW, h * view.mh / mapH);
 	const float focus = std::clamp(8.0f / shortest, 0.6f, 1.0f);
 	const float scale = std::min({focus, 0.15f * mapW / w, 0.15f * mapH / h});
 	const float dx = w * scale * 0.5f, dy = h * scale * 0.5f;
+	// A hero near an edge must remain inside the marker even if the full ground view cannot centre on him.
+	const float cx = Keep(ground.cx, heroFocus ? dx : hw, view.bounds[0], view.bounds[2]);
+	const float cy = Keep(ground.cy, heroFocus ? dy : hh, view.bounds[1], view.bounds[3]);
 	rect[0] = cx - dx;
 	rect[1] = cy - dy;
 	rect[2] = cx + dx;
@@ -414,10 +414,21 @@ bool WorldCamToWorld(const WorldCamSample &s, float lx, float ly, float &wx, flo
 void WorldMapVisit::Open(const WorldCamSample &ground, float mapZoom, int64_t now)
 {
 	CancelClick();
+	heroFocus = false;
 	origin = ground;
 	// Space can interrupt a wheel glide. Keep the centre on screen and the zoom chosen by the last notch.
 	origin.z = WorldCamTarget();
 	WorldCamRestore(ground.cx, ground.cy, mapZoom, now);
+}
+
+bool WorldMapVisit::FocusHero(const WorldCamSample &map, float x, float y)
+{
+	if (!origin.on || !map.overview || !(x >= map.bounds[0] && x < map.bounds[2] && y >= map.bounds[1] && y < map.bounds[3])) return false;
+	CancelClick();
+	heroFocus = true;
+	origin.cx = x;
+	origin.cy = y;
+	return true;
 }
 
 void WorldMapVisit::Back(const WorldCamSample &map, int64_t now)
@@ -429,6 +440,7 @@ void WorldMapVisit::Back(const WorldCamSample &map, int64_t now)
 void WorldMapVisit::Descend(const WorldCamSample &map, float wx, float wy, int64_t now)
 {
 	CancelClick();
+	heroFocus = false;
 	WorldCamRestore(wx, wy, ReturnZoom(origin, map), now);
 	origin = {};
 }

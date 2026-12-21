@@ -76,6 +76,9 @@ void Recheck()
 {
 	const OnlineRoom shown = current;
 	CHECK(!WarRoomCanStart(shown, 3));
+	current.members.resize(1);
+	CHECK(!WarRoomCanStart(current, 1));
+	current = shown;
 	current.members[1] = Member(kOther, 2);
 	CHECK(!WarRoomCanStart(shown, 2));
 	current.members[1] = Member(kRival, 0);

@@ -95,7 +95,7 @@ bool MpUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		}
 		if (g_s.speedDrag && g_s.mouseDown) g_s.speedTry = SpeedAt(g_s.speedRect, g_s.mouseX);
 		if (g_s.colorDrag && g_s.mouseDown) {
-			g_s.colorTry = colorwheel::Pick(g_s.colorDrag == kGColorValue, g_s.colorRect, g_s.mouseX, g_s.mouseY, g_s.colorTry);
+			g_s.colorTry = colorwheel::Pick(g_s.colorDrag == kGColorValue, g_s.colorRect, g_s.mouseX, g_s.mouseY, g_s.colorTry, colorwheel::Scope::Room);
 		}
 		if (g_s.resizeCol >= 0 && g_s.mouseDown) {
 			const int c = g_s.resizeCol & 3;
@@ -142,7 +142,7 @@ bool MpUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 				if (h.action == kGColorWheel || h.action == kGColorValue) {
 					g_s.colorDrag = h.action;
 					g_s.colorRect = h.r;
-					g_s.colorTry = colorwheel::Pick(h.action == kGColorValue, h.r, pt.x, pt.y, g_s.colorTry);
+					g_s.colorTry = colorwheel::Pick(h.action == kGColorValue, h.r, pt.x, pt.y, g_s.colorTry, colorwheel::Scope::Room);
 					break;
 				}
 				DoAction(h.action, h.arg);

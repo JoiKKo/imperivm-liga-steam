@@ -55,6 +55,7 @@ std::string g_zipPath;
 bool g_menuSeen = false;
 std::string g_rolledBack;
 UpdaterInfo::Check g_check = UpdaterInfo::kNotChecked;
+unsigned g_manualCheck = 0;
 
 using modpaths::GameDir;
 using modpaths::IsFile;
@@ -457,19 +458,27 @@ void DownloadAndInstall()
 	SetState(kReady);
 }
 
-bool BeginCheck(State &before)
+bool BeginCheck(State &before, bool manual = false)
 {
 	std::lock_guard<std::mutex> lock(g_mx);
 	if (g_state == kChecking || g_state == kDownloading || g_state == kReady) return false;
-	before = g_state;
+	// A failed manual check must not offer the previous download as its result.
+	before = manual ? kNone : g_state;
+	if (manual) ++g_manualCheck;
 	g_state = kChecking;
 	g_check = UpdaterInfo::kChecking;
 	return true;
 }
 
-void EndCheck(State state, UpdaterInfo::Check result)
+void EndCheck(State state, UpdaterInfo::Check result, const std::string &currentNotes = {})
 {
 	std::lock_guard<std::mutex> lock(g_mx);
+	if (state == kNone) {
+		g_newVersion.clear();
+		g_notes = currentNotes;
+		g_error.clear();
+		g_visuals = false;
+	}
 	g_state = state;
 	g_check = result;
 }
@@ -567,7 +576,11 @@ void CheckNow(State before)
 		if (StartVisuals(kChecking)) return;
 #endif
 		LogI("update", "up to date (%s)", ChannelVersion());
+#ifdef IMPERIVM_STEAM_LEAGUE
+		EndCheck(kNone, UpdaterInfo::kUpToDate, version == ChannelVersion() ? notes : std::string());
+#else
 		EndCheck(kNone, UpdaterInfo::kUpToDate);
+#endif
 		return;
 	}
 	// Not on its own while the installed build is still on trial: installing would replace the backup of the last one known to start.
@@ -693,6 +706,7 @@ UpdaterInfo UpdaterGetInfo()
 		i.error = g_error;
 		i.visuals = g_visuals;
 		i.check = g_check;
+		i.manualCheck = g_manualCheck;
 		zip = g_zipPath;
 		bytes = g_zipBytes;
 	}
@@ -725,7 +739,7 @@ void UpdaterStartInstall()
 bool UpdaterCheckNow()
 {
 	State before = kNone;
-	if (!BeginCheck(before)) return false;
+	if (!BeginCheck(before, UpdaterManualOnly())) return false;
 	LogI("update", "checking for a new version (asked from the options)");
 	SafeThread(CheckNow, before).detach();
 	return true;

@@ -13,6 +13,7 @@
 #include "core/version.h"
 #include "game/gamespeed.h"
 #ifdef IMPERIVM_STEAM_LEAGUE
+#include "core/leaguepalette.h"
 #include "i18n/tr.h"
 #include "mods/steamupdate.h"
 #endif
@@ -141,6 +142,10 @@ Row Colors(const Values &v, const char *label, const std::vector<std::pair<int, 
 // What an option does, for the panel beside the list.
 const char *TipOf(const Row &r)
 {
+#ifdef IMPERIVM_STEAM_LEAGUE
+	if ((r.id == kAllyPalette || r.kind == kRowColors) && r.selected == leaguepalette::kChoice)
+		return "League uses blue for you, greens for allies and reds and purples for enemies. Turn off ally and enemy colors to see the original colors.";
+#endif
 	switch (r.kind == kRowColors ? r.colorIds[0] : r.id) {
 	case kMonitor: return "The screen the game opens on, if you have more than one.";
 	case kWindowed: return "Full screen fills the whole monitor. In a window you can move the game and see your other programs.";
@@ -188,9 +193,6 @@ const char *TipOf(const Row &r)
 	case kAnimatedOverview: return "Turn this off to use the classic strategic map. Applies the next time you open the map, only on this computer.";
 	case kOwnerOutlines: return "On the overview map, outlines show who owns each settlement and army. Selected troops keep the game's selection color.";
 	case kModVersion: return "The version of Imperivm Liga Steam you have installed.";
-#ifdef IMPERIVM_STEAM_LEAGUE
-	case kOpenPrivateRelease: return "To download patches, sign in to GitHub with an account that has access to the private repository.";
-#endif
 	case kUpdates: return "What the mod does when a new version comes out.";
 	case kCheckUpdates: return "Looks right now for a newer version of the mod.";
 	case kLogLevel: return "How much the mod writes down of what happens. The detailed one helps to find a problem; the normal one is enough to play.";
@@ -346,7 +348,13 @@ void PaintRow(Painter &p, const Metrics &m, const Row &r, const View &v, int x, 
 			const bool hot = r.enabled && p.Hover(cx, controlY, chipW, m.controlH, v.mouseX, v.mouseY);
 			p.Fill(cx, controlY, chipW, m.controlH, open || hot ? pal::button : pal::bg);
 			p.Frame(cx, controlY, chipW, m.controlH, open ? pal::text : pal::edge);
-			p.Fill(cx + 4, controlY + 4, sw - 8, m.controlH - 8, r.enabled ? colorwheel::Ref(r.colors[i]) : pal::edge);
+			p.Fill(cx + 4, controlY + 4, sw - 8, m.controlH - 8, colorwheel::Ref(r.colors[i]));
+#ifdef IMPERIVM_STEAM_LEAGUE
+			if (r.selected == leaguepalette::kChoice && i > 0) {
+				const uint32_t next = i == 1 ? leaguepalette::kAllies[1] : leaguepalette::kEnemies[1];
+				p.Fill(cx + sw / 2, controlY + 4, sw - sw / 2 - 4, m.controlH - 8, colorwheel::Ref(next));
+			}
+#endif
 			p.Font(3);
 			p.Text(cx + sw + 2, controlY, chipW - sw - 6, m.controlH, r.items[i], r.enabled ? pal::text : pal::textDim, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 			if (r.enabled) p.AddHit(cx, controlY, chipW, m.controlH, kActColor, r.colorIds[i]);
@@ -521,7 +529,16 @@ Page InterfacePage(const Values &v)
 	if (Check(v, kAllyColors)) {
 		Row palette = Combo(v, "Palette", kAllyPalette);
 		palette.items = {"Classic", "Colour blindness", "Custom"};
-		AddSub(units, {palette, Colors(v, "Colors", {{kAllySelf, "You"}, {kAllyAllies, "Allies"}, {kAllyEnemies, "Enemies"}})});
+		Row colors = Colors(v, "Colors", {{kAllySelf, "You"}, {kAllyAllies, "Allies"}, {kAllyEnemies, "Enemies"}});
+#ifdef IMPERIVM_STEAM_LEAGUE
+		palette.items.push_back(Tr("League"));
+		if (palette.selected == leaguepalette::kChoice) {
+			colors.selected = palette.selected;
+			colors.colors = {leaguepalette::kSelf, leaguepalette::kAllies[0], leaguepalette::kEnemies[0]};
+			colors.enabled = false;
+		}
+#endif
+		AddSub(units, {palette, colors});
 	}
 	page.cards.push_back({"Units", units});
 	page.cards.push_back({"Map", {Toggle(v, "Animated strategic map", kAnimatedOverview),
@@ -582,8 +599,6 @@ Page SystemPage(const Values &v)
 	if (status != v.texts.end()) check.hint = status->second;
 	check.enabled = !Disabled(v, kCheckUpdates);
 #ifdef IMPERIVM_STEAM_LEAGUE
-	const auto access = v.texts.find(kOpenPrivateRelease);
-	if (access != v.texts.end()) check = ActionRow("Private patches", kOpenPrivateRelease, "Open GitHub", access->second.c_str());
 	Card updates{"Updates", {Info("Mod version", kModVersion, TrFmt("Imperivm Liga Steam %s", {steamupdate::kVersion}))}};
 #else
 	Card updates{"Updates", {Info("Mod version", kModVersion, ModVersionText(), IsBetaVersion(ModVersionText()) ? "Beta" : "")}};

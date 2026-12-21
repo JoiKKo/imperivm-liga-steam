@@ -23,6 +23,7 @@ struct UpdaterInfo {
 	enum State { kNone, kAvailable, kDownloading, kReady, kFailed } state = kNone;
 	enum Check { kNotChecked, kChecking, kUpToDate, kNewer, kCheckFailed, kPrivate } check = kNotChecked;
 	std::string current, newVersion, notes, error;
+	unsigned manualCheck = 0;
 	bool visuals = false;
 	int percent = 0;
 };

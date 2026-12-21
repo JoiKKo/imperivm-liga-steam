@@ -91,9 +91,13 @@ void DoAction(int action, int arg)
 	case kWarOpen:
 	case kWarRefresh:
 	case kWarAcademy:
+	case kWarOpponent:
 	case kWarApply:
-	case kWarOff: WarAction(action); break;
+	case kWarOff: WarAction(action, arg); break;
 	case kClans:
+	case kClanTab:
+	case kClanAccept:
+	case kClanLeave:
 	case kFieldClanTag:
 	case kFieldClanAccount:
 	case kClanSave:

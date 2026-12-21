@@ -122,6 +122,7 @@ bool WarRoomCanStart(const OnlineRoom &room, int humans)
 		if (!g_session.rules.Allows(m.id) || m.number <= 0 || !numbers.insert(m.number).second || !seen.insert(m.id).second) return false;
 		if (m.me && m.owner && m.id == SteamOwnId()) host = true;
 	}
-	if (host) g_session.lobby = live.id;
-	return host;
+	if (!host || !g_session.rules.HasLeaders(seen)) return false;
+	g_session.lobby = live.id;
+	return true;
 }

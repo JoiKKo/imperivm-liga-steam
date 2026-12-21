@@ -13,6 +13,7 @@
 #include "addr/world.h"
 #include "core/log.h"
 #include "game/allycolors.h"
+#include "game/endstats.h"
 #include "game/gamelayout.h"
 #include "hooks/gameload.h"
 #include "core/winpath.h"
@@ -217,6 +218,8 @@ void Sample(const char *game, uint32_t clock)
 		if (!ReadPlayer(game, index, raw) || !raw.active) continue;
 		active[index] = true;
 		if (!ReadSample(game, index, clock, raw, s)) continue;
+		// Victory ends play too, but the history must not record it as an elimination.
+		if (endstats::Outcome(raw.state) == endstats::Result::Victory) s.values[kStatInGame] = 1;
 		g_history.Add(index, s);
 		StatsPlayerInfo &info = g_info[index];
 		info.index = index;
@@ -447,6 +450,11 @@ void InstallGameStats(bool knownExe)
 std::vector<MatchNote> GameStatsNotes()
 {
 	return ReadNotes();
+}
+
+bool GameStatsIsReplay()
+{
+	return reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)() != 0;
 }
 
 void GameStatsWriteFile(const std::string &saveFile)

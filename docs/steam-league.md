@@ -2,17 +2,23 @@
 
 Esta compilación de prueba usa exclusivamente Steam para las funciones online de la Liga. Los ordenadores de los participantes simulan la partida. Steam facilita las salas, el transporte entre usuarios y la clasificación. La red de Steam puede elegir una ruta directa o retransmitida.
 
-## Clanes en pruebas locales
+## Clanes en Steam
 
-En **Multijugador → Clanes**, crea la etiqueta de tu clan y añade a cada jugador por su SteamID64. Puedes asignarlo a la plantilla principal o a la academia. Cada cuenta empieza con una plantilla vacía en cada PC. No necesitas instalar un servicio adicional.
+En **Multijugador → Clanes**, elige una etiqueta o acepta una invitación. El líder invita por SteamID64 y asigna cada cuenta a la plantilla principal o a la academia. Puede cambiar su puesto, retirar una invitación o expulsar al jugador. La plantilla admite al líder y otras 16 plazas, incluidas las invitaciones pendientes. Para ver cambios de otros jugadores pulsa **Actualizar**. Tras una expulsión o una salida hace falta una nueva invitación.
 
-Al crear una sala **WAR CLANS** se muestra la etiqueta en Steam. Solo pueden entrar los jugadores de la plantilla del anfitrión, incluso si reciben una invitación. El anfitrión decide si admite también a la academia. Estas salas no admiten espectadores ni reparten puntos de Liga.
+La tabla de Steam `LS_Clans_v1` guarda una entrada por cuenta. Las etiquetas, identificadores, invitaciones, puestos y resultados pueden consultarse desde otros equipos, incluso si el líder está desconectado. Los datos del prototipo local se conservan aparte. Cada líder crea su clan en Steam y vuelve a invitar a sus jugadores. El mod no publica los ficheros de la prueba anterior.
 
-El anfitrión puede consultar el historial del clan y abrir la captura y la repetición cuando estén disponibles en ese PC. El mod guarda la plantilla y los registros en `imperivm-resurrected\Clans\<SteamID64>\` dentro de la carpeta del juego. No se sincronizan entre equipos ni se importan los datos del prototipo anterior.
+En **Crear partida → WAR CLANS**, el líder elige entrenamiento o un clan rival. La academia es opcional. Se comprueba la plantilla al abrir la sala y se guarda quién participa al empezar. Las partidas puntuables requieren que los dos líderes jueguen en bandos opuestos, con el mismo número de jugadores por clan, de 1 a 4, sin IA ni espectadores. Entrenar con el propio clan no da puntos.
+
+La clasificación se calcula en el mod. Se empieza con 1000 puntos y el ganador recibe 20 que pierde el rival. Los resultados recientes solo puntúan cuando coinciden los informes de ambos líderes. Si falta uno, el mod reintenta el envío. El cálculo depende de los clientes, sin árbitro independiente. Las desconexiones sin resultado y las partidas con desincronización no puntúan. La clasificación individual de Liga sigue separada.
+
+La ficha pública muestra hasta cuatro resultados recientes por clan y conserva los totales confirmados anteriores. Cada participante guarda su historial detallado, capturas y repeticiones disponibles en `imperivm-resurrected\Clans\<SteamID64>\` dentro del juego. Los archivos multimedia permanecen en ese PC.
+
+En la edición de Steam de esta prueba, el directorio está activo por defecto. Para volver al prototipo local se puede establecer `Clans=0` en `[SteamLeague]` del archivo `imperivm-mod.ini` con el juego cerrado. Si falla la lectura online se muestra un error. No se sustituye el directorio remoto por la plantilla local. El mod limita las escrituras de Clanes para dejar margen a la Liga. Si Steam rechaza un cambio, pulsa **Actualizar** y comprueba su estado antes de repetirlo.
 
 ## Clasificaciones de la primera temporada
 
-El mod creó las dos clasificaciones en Steam para Imperivm (AppID 752580) con autorización del titular. En una segunda sesión se pudieron abrir y leer ambas con la creación desactivada. No se enviaron puntuaciones de prueba.
+El mod creó las dos clasificaciones en Steam para Imperivm (AppID 752580). La autorización expresa del titular está pendiente de confirmación. En una segunda sesión se pudieron abrir y leer ambas con la creación desactivada.
 
 | Modalidad | Nombre interno | Orden | Formato |
 | --- | --- | --- | --- |
@@ -39,9 +45,23 @@ Las versiones anteriores pueden dejar de reconocer las filas con el resumen ampl
 
 El título y el águila de Liga Steam van integrados en la DLL. El menú conserva el fondo de laurel. Los perfiles, los ajustes, los fondos y el historial siguen en las rutas existentes para conservar las partidas y las preferencias al actualizar.
 
+## Colores y resumen de partida
+
+En las salas y los torneos, elige un color personalizado en el anillo exterior y ajusta el brillo en la parte activa de la barra. El centro de la rueda y el 35 % inferior de la barra quedan bloqueados. Si pulsas en una zona bloqueada, elige otro color para habilitar **Usar**. Esto no afecta a los colores predefinidos ni a la paleta personal de Opciones.
+
+La paleta **Liga** te muestra en azul, a tus aliados en tonos verdes y a tus rivales en rojos y violetas. Se activa al usar los ajustes predeterminados y respeta las paletas personalizadas. Puedes cambiarla en Opciones.
+
+Al terminar, la tabla muestra las civilizaciones y resalta en amarillo los máximos de cada columna. El resultado depende del estado de tu jugador. Para elegir al MVP, la tabla da un 25 % adicional a la puntuación de los vencedores. Ese cálculo solo afecta al distintivo. Las capturas cuentan los cambios de dueño registrados durante la partida. Un guion indica que falta el dato. Pulsa el icono del gráfico para ver las estadísticas detalladas o la flecha para abrir el menú final.
+
 ## Accesos directos en el mapa estratégico
 
 Al abrir el mapa con **Espacio** se mantiene la barra de grupos de la vista normal. Haz clic en un icono para seleccionar su grupo y doble clic para volver al terreno centrado en él. La segunda columna, con los grupos 6 a 9 y 0, depende de la misma opción que en la vista normal.
+
+Con el mapa abierto, gira la rueda para cambiar de héroe. El recuadro se desplaza al héroe elegido sin cerrar el mapa. Pulsa **Espacio** para bajar a esa posición con el zoom anterior. Si solo mueves el puntero, volverás al lugar desde el que abriste el mapa.
+
+## Buscar actualizaciones
+
+Pulsa **Opciones → Sistema → Actualizaciones → Buscar ahora** para comprobar la versión y ver las novedades de una actualización disponible, incluso si antes elegiste **Ahora no**.
 
 ## Recuperar los fondos
 

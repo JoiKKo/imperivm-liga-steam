@@ -157,10 +157,12 @@ struct WorldGroupTap {
 
 // The game may centre on a hero or group, move the view directly, or only change the selection.
 struct WorldZoomRecall {
+	enum class Source { Shortcut, HeroWheel };
 	RECT before = {};
 	bool centered = false;
 	POINT target = {};
 	int group = -1;
+	bool wheelOnMap = false;
 
 	static int Group(unsigned key)
 	{
@@ -176,16 +178,16 @@ struct WorldZoomRecall {
 	bool Destination(const RECT &after, float &x, float &y) const
 	{
 		// During a group press the native view can be at the pointer, far from the hero.
-		if (!centered && (group >= 0 || EqualRect(&before, &after))) return false;
+		if (!centered && (wheelOnMap || group >= 0 || EqualRect(&before, &after))) return false;
 		// Near an edge the game's 1:1 view can be clamped even when the zoomed camera can reach the hero.
 		x = centered ? static_cast<float>(target.x) : (after.left + after.right) * 0.5f;
 		y = centered ? static_cast<float>(target.y) : (after.top + after.bottom) * 0.5f;
 		return true;
 	}
 
-	template <typename Dispatch> static void Run(const Dispatch &dispatch, int group = -1)
+	template <typename Dispatch> static void Run(const Dispatch &dispatch, int group = -1, Source source = Source::Shortcut)
 	{
-		if (!Begin(group)) return dispatch();
+		if (!Begin(group, source)) return dispatch();
 		__try {
 			dispatch();
 		}
@@ -195,7 +197,7 @@ struct WorldZoomRecall {
 	}
 
 private:
-	static bool Begin(int group);
+	static bool Begin(int group, Source source);
 	static void End();
 };
 // Game thread: the game centred its view on the projected point `pos` (a hero, a group, the minimap, a script, an object followed): the

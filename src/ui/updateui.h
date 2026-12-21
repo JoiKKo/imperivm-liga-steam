@@ -6,7 +6,9 @@
 
 #include <cstdint>
 
+#include "ui/updateprompt.h"
+
 void UpdateUiDrawCorner(uint32_t *buf, int w, int h, const RECT &slot);
-void UpdateUiDrawPanel(uint32_t *buf, int w, int h);
+void UpdateUiDrawPanel(uint32_t *buf, int w, int h, UpdateSurface surface);
 bool UpdateUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp);
 bool UpdateUiPanelOpen();

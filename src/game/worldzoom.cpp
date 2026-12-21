@@ -34,6 +34,7 @@
 #include "game/worldhooks.h"
 #include "game/worldterrain.h"
 #include "hooks/displaymode.h"
+#include "hooks/selectionguard.h"
 
 namespace {
 typedef void(__fastcall *CenterOn_t)(void *view, void *edx, int *pos, int *x);
@@ -741,7 +742,7 @@ void Capture(bool now, float toZ)
 	frame->map = g_cam.map;
 	frame->camera = s;
 	if (WorldCamWholeMap(z, g_cam.zMin)) {
-		frame->showGroundRect = WorldCamGroundRect(g_cam.visit.Origin(), s, g_cam.zMin, frame->groundRect);
+		frame->showGroundRect = g_cam.visit.GroundRect(s, g_cam.zMin, frame->groundRect);
 	}
 	frame->scene = scene;
 	frame->water = WorldTerrainWaterNow();
@@ -1202,16 +1203,51 @@ static bool SelectedGroupCenter(POINT &target)
 	}
 }
 
-bool WorldZoomRecall::Begin(int group)
+// CycleHero can change the effective selection without calling CenterOn when the hero is already in the native view.
+static bool SelectedHeroCenter(POINT &target)
+{
+	__try {
+		const char *manager = *reinterpret_cast<const char **>(addr::kSelectionManager);
+		void *map = GameMap();
+		if (!manager || !map || !Game() || Field<void *>(manager, layout::kManagerArmed) || Field<int>(manager, kManagerBoxOpen)) return false;
+		const char *local = layout::LocalPlayer(static_cast<const char *>(Game()));
+		const char *head = Field<const char *>(manager, 0x108);
+		const unsigned count = Field<unsigned>(manager, 0x10c);
+		if (!local || !head || !count || count > 512) return false;
+		const char *node = Field<const char *>(head, 0);
+		const char *hero = nullptr;
+		for (unsigned i = 0; i < count && node && node != head; ++i, node = Field<const char *>(node, 0)) {
+			const uint16_t handle = Field<uint16_t>(node, 8);
+			const char *object = handle == 0xffff ? nullptr : SelectionMapObject(handle);
+			if (!object || !(Field<unsigned>(object, 0x2c) & 0x1000000) || Field<const char *>(object, 0x70) != local) continue;
+			if (hero) return false;
+			hero = object;
+		}
+		if (!hero) return false;
+		const int wx = Field<int>(hero, 0x24), wy = Field<int>(hero, 0x28);
+		if (wx < 0 || wy < 0 || wx >= 4000000 || wy >= 4000000) return false;
+		int x, y;
+		MapProject(map, wx, wy, x, y);
+		target = {x, y};
+		return true;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+bool WorldZoomRecall::Begin(int group, Source source)
 {
 	if (t_recalling || t_ours > 0) return false;
 	const bool classic = !g_cam.on && g_resume.camera && g_resume.classic;
 	if (!g_cam.on && !classic) return false;
-	if (group < 0 && (classic || WorldCamWholeMap(WorldCamTarget(), g_cam.zMin))) return false;
+	const bool overview = classic || WorldCamWholeMap(WorldCamTarget(), g_cam.zMin);
+	if (group < 0 && overview && source != Source::HeroWheel) return false;
 	Rects r;
 	if (!classic && !ReadRectsRaw(r)) return false;
 	t_recall = {classic ? g_resume.nativeView : r.view};
 	t_recall.group = group;
+	t_recall.wheelOnMap = overview && source == Source::HeroWheel;
 	t_recalling = true;
 	return true;
 }
@@ -1221,6 +1257,11 @@ void WorldZoomRecall::End()
 	t_recalling = false;
 	const bool classic = !g_cam.on && g_resume.camera && g_resume.classic;
 	if (!g_cam.on && !classic) return;
+	const bool nativeCenter = t_recall.centered;
+	if (t_recall.wheelOnMap) {
+		if (ViewLocked() || GameDialogOpen()) return;
+		if (!t_recall.centered) t_recall.centered = SelectedHeroCenter(t_recall.target);
+	}
 	if (t_recall.group >= 0) {
 		const bool repeat = g_groupTap.Repeat(t_recall.group, *reinterpret_cast<const int *>(addr::kLastGroupNumber),
 			*reinterpret_cast<const unsigned *>(addr::kLastGroupTime));
@@ -1231,6 +1272,23 @@ void WorldZoomRecall::End()
 	if (!classic && !ReadRectsRaw(r)) return;
 	if (!t_recall.Destination(classic ? g_resume.nativeView : r.view, x, y)) return;
 	Ours ours;
+	if (t_recall.wheelOnMap) {
+		g_groupTap = {};
+		if (classic) {
+			// The native overview draws its own marker from the 1:1 view.
+			if (!nativeCenter && BigMapShown() && !CenterOn(t_recall.target.x, t_recall.target.y)) return;
+			g_resume.cx = x;
+			g_resume.cy = y;
+			if (ReadRectsRaw(r)) g_resume.nativeView = r.view;
+			return;
+		}
+		const auto map = WorldCamAt(WorldCamNow());
+		if (!g_cam.visit.FocusHero(map, x, y)) return;
+		g_cam.lastView = r.view;
+		g_cam.external = false;
+		Capture(true, g_cam.zMin);
+		return;
+	}
 	if (classic) {
 		HideClassicBigMap();
 		g_resume.cx = x;

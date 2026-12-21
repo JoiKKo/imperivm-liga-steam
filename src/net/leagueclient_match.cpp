@@ -27,6 +27,7 @@
 #include "core/leagueteam.h"
 #include "core/log.h"
 #include "core/tournament.h"
+#include "core/warclans.h"
 #include "core/warreport.h"
 #include "game/civs.h"
 #include "game/gamelayout.h"
@@ -38,6 +39,7 @@
 #include "net/leagueclient_tourney.h"
 #include "net/rejoin.h"
 #include "net/spectator.h"
+#include "net/steamclans.h"
 #include "net/steamnet.h"
 #include "net/steamleague.h"
 #include "net/warmedia.h"
@@ -107,7 +109,7 @@ struct Match {
 	std::vector<SeatMember> roomMembers;
 	std::vector<uint64_t> ticketIds;
 	uint64_t warActor = 0;
-	std::string warTicket;
+	std::string warTicket, steamWar;
 	std::vector<uint64_t> warIds;
 	bool replaySaved = false;
 	DWORD lastReplayTry = 0;
@@ -365,17 +367,25 @@ void NoteWarStart(Match &m)
 {
 	if (!IsWar(m)) return;
 	if (!m.warActor) {
+		const OnlineRoom room = SteamCurrentRoom();
+		const bool shared = steamclans::Enabled();
+		if (shared && (room.id != m.info.lobby || !IsWarClans(room.info.mode))) return;
 		m.warActor = SteamOwnId();
 		if (!m.warActor) return;
-		RememberMembers(m, SteamCurrentRoom());
-		m.warTicket = WarRoomTicket(m.info.lobby);
+		RememberMembers(m, room);
+		if (shared) m.steamWar = room.info.mode;
+		m.warTicket = shared ? m.steamWar : WarRoomTicket(m.info.lobby);
 		if (!m.warTicket.empty()) {
 			for (const auto &member : m.info.members) m.warIds.push_back(member.first);
 		}
 	}
 	if (!m.info.startedAtMs && SteamCurrentRoom().id == m.info.lobby) m.info.startedAtMs = SteamGameStartedAtMs();
 	if (m.warTicket.empty() || !m.info.startedAtMs) return;
-	QueueWarReport(m.warActor, WarStartBody(m.info.lobby, m.info.startedAtMs, m.warActor, m.warTicket, m.warIds));
+	Json start = WarStartBody(m.info.lobby, m.info.startedAtMs, m.warActor, m.warTicket, m.warIds);
+	if (start.type != Json::Object) return;
+	// Preserve the mode across queue retries. A later change of settings must never publish an old local practice.
+	if (!m.steamWar.empty()) start.Set("steamWar", Json::MakeString(m.steamWar));
+	QueueWarReport(m.warActor, start);
 	m.warTicket.clear();
 }
 
@@ -668,7 +678,15 @@ bool BuildReport(const Match &m, LeagueReport &r, std::string &why)
 		}
 	}
 	if (outcome.localLeft) LogI("league", "this player left the game before it was decided");
-	if (IsWar(m)) QueueWarReport(m.warActor, WarReportBody(m.info.lobby, m.info.startedAtMs, m.warActor, r, m.decided));
+	if (IsWar(m)) {
+		Json body = WarReportBody(m.info.lobby, m.info.startedAtMs, m.warActor, r, m.decided);
+		if (body.type == Json::Object && !m.steamWar.empty()) {
+			body.Set("steamWar", Json::MakeString(m.steamWar));
+			// LeagueReportPlayers omits bots and unrecognised seats. They cannot silently turn a practice into a ranked duel.
+			if (seats.size() != r.players.size() || r.endedBy == "disconnect") body.Set("unranked", Json::MakeBool(true));
+		}
+		QueueWarReport(m.warActor, body);
+	}
 	return true;
 }
 

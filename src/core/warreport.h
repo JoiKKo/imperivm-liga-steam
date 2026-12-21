@@ -6,11 +6,14 @@
 #include <string>
 #include <vector>
 
+#include "core/clanroster.h"
 #include "core/league.h"
 
-// Only the host has the ticket. The host's start timestamp, published by Steam, identifies the same game on every computer.
+// The host's start timestamp, published by Steam, identifies the same game on every computer.
 Json WarStartBody(uint64_t lobby, int64_t startedAt, uint64_t actor, const std::string &ticket, const std::vector<uint64_t> &members);
 Json WarReportBody(uint64_t lobby, int64_t startedAt, uint64_t actor, const LeagueReport &report, bool decided);
+// Only a leader playing an even, two-clan match may propose a ranked result against the other leader.
+bool WarClanOutcome(const Json &body, const ClanRoster &roster, bool academy, uint64_t actor, uint64_t &opponent, bool &won);
 
 // The start and the result use the same key. A later report after rejoining can replace a pending disconnect.
 void WarQueueAdd(std::vector<LeagueQueuedReport> &items, const LeagueQueuedReport &item);

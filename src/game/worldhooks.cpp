@@ -19,6 +19,7 @@
 #include "addr/ui.h"
 #include "addr/world.h"
 #include "core/log.h"
+#include "game/bigmap.h"
 #include "game/gamehook.h"
 #include "game/gamelayout.h"
 #include "game/loadcurtain.h"
@@ -303,8 +304,8 @@ typedef void(__fastcall *CycleHero_t)(void *manager, void *edx, int steps);
 // Keep Ctrl + wheel reserved for zoom even when the pointer leaves the map.
 void __fastcall HookWheelHero(void *manager, void *edx, int steps)
 {
-	if (WorldZoomCameraOn() && (!steps || (GetKeyState(VK_CONTROL) & 0x8000))) return;
-	WorldZoomRecall::Run([&] { reinterpret_cast<CycleHero_t>(addr::kCycleHero)(manager, edx, steps); });
+	if ((!steps || (GetKeyState(VK_CONTROL) & 0x8000)) && (WorldZoomCameraOn() || BigMapShown())) return;
+	WorldZoomRecall::Run([&] { reinterpret_cast<CycleHero_t>(addr::kCycleHero)(manager, edx, steps); }, -1, WorldZoomRecall::Source::HeroWheel);
 }
 
 void TakeWheel()

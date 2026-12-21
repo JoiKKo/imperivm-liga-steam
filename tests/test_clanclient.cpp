@@ -9,6 +9,7 @@
 
 #include "core/winpath.h"
 #include "net/steamnet.h"
+#include "net/steamclans.h"
 #include "net/warlocal.h"
 
 namespace {
@@ -17,6 +18,10 @@ uint64_t current = kMe;
 }
 
 uint64_t SteamOwnId() { return current; }
+bool steamclans::Enabled() { return false; }
+bool steamclans::Read(uint64_t, std::vector<steamclans::Row> &) { return false; }
+bool steamclans::Write(const steamclans::Row &) { return false; }
+bool LocalWarSnapshot(const std::string &, uint64_t, const Json &, ClanRoster &) { return false; }
 WarDelivery LocalWarSend(const std::string &, uint64_t, const ClanRoster &, bool, const Json &) { return WarDelivery::Sent; }
 ClanResponse LocalWarHistory(const std::string &, const ClanQuery &) { return {}; }
 
