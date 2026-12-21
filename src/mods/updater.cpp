@@ -21,26 +21,13 @@
 #include "mods/steamvisuals.h"
 #include "i18n/tr.h"
 #include "core/uiport.h"
-#include "core/version.h"
 #include "mods/modpaths.h"
 
 namespace {
 
-#ifdef IMPERIVM_STEAM_LEAGUE
 constexpr auto kVersionUrl = steamupdate::kManifest;
 constexpr char kUpdateSection[] = "SteamLeagueUpdates";
 const char *ChannelVersion() { return steamupdate::kVersion; }
-#else
-constexpr char kUpdateSection[] = "Updates";
-const char *ChannelVersion() { return ModVersionText(); }
-const char kVersionUrl[] = "https://github.com/THIONG/imperivm-resurrected/releases/latest/download/version.json";
-
-const unsigned char kPubKey[64] = {
-	0xc5, 0x91, 0x7e, 0x06, 0x9b, 0xac, 0x32, 0x99, 0xe9, 0x7c, 0xe6, 0x9d, 0x31, 0xcc, 0xa7, 0x06,
-	0x62, 0x4b, 0xa9, 0xcf, 0xde, 0x54, 0xaa, 0x24, 0x74, 0x1c, 0xa1, 0xec, 0x1a, 0xb0, 0xbf, 0xa6,
-	0xfc, 0x90, 0xbd, 0x47, 0x44, 0xfa, 0x09, 0x31, 0xf0, 0xf1, 0xaa, 0xf6, 0x9b, 0x5f, 0xd9, 0x7a,
-	0xc1, 0x55, 0x4d, 0x91, 0xa8, 0xc4, 0x29, 0x7c, 0x20, 0x60, 0x58, 0xa9, 0xac, 0x7f, 0x58, 0x2b};
-#endif
 
 const int kMaxBadStarts = 3;
 
@@ -90,10 +77,8 @@ bool HexToBytes(const std::string &hex, std::vector<unsigned char> &out)
 
 bool VerifySignature(const std::string &message, const std::string &signatureHex)
 {
-#ifdef IMPERIVM_STEAM_LEAGUE
 	std::vector<unsigned char> channelKey;
 	if (!HexToBytes(steamupdate::kPublicKeyHex, channelKey) || channelKey.size() != 64) return false;
-#endif
 	std::vector<unsigned char> sig;
 	if (!HexToBytes(signatureHex, sig) || sig.size() != 64) return false;
 	unsigned char hash[32] = {};
@@ -118,11 +103,7 @@ bool VerifySignature(const std::string &message, const std::string &signatureHex
 		} blob = {};
 		blob.header.dwMagic = BCRYPT_ECDSA_PUBLIC_P256_MAGIC;
 		blob.header.cbKey = 32;
-#ifdef IMPERIVM_STEAM_LEAGUE
 		memcpy(blob.xy, channelKey.data(), sizeof(blob.xy));
-#else
-		memcpy(blob.xy, kPubKey, sizeof(kPubKey));
-#endif
 		BCRYPT_KEY_HANDLE key = nullptr;
 		if (BCryptImportKeyPair(ecdsa, nullptr, BCRYPT_ECCPUBLIC_BLOB, &key, reinterpret_cast<PUCHAR>(&blob), sizeof(blob), 0) == 0) {
 			ok = BCryptVerifySignature(key, nullptr, hash, sizeof(hash), sig.data(), static_cast<ULONG>(sig.size()), 0) == 0;
@@ -182,11 +163,7 @@ bool CollectFiles(const std::string &base, const std::string &rel, std::vector<s
 			}
 			continue;
 		}
-#ifdef IMPERIVM_STEAM_LEAGUE
 		if (r != "winmm.dll" || !out.empty()) {
-#else
-		if (_stricmp(r.c_str(), "winmm.dll") != 0 && _stricmp(r.c_str(), "steam_api.dll") != 0 && _strnicmp(r.c_str(), "imperivm-resurrected\\", 21) != 0) {
-#endif
 			bad = r;
 			FindClose(f);
 			return false;
@@ -483,7 +460,6 @@ void EndCheck(State state, UpdaterInfo::Check result, const std::string &current
 	g_check = result;
 }
 
-#ifdef IMPERIVM_STEAM_LEAGUE
 void RestoreVisuals()
 {
 	const auto result = steamvisuals::Restore(GameDir(), [](const std::string &url, const std::string &file,
@@ -525,7 +501,6 @@ bool StartVisuals(State expected)
 	SafeThread(RestoreVisuals).detach();
 	return true;
 }
-#endif
 
 void CheckNow(State before)
 {
@@ -533,13 +508,11 @@ void CheckNow(State before)
 	unsigned status = 0;
 	const std::string err = DlHttpGetJson(kVersionUrl, j, &status);
 	if (!err.empty()) {
-#ifdef IMPERIVM_STEAM_LEAGUE
 		// Private releases are visible to signed-in collaborators in their browser.
 		if (status == 404 || status == 403) {
 			EndCheck(kNone, UpdaterInfo::kPrivate);
 			return;
 		}
-#endif
 		LogW("update", "could not check (%s)", err.c_str());
 		EndCheck(before, UpdaterInfo::kCheckFailed);
 		return;
@@ -548,7 +521,6 @@ void CheckNow(State before)
 	const Json *zip = j.Get("zip");
 	const std::string url = zip ? zip->GetString("url") : "", sha = zip ? zip->GetString("sha256") : "";
 	const double size = zip ? zip->GetNumber("bytes") : 0;
-#ifdef IMPERIVM_STEAM_LEAGUE
 	const std::string notes = j.GetString("notes");
 	if (!steamupdate::Valid(version, sha, size, url, notes)) {
 		LogW("update", "invalid Steam League manifest");
@@ -557,30 +529,15 @@ void CheckNow(State before)
 	}
 	const auto bytes = static_cast<unsigned long long>(size);
 	const std::string message = steamupdate::Message(version, sha, bytes, url, notes);
-#else
-	const auto bytes = static_cast<unsigned long long>(size);
-	if (version.empty() || url.compare(0, 8, "https://") != 0 || sha.size() != 64 || !bytes) {
-		LogW("update", "incomplete version.json");
-		EndCheck(before, UpdaterInfo::kCheckFailed);
-		return;
-	}
-	const std::string message = "imperivm-resurrected\n" + version + "\n" + sha + "\n" + std::to_string(bytes);
-#endif
 	if (!VerifySignature(message, j.GetString("signature"))) {
 		LogE("update", "the published version %s does NOT carry a valid signature: not offered", version.c_str());
 		EndCheck(before, UpdaterInfo::kCheckFailed);
 		return;
 	}
 	if (CompareReleaseVersions(version, ChannelVersion()) <= 0) {
-#ifdef IMPERIVM_STEAM_LEAGUE
 		if (StartVisuals(kChecking)) return;
-#endif
 		LogI("update", "up to date (%s)", ChannelVersion());
-#ifdef IMPERIVM_STEAM_LEAGUE
 		EndCheck(kNone, UpdaterInfo::kUpToDate, version == ChannelVersion() ? notes : std::string());
-#else
-		EndCheck(kNone, UpdaterInfo::kUpToDate);
-#endif
 		return;
 	}
 	// Not on its own while the installed build is still on trial: installing would replace the backup of the last one known to start.
@@ -648,11 +605,7 @@ void InstallUpdater()
 	}
 	if (g_rolledBack.empty()) g_rolledBack = IniGet("Removed");
 	if (UpdaterModeGet() == 2) {
-#ifdef IMPERIVM_STEAM_LEAGUE
 		LogI("update", "manual channel: %s", steamupdate::kReleaseTag);
-#else
-		LogI("update", "automatic update checks disabled");
-#endif
 		return;
 	}
 	SafeThread([] {
@@ -670,10 +623,8 @@ void UpdaterMenuReached()
 		IniSet("Testing", "");
 		IniSet("Starts", "");
 		LogI("update", "%s started fine", ChannelVersion());
-#ifdef IMPERIVM_STEAM_LEAGUE
 		// 1.0.0 and 1.0.1 only accept a one-file patch. Finish that requested update here.
 		StartVisuals(kNone);
-#endif
 		SafeThread([] {
 			// Renamed under the lock, so an install started meanwhile keeps the backup it is making.
 			const std::string done = BackupDir() + "-done-" + std::to_string(GetTickCount());
@@ -726,12 +677,10 @@ void UpdaterStartInstall()
 		std::lock_guard<std::mutex> lock(g_mx);
 		if (g_state != kAvailable && g_state != kFailed) return;
 		g_state = kDownloading;
-#ifdef IMPERIVM_STEAM_LEAGUE
 		if (g_visuals) {
 			SafeThread(RestoreVisuals).detach();
 			return;
 		}
-#endif
 	}
 	SafeThread(DownloadAndInstall).detach();
 }
@@ -747,7 +696,6 @@ bool UpdaterCheckNow()
 
 void UpdaterOpenPrivateRelease()
 {
-#ifdef IMPERIVM_STEAM_LEAGUE
 	{
 		std::lock_guard<std::mutex> lock(g_mx);
 		if (g_check != UpdaterInfo::kPrivate) return;
@@ -755,7 +703,6 @@ void UpdaterOpenPrivateRelease()
 	}
 	if (reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", steamupdate::kRelease, nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
 		LogW("update", "could not open the private Steam League release");
-#endif
 }
 
 void UpdaterRestartNow()

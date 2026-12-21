@@ -8,8 +8,7 @@
 
 #include "core/league.h"
 
-// Players who support the mod, read from the honour roll of imperivmresurrected.com by SteamID.
-// Dev is the team of the mod, shown with its own laurel whether or not they are on the roll.
+// The existing profile and chat renderers accept this adornment. Liga Steam uses the league badge only.
 enum class PatronTier { None, Gold, Silver, Bronze, Top10, Patron, Dev };
 
 struct PatronInfo {
@@ -17,32 +16,11 @@ struct PatronInfo {
 	PatronTier tier = PatronTier::None;
 };
 
-// Called from UpdateRoom while it holds the room lock: these never take it.
-PatronInfo PatronOf(uint64_t id);
-// The badge the player shows to the right of their name, from the same lookup (the league server's players lookup).
+inline PatronInfo PatronOf(uint64_t) { return {}; }
+
 LeagueBadge PlayerBadgeOf(uint64_t id);
-// The season's frame the player wears around their avatar, from the same lookup.
 LeagueFrame PlayerFrameOf(uint64_t id);
-// Whether the player has linked the game to the league, from the same lookup.
 bool PlayerLinkedOf(uint64_t id);
-// Looks up the ids that are not known yet, or were looked up too long ago, in the background: the league server's players lookup,
-// or the honour roll's own when that one fails.
+// Only the web league requests its player's badge and frame. Steam never queries a web service here.
 void PatronsWatch(const std::vector<uint64_t> &ids);
-// Drops what is known of a player, so the next PatronsWatch asks again: their badge changed.
 void PatronsForget(uint64_t id);
-// For a player who has just joined and whose lookup has not finished: the notice is posted to the room when it does.
-void PatronsAnnounceLater(uint64_t room, uint64_t id, const std::string &name);
-std::string PatronJoinedNotice(const std::string &name, PatronTier tier);
-
-struct PatronRollEntry {
-	int place = 0;
-	std::string name;
-	double amount = 0;
-	bool hideAmount = false;
-	PatronTier tier = PatronTier::None;
-};
-
-// The honour roll as the website shows it, read in the background at most every five minutes.
-void PatronsRollRefresh();
-// state: 0 not read yet, 1 read, -1 could not be read.
-std::vector<PatronRollEntry> PatronsRoll(int &state);

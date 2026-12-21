@@ -14,9 +14,8 @@
 #include "game/gamespeed.h"
 #ifdef IMPERIVM_STEAM_LEAGUE
 #include "core/leaguepalette.h"
-#include "i18n/tr.h"
-#include "mods/steamupdate.h"
 #endif
+#include "i18n/tr.h"
 #include "mods/updater.h"
 #include "ui/colorwheel.h"
 #include "ui/fullscreen.h"
@@ -598,11 +597,7 @@ Page SystemPage(const Values &v)
 	const auto status = v.texts.find(kCheckUpdates);
 	if (status != v.texts.end()) check.hint = status->second;
 	check.enabled = !Disabled(v, kCheckUpdates);
-#ifdef IMPERIVM_STEAM_LEAGUE
-	Card updates{"Updates", {Info("Mod version", kModVersion, TrFmt("Imperivm Liga Steam %s", {steamupdate::kVersion}))}};
-#else
-	Card updates{"Updates", {Info("Mod version", kModVersion, ModVersionText(), IsBetaVersion(ModVersionText()) ? "Beta" : "")}};
-#endif
+	Card updates{"Updates", {Info("Mod version", kModVersion, TrFmt("Imperivm Liga Steam %s", {ModVersionText()}), IsBetaVersion(ModVersionText()) ? "Beta" : "")}};
 	if (!UpdaterManualOnly()) updates.rows.push_back(Combo(v, "Updates", kUpdates));
 	updates.rows.push_back(check);
 	page.cards.push_back(updates);

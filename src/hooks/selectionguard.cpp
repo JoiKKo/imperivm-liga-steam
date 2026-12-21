@@ -23,22 +23,7 @@ RebuildCommandList_t g_origRebuild = nullptr;
 const unsigned kEffectiveSelection = 0xf0;
 const unsigned kSelectionHead = 0x18;
 const unsigned kSelectionSize = 0x1c;
-const unsigned kNodeHandle = 8;
 const unsigned kObjectHandle = 8;
-
-int GoneObjects(char *selection)
-{
-	char **table = reinterpret_cast<char **>(addr::kHandleTable);
-	char *head = *reinterpret_cast<char **>(selection + kSelectionHead);
-	const unsigned size = *reinterpret_cast<unsigned *>(selection + kSelectionSize);
-	if (!head) return 0;
-	int gone = 0;
-	unsigned seen = 0;
-	for (char *node = *reinterpret_cast<char **>(head); node && node != head && seen <= size; node = *reinterpret_cast<char **>(node), seen++) {
-		if (!table[*reinterpret_cast<unsigned short *>(node + kNodeHandle)]) gone++;
-	}
-	return gone;
-}
 
 // Whether the object behind a selected handle is still a map object with that handle. When an adventure goes back to a
 // map it left, the world is rebuilt but the effective selection still lists the handles of the old one; by then a handle
@@ -69,11 +54,33 @@ bool IsSelectedMapObject(char *object, unsigned short handle)
 	}
 }
 
+// Revalidate handles missing from the table normally. A recycled non-null slot is unsafe even for
+// Revalidate, so clear just the effective selection used by the local command bar in that case.
+int CheckEffectiveSelection(char *manager)
+{
+	char *shown = manager + kEffectiveSelection;
+	const auto *head = *reinterpret_cast<const selection::Node **>(shown + kSelectionHead);
+	const unsigned size = *reinterpret_cast<unsigned *>(shown + kSelectionSize);
+	int gone = 0, stale = 0;
+	if (!size) return 0;
+	const bool complete = selection::Walk(head, size, [&](uint16_t handle) {
+		char *object = handle == 0xffff ? nullptr : reinterpret_cast<char **>(addr::kHandleTable)[handle];
+		if (!object) ++gone;
+		else if (!IsSelectedMapObject(object, handle)) ++stale;
+	});
+	if (!complete) return -1;
+	if (!stale) return gone;
+	LogW("game", "selection: %d of %u selected handles are stale; clearing the local command bar selection", stale, size);
+	reinterpret_cast<SelectionClear_t>(addr::kSelectionClear)(shown);
+	return 0;
+}
+
 void __fastcall HookRebuildCommandList(char *manager)
 {
 	if (manager) {
 		char *selection = manager + kEffectiveSelection;
-		const int gone = GoneObjects(selection);
+		const int gone = CheckEffectiveSelection(manager);
+		if (gone < 0) return;
 		if (gone) {
 			LogW("game", "selection: %d selected objects no longer exist; the selection is checked again before its commands are rebuilt", gone);
 			reinterpret_cast<SelectionRevalidate_t>(addr::kSelectionRevalidate)(selection);
@@ -85,29 +92,14 @@ void __fastcall HookRebuildCommandList(char *manager)
 
 char *SelectionMapObject(unsigned short handle)
 {
+	if (handle == 0xffff) return nullptr;
 	char *object = reinterpret_cast<char **>(addr::kHandleTable)[handle];
 	return object && IsSelectedMapObject(object, handle) ? object : nullptr;
 }
 
 void DropStaleEffectiveSelection(void *manager)
 {
-	if (!manager) return;
-	char *selection = static_cast<char *>(manager) + kEffectiveSelection;
-	char **table = reinterpret_cast<char **>(addr::kHandleTable);
-	char *head = *reinterpret_cast<char **>(selection + kSelectionHead);
-	const unsigned size = *reinterpret_cast<unsigned *>(selection + kSelectionSize);
-	if (!head || !size) return;
-	int stale = 0;
-	unsigned seen = 0;
-	for (char *node = *reinterpret_cast<char **>(head); node && node != head && seen <= size; node = *reinterpret_cast<char **>(node), seen++) {
-		const unsigned short handle = *reinterpret_cast<unsigned short *>(node + kNodeHandle);
-		char *object = table[handle];
-		if (object && !IsSelectedMapObject(object, handle)) stale++;
-	}
-	if (!stale) return;
-	LogW("game", "selection: %d of %u selected objects belong to a world that is gone; the selection is emptied before the new world's bars are set up",
-		stale, size);
-	reinterpret_cast<SelectionClear_t>(addr::kSelectionClear)(selection);
+	if (manager) CheckEffectiveSelection(static_cast<char *>(manager));
 }
 
 void InstallSelectionGuard(bool knownExe)

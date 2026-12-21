@@ -625,7 +625,7 @@ std::string LeagueSteamLinkUrl(const std::string &steamUrl, const std::string &b
 {
 	static const char kPath[] = "/v1/link/steam?";
 	const std::string s = Trim(steamUrl);
-	if (s.empty() || !CleanUrl(s) || LeagueBaseUrl(base) != base) return std::string();
+	if (base.empty() || s.empty() || !CleanUrl(s) || LeagueBaseUrl(base) != base) return std::string();
 	// The same scheme, host and port as the server, compared without case, and then its page; nothing else after the address.
 	if (s.size() <= base.size() || Lower(s.substr(0, base.size())) != Lower(base)) return std::string();
 	if (s.compare(base.size(), strlen(kPath), kPath) != 0 || s.find('#') != std::string::npos) return std::string();

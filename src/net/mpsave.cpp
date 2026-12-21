@@ -19,6 +19,7 @@
 #include "hooks/gamestate.h"
 #include "net/mpsave.h"
 #include "net/rejoin.h"
+#include "net/rejoinscores.h"
 #include "mods/savelib.h"
 #include "addr/engine.h"
 #include "addr/state.h"
@@ -74,6 +75,9 @@ typedef void(__fastcall *ThisOnly_t)(void *obj);
 
 StartNetwork_t g_origStartNetwork = nullptr;
 std::string g_pendingSave;
+const void *g_rejoinedGame = nullptr;
+const void *g_rejoinedSettings = nullptr;
+bool g_scoreRefresh = false;
 
 void **Vt(void *obj) { return *reinterpret_cast<void ***>(obj); }
 
@@ -295,6 +299,8 @@ bool CenterOnSavedCamera(int local)
 }
 int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 {
+	g_rejoinedGame = g_rejoinedSettings = nullptr;
+	g_scoreRefresh = false;
 	const std::string path = g_pendingSave;
 	g_pendingSave.clear();
 	if (path.empty()) return g_origStartNetwork(game, edx, arg);
@@ -394,6 +400,11 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 		int pos[2] = {*reinterpret_cast<int *>(player + 0x68), *reinterpret_cast<int *>(player + 0x6c)};
 		reinterpret_cast<CenterOn_t>(addr::kCenterOn)(view, nullptr, pos, 0);
 	}
+	if (RejoinPendingLoad() || RejoinReloading()) {
+		g_rejoinedGame = game;
+		g_rejoinedSettings = gs;
+		g_scoreRefresh = true;
+	}
 	LogI("match", "online game: loaded \"%s\" (local player %d)", path.c_str(), local);
 	if (RejoinPendingLoad()) RejoinAfterLoad(game, true);
 	return r;
@@ -404,19 +415,30 @@ DrawScores_t g_origDrawScores = nullptr;
 void __fastcall HookDrawScores(void *self, void *edx, void *a, void *b)
 {
 	char *gs = *reinterpret_cast<char **>(addr::kGameSettings);
-	if (gs && self) {
-		int count = 0;
-		for (int i = 0; i < 8; i++) {
-			if (*reinterpret_cast<int *>(gs + 0xb0 + i * 0xc0)) count++;
-		}
-		int &rows = *reinterpret_cast<int *>(static_cast<char *>(self) + 0xe8);
-		if (rows != count) {
+	if (!gs || !self) return g_origDrawScores(self, edx, a, b);
+	const auto *game = *reinterpret_cast<const char *const *>(addr::kGame);
+	const bool rejoined = game && game == g_rejoinedGame && gs == g_rejoinedSettings;
+	const unsigned added = rejoined ? rejoinscores::Reveal(gs, game) : 0;
+	__try {
+		const int count = rejoinscores::Count(gs);
+		int &rows = At<int>(self, 0xe8);
+		const bool refresh = rejoined && g_scoreRefresh;
+		if (rows != count || refresh) {
+			if (refresh) {
+				LogI("rejoin", "scoreboard: refreshing %d rows after reload, restored slots %02x", count, added);
+				g_scoreRefresh = false;
+				// The native scoreboard caches one second of scores on its own clock.
+				At<unsigned>(self, 0xe4) = Field<unsigned>(game, 0x1248) - 1001u;
+			}
 			rows = count;
 			typedef int(__fastcall * Update_t)(void *self);
 			reinterpret_cast<Update_t>(addr::kScoreVisibleUpdate)(self);
 		}
+		g_origDrawScores(self, edx, a, b);
 	}
-	g_origDrawScores(self, edx, a, b);
+	__finally {
+		if (added) rejoinscores::Restore(gs, added);
+	}
 }
 }
 

@@ -48,15 +48,26 @@ static std::string Ini(const std::string &path, const char *section, const char 
 int main()
 {
 	const std::string d = Dir();
+	if (Exists(d + "\\gbr.exe")) return 1;
 	for (const char *f : {"imperivm-mod.ini", "controles.ini", "controls.ini", "gbr.exe.sin4gb", "gbr.exe.no4gb", "winmm.dll.anterior", "winmm.dll.previous"}) {
 		DeleteFileA((d + "\\" + f).c_str());
 	}
-	for (const char *sub : {"mods", "Profiles", "mod", "imperivm-resurrected"}) test::RemoveTree(d + "\\" + sub);
+	for (const char *sub : {"mods", "Profiles", "mod", "imperivm-liga-steam", "imperivm-resurrected"}) test::RemoveTree(d + "\\" + sub);
+	const std::string old = d + "\\imperivm-resurrected", current = d + "\\imperivm-liga-steam";
+	Touch(old + "\\Clans\\123\\games.txt");
+	Touch(old + "\\stats\\games.txt");
+	Touch(old + "\\league-steam\\s1.json");
+	Touch(old + "\\_cache\\credits.txt");
+	Touch(old + "\\brand\\logotype-light.png");
+	Touch(old + "\\brand\\scenes\\01.jpg");
+	Touch(old + "\\typefaces\\font.ttf");
+	Touch(old + "\\currentlang\\menu.bmp", "outdated");
+	Touch(current + "\\currentlang\\menu.bmp", "new");
 	Touch(d + "\\mod\\civs\\own.json", "mine");
 	Touch(d + "\\mod\\keep.txt", "old");
 	Touch(d + "\\mod\\discord.png", "old");
-	Touch(d + "\\imperivm-resurrected\\discord.png", "new");
-	Touch(d + "\\imperivm-resurrected\\civs\\shipped.json", "shipped");
+	Touch(d + "\\imperivm-liga-steam\\discord.png", "new");
+	Touch(d + "\\imperivm-liga-steam\\civs\\shipped.json", "shipped");
 	const std::string ini = d + "\\imperivm-mod.ini";
 	Touch(ini, "[Render]\r\nEscalado=suave\r\nBrillo=120\r\nEnabled=1\r\n[Pantalla]\r\nModo=ventana\r\nVentanaAncho=1280\r\n[Juego]\r\nAutoguardadoMinutos=15\r\n[Mods]\r\nPerfil=Sin perfil\r\n[Actualizaciones]\r\nModo=no\r\n[Online]\r\nPartidaEnCurso=abc\r\n[Game]\r\nHealthBars=2\r\n");
 	Touch(d + "\\controles.ini", "[General]\r\nOrdenes=cuadricula\r\nLetrasEnLaBarra=0\r\n[Teclas]\r\nguardado_rapido=Ctrl+S\r\nmenu=F10\r\n[Ordenes]\r\nM=K\r\n");
@@ -92,10 +103,21 @@ int main()
 	Check(Exists(d + "\\mods\\_received.txt"), "received");
 	Check(Exists(d + "\\Profiles\\Foo\\games.json") && Exists(d + "\\Profiles\\Foo\\save-1.cameras"), "profile files");
 	Check(Exists(d + "\\gbr.exe.no4gb") && Exists(d + "\\winmm.dll.previous"), "renamed exe files");
-	Check(Exists(d + "\\imperivm-resurrected\\civs\\own.json") && Exists(d + "\\imperivm-resurrected\\keep.txt"), "files of the old mod folder merged into the new one");
-	Check(Exists(d + "\\imperivm-resurrected\\civs\\shipped.json"), "files already in the new folder kept");
+	Check(Exists(d + "\\imperivm-liga-steam\\civs\\own.json") && Exists(d + "\\imperivm-liga-steam\\keep.txt"), "files of the old mod folder merged into the new one");
+	Check(Exists(d + "\\imperivm-liga-steam\\civs\\shipped.json"), "files already in the new folder kept");
 	Check(!Exists(d + "\\mod\\civs") && !Exists(d + "\\mod\\keep.txt"), "merged files left the old folder");
 	Check(Exists(d + "\\mod\\discord.png"), "a file that already exists in the new folder is not overwritten");
+	Check(Exists(current + "\\Clans\\123\\games.txt") && Exists(current + "\\stats\\games.txt") &&
+		Exists(current + "\\league-steam\\s1.json"), "player histories imported");
+	Check(Exists(old + "\\stats\\games.txt") && Exists(old + "\\brand\\scenes\\01.jpg"), "rollback data kept");
+	Check(Exists(current + "\\brand\\scenes\\01.jpg") && Exists(current + "\\typefaces\\font.ttf"), "installed art and typefaces imported");
+	Check(!Exists(current + "\\_cache\\credits.txt") && !Exists(current + "\\brand\\logotype-light.png"), "stale branding skipped");
+	WIN32_FILE_ATTRIBUTE_DATA data{};
+	Check(GetFileAttributesExA((current + "\\currentlang\\menu.bmp").c_str(), GetFileExInfoStandard, &data) &&
+		data.nFileSizeLow == 3, "new installer art kept");
+	DeleteFileA((current + "\\stats\\games.txt").c_str());
+	LegacyMigrate();
+	Check(!Exists(current + "\\stats\\games.txt"), "a removed history stays removed");
 	Touch(ini, "[Game]\r\nHealthBars=3\r\n");
 	LegacyMigrate();
 	Check(Ini(ini, "Game", "HealthBarOwners") == "2" && Ini(ini, "Game", "HealthBarHeroesOnly") == "0", "health bars of your units");

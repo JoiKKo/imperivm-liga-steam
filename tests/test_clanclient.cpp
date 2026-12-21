@@ -27,7 +27,7 @@ ClanResponse LocalWarHistory(const std::string &, const ClanQuery &) { return {}
 
 int main()
 {
-	const std::string mod = winpath::GameDir() + "\\imperivm-resurrected";
+	const std::string mod = winpath::GameDir() + "\\imperivm-liga-steam";
 	const std::string base = mod + "\\Clans";
 	const std::string mine = base + "\\" + std::to_string(kMe), other = base + "\\" + std::to_string(kOther);
 	// Never reuse a player's folder when the test was run from a game installation.

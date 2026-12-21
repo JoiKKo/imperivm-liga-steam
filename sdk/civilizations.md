@@ -4,7 +4,7 @@ Start from the [civilization template](templates/civilization), an empty mod wit
 
 The game ships with 8 civilizations, numbered 0 to 7: Gaul, Republican Rome, Carthage, Iberia, Imperial Rome, Britain, Egypt and Germany.
 
-Imperivm Resurrected lets you declare new civilizations, numbered from 10 up. Each one inherits everything your mod doesn't define from a game civilization (its
+Imperivm Liga Steam lets you declare new civilizations, numbered from 10 up. Each one inherits everything your mod doesn't define from a game civilization (its
 *base*). The tools need Node.js.
 
 Ready-to-copy example: [`examples/civilization-example`](examples/civilization-example).

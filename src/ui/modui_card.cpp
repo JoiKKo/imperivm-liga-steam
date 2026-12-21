@@ -54,7 +54,6 @@ int UpdatesAvailable()
 	return n;
 }
 
-DiscordIconState g_icon;
 CardState g_card;
 
 Painter CardPainter(HDC dc, float s)

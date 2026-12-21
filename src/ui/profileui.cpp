@@ -31,7 +31,6 @@
 #include "ui/leagueui.h"
 #include "ui/modui.h"
 #include "ui/mpui.h"
-#include "ui/patronui.h"
 #include "ui/profileui_view.h"
 #include "ui/widgets.h"
 
@@ -486,7 +485,6 @@ void Act(View &v, int action, int arg, Command &cmd)
 	if (v.pub.on) {
 		switch (action) {
 		case kActBack:
-		case kActPatron:
 		case kActTab:
 		case kActCiv:
 		case kActGloryQueue:
@@ -516,7 +514,6 @@ void Act(View &v, int action, int arg, Command &cmd)
 		}
 		break;
 	case kActBack:
-	case kActPatron:
 	case kActLeagueLink:
 	case kActLeagueOpen:
 	case kActLeagueCancel:
@@ -594,7 +591,6 @@ void Execute(const Command &cmd)
 		}
 		break;
 	}
-	case kActPatron: OpenPatronPage(); break;
 	case kActLeague: LeagueMeRefresh(true); break;
 	case kActLeagueLink: LeagueLinkStart(); break;
 	case kActLeagueOpen: LeagueOpenLinkPage(); break;
@@ -616,7 +612,6 @@ void ExecutePublic(const Command &cmd)
 		g_pub = Public();
 		break;
 	}
-	case kActPatron: OpenPatronPage(); break;
 	default: break;
 	}
 }

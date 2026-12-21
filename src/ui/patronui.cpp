@@ -2,10 +2,6 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "ui/patronui.h"
-#include "ui/widgets.h"
-#include "i18n/tr.h"
-
-#include <shellapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -223,27 +219,6 @@ HBITMAP GlowBitmap(int width, COLORREF color)
 	return bmp;
 }
 
-struct Tip {
-	bool show = false;
-	int x = 0, y = 0;
-	PatronInfo info;
-};
-Tip g_tip;
-
-}
-
-std::string PatronRoman(int n)
-{
-	static const std::pair<int, const char *> kMap[] = {{1000, "M"}, {900, "CM"}, {500, "D"}, {400, "CD"}, {100, "C"}, {90, "XC"},
-		{50, "L"}, {40, "XL"}, {10, "X"}, {9, "IX"}, {5, "V"}, {4, "IV"}, {1, "I"}};
-	std::string out;
-	for (const auto &m : kMap) {
-		while (n >= m.first) {
-			out += m.second;
-			n -= m.first;
-		}
-	}
-	return out;
 }
 
 void DrawPatronRowGlow(ui::Painter &p, int x, int y, int w, int h, PatronTier tier)
@@ -259,35 +234,4 @@ void DrawPatronRowGlow(ui::Painter &p, int x, int y, int w, int h, PatronTier ti
 	GdiAlphaBlend(p.dc, r.left, r.top, pw, r.bottom - r.top, mem, 0, 0, pw, 1, blend);
 	SelectObject(mem, old);
 	DeleteDC(mem);
-}
-
-void PatronHotspot(ui::Painter &p, int x, int y, int size, const PatronInfo &info, int mx, int my, int action)
-{
-	if (info.tier == PatronTier::None) return;
-	p.AddHit(x, y, size, size, action, 0);
-	if (!p.Hover(x, y, size, size, mx, my)) return;
-	g_tip.show = true;
-	g_tip.x = x;
-	g_tip.y = y + size + 6;
-	g_tip.info = info;
-}
-
-void PaintPatronTip(ui::Painter &p, int screenW, int screenH)
-{
-	if (!g_tip.show) return;
-	g_tip.show = false;
-	const PatronColors c = PatronColorsOf(g_tip.info.tier);
-	const bool dev = g_tip.info.tier == PatronTier::Dev;
-	const std::string title = Tr(dev ? "Developer of Imperivm Resurrected" : "Patron of Imperivm Resurrected");
-	const std::string place = !dev && g_tip.info.place > 0 ? TrFmt("Place %s on the honour roll", {PatronRoman(g_tip.info.place)}) : std::string();
-	const std::string call = Tr(dev ? "Click to support the mod" : "Click to support the mod and get your own laurel");
-	std::vector<ui::TipLine> lines;
-	if (!place.empty()) lines.push_back({place, ui::pal::body});
-	lines.push_back({call, ui::pal::caption});
-	ui::PaintTipBox(p, g_tip.x, g_tip.y, 40, title, c.laurel, lines, screenW, screenH);
-}
-
-void OpenPatronPage()
-{
-	ShellExecuteA(nullptr, "open", Tr("https://imperivmresurrected.com/en/supporters.html").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }

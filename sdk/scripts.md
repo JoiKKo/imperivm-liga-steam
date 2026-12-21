@@ -2,7 +2,7 @@
 
 Start from the [gameplay template](templates/gameplay), an empty mod with the folders this guide uses.
 
-Scripts (`.vs`) are the language the game uses to program AI, abilities, victory conditions, and the behavior of buildings and units. A mod can ship its own and use Imperivm Resurrected's new functions (`Mod_...`).
+Scripts (`.vs`) are the language the game uses to program AI, abilities, victory conditions, and the behavior of buildings and units. A mod can ship its own and use Imperivm Liga Steam's new functions (`Mod_...`).
 
 Example to copy: [`examples/scripts-example`](examples/scripts-example). Heads up: that example changes the balance (hastati deal double damage and heal when they kill), so don't enable it in a serious game.
 
@@ -93,7 +93,7 @@ The current API version is 7. `Mod_ApiVersion()` returns it, and a mod can requi
 | `Mod_PlayerCiv(int player)` : `int` | The civilization the player chose in the lobby (10 or higher if it's from a mod), even if it's a variant and `GetPlayerRace` returns its base. -1 if there's no such player (API 7). See [Civilizations](civilizations.md). |
 | `Mod_CanExecCmd(Obj objeto, str orden)` : `bool` | Could the player press that command's button on that object now? It's the game's own check: the object has it, it isn't disabled (`CmdDisable`) and its verifier (`groupverifier` or the player one) accepts it. It doesn't look at the cost (API 7). |
 
-New functions are added at the end and existing ones don't change. If your mod uses one, it needs a version of Imperivm Resurrected that has it. The API version is part of the multiplayer check when there are gameplay mods: everyone must have the same one.
+New functions are added at the end and existing ones don't change. If your mod uses one, it needs a version of Imperivm Liga Steam that has it. The API version is part of the multiplayer check when there are gameplay mods: everyone must have the same one.
 
 ### Mod variables
 

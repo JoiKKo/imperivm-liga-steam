@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "addr/engine.h"
@@ -20,6 +21,7 @@
 #include "game/classicfog.h"
 #include "game/gamehook.h"
 #include "game/gamelayout.h"
+#include "game/worldobjects.h"
 #include "game/worldzoom.h"
 
 namespace {
@@ -36,6 +38,8 @@ typedef void(__fastcall *FogOverlay_t)(void *self, void *edx, int x0, int y0, in
 
 CenterOn_t g_origCenterOn = nullptr;
 FogOverlay_t g_origFogOverlay = nullptr;
+void *g_origPlotDot = nullptr;
+bool g_filterDots = false;
 // The game keeps what is explored of each column of its picture in an array of this many.
 const int kFogOverlayColumns = 0x800;
 
@@ -130,6 +134,7 @@ bool DrawClassicFog(void *zoom, int w, int h)
 bool SafeClassicFog(void *zoom, int w, int h)
 {
 	__try {
+		if (g_filterDots) WorldObjectsPrepareClassic();
 		return DrawClassicFog(zoom, w, h);
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER) {
@@ -137,6 +142,33 @@ bool SafeClassicFog(void *zoom, int w, int h)
 		if (!warned) LogW("game", "classic map: could not draw current sight, using the game's fog");
 		warned = true;
 		return false;
+	}
+}
+
+// CVXZoomMap can submit a unit from an explored tile even when the ground renderer hides it.
+int __cdecl PlotAllowed(char *unit)
+{
+	__try {
+		return GetConfig().animatedOverview || WorldClassicUnitVisible(unit);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return 0;
+	}
+}
+
+__declspec(naked) void HookPlotUnitDot()
+{
+	__asm {
+		push eax
+		push eax
+		call PlotAllowed
+		add esp, 4
+		test eax, eax
+		pop eax
+		jz hidden
+		jmp dword ptr [g_origPlotDot]
+	hidden:
+		ret
 	}
 }
 
@@ -308,6 +340,11 @@ void InstallBigMap(bool knownExe)
 	if (!knownExe) return;
 	const bool center = HookFunction(addr::kCenterOn, &HookCenterOn, &g_origCenterOn);
 	const bool wide = HookFunction(addr::kZoomFogOverlay, &HookFogOverlay, &g_origFogOverlay);
+	// sub esp, 16 / push esi / push edi / mov esi, eax. Leave another plotter untouched.
+	const uint8_t plotUnit[] = {0x83, 0xec, 0x10, 0x56, 0x57, 0x8b, 0xf0};
+	g_filterDots = wide && !std::memcmp(reinterpret_cast<const void *>(addr::kZoomMapPlotUnitDot), plotUnit, sizeof(plotUnit)) &&
+		HookFunction(addr::kZoomMapPlotUnitDot, &HookPlotUnitDot, &g_origPlotDot);
+	if (!g_filterDots) LogW("game", "classic map: unit sight filter unavailable");
 	LogAt(center ? kLogInfo : kLogError, "game", "camera: CenterOn protection without zoom map %s", center ? "ready" : "NOT available");
 	LogAt(wide ? kLogInfo : kLogError, "game", "zoom map: screens wider than 2048 px %s", wide ? "protected" : "NOT protected");
 }

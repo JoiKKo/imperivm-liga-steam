@@ -15,7 +15,6 @@
 #include "core/log.h"
 #include "core/modcredits.h"
 #include "game/credits.h"
-#include "net/patrons.h"
 #include "ui/creditsui_view.h"
 #include "ui/fullscreen.h"
 #include "ui/modui.h"
@@ -26,7 +25,7 @@ using namespace creditsui;
 
 namespace {
 
-const DWORD kRollEveryMs = 1000, kCloseTimeoutMs = 2000;
+const DWORD kCloseTimeoutMs = 2000;
 const int kWheelStep = 60, kKeyStep = 40;
 // A stall of the drawing slows the text down for a moment instead of making it jump.
 const double kMaxStep = 0.1;
@@ -42,8 +41,7 @@ struct State {
 	bool mouseDown = false, dragging = false;
 	int dragY = 0;
 	double dragScroll = 0;
-	DWORD closedAt = 0, rollAt = 0;
-	size_t patrons = 0;
+	DWORD closedAt = 0;
 };
 
 std::mutex g_lock;
@@ -51,25 +49,13 @@ State g_s;
 Canvas g_canvas;
 unsigned g_stamp = 0;
 
-std::vector<Patron> RollPatrons(bool &read)
-{
-	int state = 0;
-	std::vector<Patron> out;
-	for (const PatronRollEntry &e : PatronsRoll(state)) {
-		if (!e.name.empty()) out.push_back({e.name, e.tier});
-	}
-	read = state == 1;
-	return out;
-}
-
 // On the game thread: the game's text is read once, when its screen opens.
-std::shared_ptr<Content> Build(std::vector<Patron> patrons)
+std::shared_ptr<Content> Build()
 {
 	auto c = std::make_shared<Content>();
-	c->mod = ResurrectedCredits();
+	c->mod = LigaSteamCredits();
 	std::string text;
 	if (CreditsGameText(text)) c->game = ParseCredits(text);
-	c->patrons = std::move(patrons);
 	c->stamp = ++g_stamp;
 	return c;
 }
@@ -162,53 +148,23 @@ void Close()
 void CreditsUiGameTick()
 {
 	void *dlg = CreditsDialogOpen();
-	bool fresh = false, rollDue = false;
-	size_t known = 0;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
+		if (g_s.dlg == dlg) return;
 		if (!dlg) {
-			if (g_s.dlg) g_s = State();
+			g_s = State();
 			return;
 		}
-		fresh = g_s.dlg != dlg;
-		rollDue = !fresh && !g_s.closedAt && GetTickCount() - g_s.rollAt >= kRollEveryMs;
-		known = g_s.patrons;
 	}
-	if (fresh) {
-		PatronsRollRefresh();
-		bool read = false;
-		std::shared_ptr<Content> c = Build(RollPatrons(read));
-		const int speed = CreditsDialogSpeed();
-		LogI("ui", "credits: %d lines of the game's text in %d index lines, %d patrons", static_cast<int>(c->game.items.size()),
-			static_cast<int>(c->game.index.size()), static_cast<int>(c->patrons.size()));
-		std::lock_guard<std::mutex> lock(g_lock);
-		g_s = State();
-		g_s.dlg = dlg;
-		g_s.speed = speed;
-		g_s.patrons = c->patrons.size();
-		g_s.view.content = c;
-		g_s.rollAt = GetTickCount();
-		return;
-	}
-	if (!rollDue) return;
-	// The honour roll is read in the background: its names join the screen when they arrive.
-	PatronsRollRefresh();
-	bool read = false;
-	std::vector<Patron> patrons = RollPatrons(read);
-	std::shared_ptr<const Content> current;
-	{
-		std::lock_guard<std::mutex> lock(g_lock);
-		g_s.rollAt = GetTickCount();
-		if (!read || patrons.size() == known) return;
-		current = g_s.view.content;
-	}
-	auto c = std::make_shared<Content>(current ? *current : Content());
-	c->patrons = std::move(patrons);
-	c->stamp = ++g_stamp;
+	std::shared_ptr<Content> c = Build();
+	const int speed = CreditsDialogSpeed();
+	LogI("ui", "credits: %d lines of the game's text in %d index lines", static_cast<int>(c->game.items.size()),
+		static_cast<int>(c->game.index.size()));
 	std::lock_guard<std::mutex> lock(g_lock);
-	if (g_s.dlg != dlg) return;
-	g_s.patrons = c->patrons.size();
-	g_s.view.content = c;
+	g_s = State();
+	g_s.dlg = dlg;
+	g_s.speed = speed;
+	g_s.view.content = std::move(c);
 }
 
 bool CreditsUiNeedsDraw()

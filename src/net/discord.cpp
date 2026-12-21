@@ -15,25 +15,6 @@
 #include "addr/state.h"
 #include "core/uiport.h"
 
-const char kDiscordInviteUrl[] = "https://discord.gg/6kCatX3Zbc";
-
-void OpenDiscordInvite()
-{
-	LogI("discord", "opening the invitation");
-	SafeThread([] {
-		const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-		SHELLEXECUTEINFOA sei = {};
-		sei.cbSize = sizeof(sei);
-		sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-		sei.lpVerb = "open";
-		sei.lpFile = kDiscordInviteUrl;
-		sei.nShow = SW_SHOWNORMAL;
-		const BOOL ok = ShellExecuteExA(&sei);
-		LogAt(ok ? kLogInfo : kLogWarn, "discord", "invitation %s (%lu)", ok ? "open" : "could NOT open", ok ? 0ul : GetLastError());
-		if (SUCCEEDED(co)) CoUninitialize();
-	}).detach();
-}
-
 namespace {
 const char kDefaultClientId[] = "";
 
@@ -235,14 +216,6 @@ Json BuildActivity(const Presence &p, time_t start)
 			party.Set("size", size);
 			a.Set("party", party);
 		}
-#ifndef IMPERIVM_STEAM_LEAGUE
-		Json buttons = Json::MakeArray();
-		Json b = Json::MakeObject();
-		b.Set("label", Json::MakeString(Tr("Join our Discord")));
-		b.Set("url", Json::MakeString(kDiscordInviteUrl));
-		buttons.arr.push_back(b);
-		a.Set("buttons", buttons);
-#endif
 	}
 	return a;
 }

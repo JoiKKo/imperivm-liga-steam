@@ -191,7 +191,6 @@ int PaintLaurelName(Painter &p, const State &st, int x, int y, int w, int h, con
 	}
 	const int laurelY = y + (h - 20) / 2, nameX = x + 24, nameW = w - 24 - LeagueBadgeRoom(badge);
 	DrawPatron(p, x, laurelY, 20, nameX, y, nameW, h, name, patron.tier, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-	PatronHotspot(p, x, laurelY, 20, patron, st.mouseX, st.mouseY, kPatronLink);
 	DrawBadgeAfterName(p, nameX, y, nameW, h, name, badge, st.mouseX, st.mouseY, id);
 	return nameX;
 }
@@ -1493,7 +1492,6 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 			// The laurel centred on the name, which is in a larger type than the line is measured in.
 			const int laurelY = py + 1 + (p.Measure(nameW + 40, "A") - kChatLaurel) / 2;
 			DrawPatron(p, x + pad + 2, laurelY, kChatLaurel, nameX, py + 1, nameW, lineH, it.name, joinedTier, DT_LEFT | DT_TOP | DT_SINGLELINE);
-			if (laurelY >= y && laurelY + kChatLaurel <= y + h) PatronHotspot(p, x + pad + 2, laurelY, kChatLaurel, PatronOf(l.id), st.mouseX, st.mouseY, kPatronLink);
 			const std::string rest = l.text.compare(0, l.who.size(), l.who) == 0 ? l.text.substr(l.who.size()) : " " + l.text;
 			p.Font(3);
 			p.Text(nameX + nameW, py + 1, x + pad + textW - nameX - nameW, lineH, rest, pal::text, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -1528,7 +1526,6 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 			const int nameX = laurelX + kChatLaurel + 3, nameW = x + pad + textW - nameX;
 			const int laurelY = nameY + (nameH - kChatLaurel) / 2;
 			DrawPatron(p, laurelX, laurelY, kChatLaurel, nameX, nameY, nameW, nameH, who, tier, DT_LEFT | DT_TOP | DT_SINGLELINE);
-			if (laurelY >= y && laurelY + kChatLaurel <= y + h) PatronHotspot(p, laurelX, laurelY, kChatLaurel, PatronOf(l.id), st.mouseX, st.mouseY, kPatronLink);
 			if (badge.Shown()) ChatNameBadge(p, nameX, nameY, nameW - LeagueBadgeRoom(badge) - 12, nameH, it.name, badge, pal::text, st.mouseX, st.mouseY);
 		}
 		else {

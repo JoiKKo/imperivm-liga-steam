@@ -29,7 +29,6 @@
 #include "ui/optionsui.h"
 #include "ui/profileui.h"
 #include "ui/savesui.h"
-#include "ui/support.h"
 #include "ui/updateui.h"
 
 using namespace ui;
@@ -106,7 +105,7 @@ void Fail(void *dlg, const char *why)
 bool ScreenCoversMenu()
 {
 	return MpUiIsOpen() || ModUiIsOpen() || SavesUiIsOpen() || ControlsUiNeedsDraw() || OptionsUiNeedsDraw() || ProfileUiNeedsDraw() || BattlesUiNeedsDraw() ||
-		ConquestUiNeedsDraw() || CreditsUiNeedsDraw() || (!SteamLeagueEnabled() && SupportPanelOpen()) || UpdateUiPanelOpen();
+		ConquestUiNeedsDraw() || CreditsUiNeedsDraw() || UpdateUiPanelOpen();
 }
 
 // Screens of the mod or the game that take the input while the main menu stays under them.

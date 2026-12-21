@@ -340,13 +340,13 @@ void CloseGameFile(void *file)
 void *OpenMergedCredits(void *original, const char *path, unsigned mode, void *err)
 {
 	std::vector<char> data = ReadAllAndClose(original);
-	std::string out = DiskPath("imperivm-resurrected", "_cache/credits.txt");
+	std::string out = DiskPath("imperivm-liga-steam", "_cache/credits.txt");
 	bool written = false;
 	if (!data.empty()) {
 		MakeDirsFor(out);
 		FILE *f = nullptr;
 		if (fopen_s(&f, out.c_str(), "wb") == 0 && f) {
-			const std::string head = "\xEF\xBB\xBF" + ResurrectedCreditsText(ResurrectedCredits());
+			const std::string head = "\xEF\xBB\xBF" + LigaSteamCreditsText(LigaSteamCredits());
 			const size_t skip = data.size() >= 3 && static_cast<unsigned char>(data[0]) == 0xEF && static_cast<unsigned char>(data[1]) == 0xBB &&
 				static_cast<unsigned char>(data[2]) == 0xBF ? 3 : 0;
 			written = fwrite(head.data(), 1, head.size(), f) == head.size() &&
@@ -355,8 +355,8 @@ void *OpenMergedCredits(void *original, const char *path, unsigned mode, void *e
 		}
 	}
 	if (written) {
-		if (void *merged = g_origOpen("imperivm-resurrected/_cache/credits.txt", mode, err)) {
-			LogI("vfs", "credits: Imperivm Resurrected block added (%u bytes of the game)", static_cast<unsigned>(data.size()));
+		if (void *merged = g_origOpen("imperivm-liga-steam/_cache/credits.txt", mode, err)) {
+			LogI("vfs", "credits: Imperivm Liga Steam block added (%u bytes of the game)", static_cast<unsigned>(data.size()));
 			return merged;
 		}
 	}
@@ -376,7 +376,7 @@ void *OpenMergedLoc(void *original, const char *path, unsigned mode, void *err)
 	const bool mergedOk = LangMergeLoc(base, patches, merged);
 	LangRememberGameTexts(mergedOk ? merged : base);
 	if (mergedOk) {
-		const std::string out = DiskPath("imperivm-resurrected", "_cache/loc/game.loc.xml");
+		const std::string out = DiskPath("imperivm-liga-steam", "_cache/loc/game.loc.xml");
 		MakeDirsFor(out);
 		FILE *f = nullptr;
 		bool written = false;
@@ -385,7 +385,7 @@ void *OpenMergedLoc(void *original, const char *path, unsigned mode, void *err)
 			fclose(f);
 		}
 		if (written) {
-			if (void *m = g_origOpen("imperivm-resurrected/_cache/loc/game.loc.xml", mode, err)) return m;
+			if (void *m = g_origOpen("imperivm-liga-steam/_cache/loc/game.loc.xml", mode, err)) return m;
 		}
 		LogW("language", "could not write %s; only the game's texts are used", out.c_str());
 	}
@@ -433,8 +433,8 @@ std::string FitMenuArtNow(const std::string &image, int w, int h)
 	const std::vector<unsigned char> src(raw.begin(), raw.end());
 	const std::string cache = "_cache/menu-art/" + HashString(std::string(raw.begin(), raw.end())).substr(0, 16) + "-" + std::to_string(w) + "x" +
 		std::to_string(h) + ".bmp";
-	const std::string out = DiskPath("imperivm-resurrected", cache);
-	if (CachedBmpExists(out)) return "imperivm-resurrected/" + cache;
+	const std::string out = DiskPath("imperivm-liga-steam", cache);
+	if (CachedBmpExists(out)) return "imperivm-liga-steam/" + cache;
 	std::vector<unsigned char> fitted;
 	if (!ScaleBmpToCover(src, w, h, fitted)) return "";
 	if (!WriteCachedBmp(out, fitted)) {
@@ -442,7 +442,7 @@ std::string FitMenuArtNow(const std::string &image, int w, int h)
 		return "";
 	}
 	LogI("display", "menu background: %s fitted to the %dx%d screen", image.c_str(), w, h);
-	return "imperivm-resurrected/" + cache;
+	return "imperivm-liga-steam/" + cache;
 }
 
 thread_local bool t_probingLayout = false;
@@ -509,7 +509,7 @@ void *OpenBarArt(void *original, const std::string &rel, const char *path, unsig
 		const std::vector<char> raw = ReadAllAndClose(original);
 		const std::vector<unsigned char> src(raw.begin(), raw.end());
 		const std::string cache = "_cache/bar-art/" + HashString(std::string(raw.begin(), raw.end())).substr(0, 16) + "-" + std::to_string(kWideBars) + ".bmp";
-		const std::string out = DiskPath("imperivm-resurrected", cache);
+		const std::string out = DiskPath("imperivm-liga-steam", cache);
 		std::vector<unsigned char> wide;
 		bool ready = CachedBmpExists(out);
 		if (!ready && ExtendBarBmp(src, kWideBars, wide)) {
@@ -517,7 +517,7 @@ void *OpenBarArt(void *original, const std::string &rel, const char *path, unsig
 			if (ready) LogI("display", "interface bar: %s extended to %d px", rel.c_str(), kWideBars);
 			else LogW("display", "could not cache the extended interface bar %s", rel.c_str());
 		}
-		it = done.emplace(path, ready ? "imperivm-resurrected/" + cache : std::string()).first;
+		it = done.emplace(path, ready ? "imperivm-liga-steam/" + cache : std::string()).first;
 		if (!ready) return g_origOpen(path, mode, err);
 	}
 	else {
@@ -543,14 +543,14 @@ bool TemplateVariant(const std::string &rel, int &w, int &h)
 
 void *OpenCached(const std::string &cache, const std::string &text, const char *path, unsigned mode, void *err)
 {
-	const std::string out = DiskPath("imperivm-resurrected", cache);
+	const std::string out = DiskPath("imperivm-liga-steam", cache);
 	MakeDirsFor(out);
 	FILE *file = nullptr;
 	if (fopen_s(&file, out.c_str(), "wb") == 0 && file) {
 		const bool ok = fwrite(text.data(), 1, text.size(), file) == text.size();
 		fclose(file);
 		if (ok) {
-			if (void *m = g_origOpen(("imperivm-resurrected/" + cache).c_str(), mode, err)) return m;
+			if (void *m = g_origOpen(("imperivm-liga-steam/" + cache).c_str(), mode, err)) return m;
 		}
 	}
 	return g_origOpen(path, mode, err);
@@ -698,14 +698,14 @@ void *OpenMenuTemplate(void *original, const char *path, unsigned mode, void *er
 		LogI("display", "menu layout: Larghezza and Altezza of the menu template set to %s", size.c_str());
 	}
 	const std::string rel = "_cache/template/" + size + "/template.ini";
-	const std::string out = DiskPath("imperivm-resurrected", rel);
+	const std::string out = DiskPath("imperivm-liga-steam", rel);
 	MakeDirsFor(out);
 	FILE *file = nullptr;
 	if (fopen_s(&file, out.c_str(), "wb") == 0 && file) {
 		const bool ok = fwrite(text.data(), 1, text.size(), file) == text.size();
 		fclose(file);
 		if (ok) {
-			if (void *m = g_origOpen(("imperivm-resurrected/" + rel).c_str(), mode, err)) return m;
+			if (void *m = g_origOpen(("imperivm-liga-steam/" + rel).c_str(), mode, err)) return m;
 		}
 	}
 	return g_origOpen(path, mode, err);
@@ -733,11 +733,11 @@ void *OpenPatched(void *original, const std::string &rel, const char *path, unsi
 	std::string data(raw.begin(), raw.end());
 	std::string result;
 	if (PatchApply(rel, data)) {
-		const std::string out = DiskPath("imperivm-resurrected", "_cache/patched/" + rel);
+		const std::string out = DiskPath("imperivm-liga-steam", "_cache/patched/" + rel);
 		MakeDirsFor(out);
 		FILE *f = nullptr;
 		if (fopen_s(&f, out.c_str(), "wb") == 0 && f) {
-			if (fwrite(data.data(), 1, data.size(), f) == data.size()) result = "imperivm-resurrected/_cache/patched/" + rel;
+			if (fwrite(data.data(), 1, data.size(), f) == data.size()) result = "imperivm-liga-steam/_cache/patched/" + rel;
 			fclose(f);
 		}
 		if (result.empty()) LogW("patch", "could not write %s; the game's file is used", out.c_str());
@@ -780,15 +780,15 @@ void *OpenPackArchive(const std::string &rel, unsigned mode, void *err)
 	const std::string source = PackArchiveSource(rel);
 	if (source.empty()) return nullptr;
 	const std::string copyRel = "_cache/archives/" + rel;
-	const std::string copy = DiskPath("imperivm-resurrected", copyRel);
+	const std::string copy = DiskPath("imperivm-liga-steam", copyRel);
 	if (!SameSizeAndTime(source, copy)) {
 		MakeDirsFor(copy);
 		if (!CopyFileA(source.c_str(), copy.c_str(), FALSE)) {
-			LogW("content", "could not copy %s to imperivm-resurrected\\%s (error %lu); the game's is used", source.c_str(), copyRel.c_str(), GetLastError());
+			LogW("content", "could not copy %s to imperivm-liga-steam\\%s (error %lu); the game's is used", source.c_str(), copyRel.c_str(), GetLastError());
 			return nullptr;
 		}
 	}
-	void *f = g_origOpen(("imperivm-resurrected/" + copyRel).c_str(), mode, err);
+	void *f = g_origOpen(("imperivm-liga-steam/" + copyRel).c_str(), mode, err);
 	std::lock_guard<std::mutex> lock(g_lock);
 	if (g_reportedOverrides.insert(rel).second) {
 		LogAt(f ? kLogInfo : kLogWarn, "content", "%s -> %s %s (the game opens it for writing, so a private copy is served)", rel.c_str(),
@@ -820,16 +820,16 @@ void *__cdecl OpenImpl(const char *path, unsigned mode, void *err)
 	bool overridden = false;
 	if (reading && g_overrides) {
 		const long long t0 = Ticks();
-		overridden = DiskFileExists(DiskPath("imperivm-resurrected", rel));
+		overridden = DiskFileExists(DiskPath("imperivm-liga-steam", rel));
 		g_existTicks += Ticks() - t0;
 	}
 	if (overridden) {
-		std::string alt = "imperivm-resurrected/" + rel;
+		std::string alt = "imperivm-liga-steam/" + rel;
 		void *f = g_origOpen(alt.c_str(), mode, err);
 		{
 			std::lock_guard<std::mutex> lock(g_lock);
 			if (g_reportedOverrides.insert(rel).second) {
-				LogAt(f ? kLogDebug : kLogWarn, "content", "mod file %s -> %s", rel.c_str(), f ? "replaced by imperivm-resurrected\\" : "could NOT open the imperivm-resurrected\\ version");
+				LogAt(f ? kLogDebug : kLogWarn, "content", "mod file %s -> %s", rel.c_str(), f ? "replaced by imperivm-liga-steam\\" : "could NOT open the imperivm-liga-steam\\ version");
 			}
 		}
 		if (f) {
@@ -854,7 +854,7 @@ void *__cdecl OpenImpl(const char *path, unsigned mode, void *err)
 		const std::string alt = LangLooseFile(rel);
 		if (!alt.empty() && (f = g_origOpen(alt.c_str(), mode, err)) != nullptr) opened = alt;
 	}
-	if (!f && PackArchive(rel, mode) && (f = OpenPackArchive(rel, mode, err)) != nullptr) opened = "imperivm-resurrected/_cache/archives/" + rel;
+	if (!f && PackArchive(rel, mode) && (f = OpenPackArchive(rel, mode, err)) != nullptr) opened = "imperivm-liga-steam/_cache/archives/" + rel;
 	if (!f) f = g_origOpen(path, mode, err);
 	if (!f && reading) {
 		std::string builtin;
@@ -987,7 +987,7 @@ void InstallVfsHooks(bool knownExe)
 	if (HookCreate(reinterpret_cast<void *>(addr::kVfsOpenCompressedAware), reinterpret_cast<void *>(&HookVfsOpen),
 			reinterpret_cast<void **>(&g_origOpen)) == MH_OK &&
 		HookEnable(reinterpret_cast<void *>(addr::kVfsOpenCompressedAware)) == MH_OK) {
-		LogD("vfs", "hooked (replacement from imperivm-resurrected\\ %s, dump: %s)", g_overrides ? "active" : "disabled",
+		LogD("vfs", "hooked (replacement from imperivm-liga-steam\\ %s, dump: %s)", g_overrides ? "active" : "disabled",
 			GetConfig().dumpFiles.empty() ? "-" : GetConfig().dumpFiles.c_str());
 	}
 	else {
@@ -1006,7 +1006,7 @@ void VfsLogStats()
 	LARGE_INTEGER f;
 	QueryPerformanceFrequency(&f);
 	const double ms = 1000.0 / static_cast<double>(f.QuadPart);
-	LogI("vfs", "game files opened so far: %d, %.0f ms in total (the check for files replaced by imperivm-resurrected\\ took %.0f ms)", g_openCount.load(),
+	LogI("vfs", "game files opened so far: %d, %.0f ms in total (the check for files replaced by imperivm-liga-steam\\ took %.0f ms)", g_openCount.load(),
 		static_cast<double>(g_openTicks.load()) * ms, static_cast<double>(g_existTicks.load()) * ms);
 }
 

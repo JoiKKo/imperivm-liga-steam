@@ -208,8 +208,8 @@ OnlineRoom SteamCurrentRoom();
 std::string SteamCurrentRoomName();
 // The owner renames its Steam room (lobby data "name", mirrored to the spectator room). False when it owns none.
 bool SteamRenameRoom(const std::string &name);
-// The chat line for a patron who joined, once their lookup has finished. Dropped if the room has changed since.
-void SteamAddPatronJoined(uint64_t room, uint64_t id, const std::string &name);
+// Older clients announce a base version in irver. Only the local build's display version is reliable.
+std::string SteamBuildMismatchMessage();
 // Why this game cannot play in a room of another version, rules level or build of the mod (the SHA-256 of its DLL); empty when it can.
 // A room that announces no build is judged by its version alone.
 std::string SteamVersionMismatch(const std::string &roomVersion, const std::string &roomRulesLevel = std::string(), const std::string &roomBuild = std::string());

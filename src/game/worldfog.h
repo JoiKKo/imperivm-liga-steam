@@ -96,7 +96,8 @@ struct WorldSight {
 void WorldFogStep(const WorldFogView &view, const std::vector<WorldSight> &eyes);
 bool WorldFogClassic(void *zoom, int w, int h, void (*toWorld)(void *, int, int, int *), WorldFogGrid &grid);
 unsigned WorldFogViewerMask(const char *game, unsigned viewer);
-bool WorldFogCanSee(int x, int y);
+bool WorldFogCanSee(int x, int y, const std::vector<WorldSight> &eyes);
+bool WorldFogClassicCanSee(int x, int y, const std::vector<WorldSight> &eyes);
 bool WorldFogShaded();
 uint64_t WorldFogEpoch();
 std::shared_ptr<const WorldFogGrid> WorldFogExplored();
@@ -125,6 +126,36 @@ inline int WorldInterpolateShade(int a, int b, int c, int d, int fx, int fy)
 	const int bottom = (c * (16 - fx) + d * fx) >> 4;
 	return (top * (16 - fy) + bottom * fy) >> 4;
 }
+
+// CVXFog::IsObjectHiddenByFog tests the shade at the interpolated position, including the fade at the sight radius.
+inline bool WorldSightBright(int shade) { return shade >= 0x3000; }
+
+struct WorldNativeFog {
+	const uint16_t *shades = nullptr;
+	int left = 0, top = 0, cols = 0, rows = 0;
+
+	// Read just the four ground samples needed by a dot or sprite. Never expand the entire map to a 16-unit grid.
+	template <class IsKnown>
+	int Shade(int x, int y, const std::vector<WorldSight> &eyes, const IsKnown &known) const
+	{
+		const int x0 = x & ~15, y0 = y & ~15;
+		const auto sample = [&](int wx, int wy) {
+			const int col = (wx - left) / 16, row = (wy - top) / 16;
+			if (shades && col >= 0 && col < cols && row >= 0 && row < rows)
+				return static_cast<int>(shades[static_cast<size_t>(row) * cols + col]);
+			if (!known(wx, wy)) return 0;
+			int shade = 0x2000;
+			for (const WorldSight &eye : eyes) {
+				const int64_t dx = static_cast<int64_t>(wx) - eye.x, dy = static_cast<int64_t>(wy) - eye.y;
+				shade = (std::max)(shade, WorldSightShade(eye.radius, dx * dx + dy * dy));
+				if (shade == 0x3e00) break;
+			}
+			return shade;
+		};
+		return WorldInterpolateShade(sample(x0, y0), sample(x0 + 16, y0), sample(x0, y0 + 16), sample(x0 + 16, y0 + 16),
+			x - x0, y - y0);
+	}
+};
 
 // CVXFog allocates one more sample on each axis than it copies when scrolling.
 // The zoomed-out view can show that stale rim between two areas of known terrain.

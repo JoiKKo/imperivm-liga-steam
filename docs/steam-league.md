@@ -12,7 +12,7 @@ En **Crear partida → WAR CLANS**, el líder elige entrenamiento o un clan riva
 
 La clasificación se calcula en el mod. Se empieza con 1000 puntos y el ganador recibe 20 que pierde el rival. Los resultados recientes solo puntúan cuando coinciden los informes de ambos líderes. Si falta uno, el mod reintenta el envío. El cálculo depende de los clientes, sin árbitro independiente. Las desconexiones sin resultado y las partidas con desincronización no puntúan. La clasificación individual de Liga sigue separada.
 
-La ficha pública muestra hasta cuatro resultados recientes por clan y conserva los totales confirmados anteriores. Cada participante guarda su historial detallado, capturas y repeticiones disponibles en `imperivm-resurrected\Clans\<SteamID64>\` dentro del juego. Los archivos multimedia permanecen en ese PC.
+La ficha pública muestra hasta cuatro resultados recientes por clan y conserva los totales confirmados anteriores. Cada participante guarda su historial detallado, capturas y repeticiones disponibles en `imperivm-liga-steam\Clans\<SteamID64>\` dentro del juego. Los archivos multimedia permanecen en ese PC.
 
 En la edición de Steam de esta prueba, el directorio está activo por defecto. Para volver al prototipo local se puede establecer `Clans=0` en `[SteamLeague]` del archivo `imperivm-mod.ini` con el juego cerrado. Si falla la lectura online se muestra un error. No se sustituye el directorio remoto por la plantilla local. El mod limita las escrituras de Clanes para dejar margen a la Liga. Si Steam rechaza un cambio, pulsa **Actualizar** y comprueba su estado antes de repetirlo.
 

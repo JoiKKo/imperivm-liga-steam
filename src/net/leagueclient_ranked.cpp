@@ -278,7 +278,7 @@ std::string ReportedPath()
 	char path[MAX_PATH];
 	GetModuleFileNameA(nullptr, path, MAX_PATH);
 	std::string p = path;
-	return p.substr(0, p.find_last_of('\\') + 1) + "imperivm-resurrected\\league\\ranked-reported.txt";
+	return p.substr(0, p.find_last_of('\\') + 1) + "imperivm-liga-steam\\league\\ranked-reported.txt";
 }
 
 // Under g_mx.

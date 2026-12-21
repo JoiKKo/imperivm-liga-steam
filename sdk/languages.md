@@ -18,7 +18,7 @@ The game's texts are in `currentlang/game.loc.xml`, inside `local\<language>.pak
 
 `text` is the key: the original English text, sometimes followed by `@` and a context (where it's used). `result` is what you see in that language. If a text has no translation, the game shows the key, which is the English. That's why English hardly needs a file.
 
-Imperivm Resurrected's own interface (content manager, lobby, Controls, saved games, performance panel) comes in Spanish, English and Italian. With the game in Italian it shows in Italian; with any other language, in English. Your mod's texts (name, description, commands) are translated with the `loc\` files below.
+Imperivm Liga Steam's own interface (content manager, lobby, Controls, saved games, performance panel) comes in Spanish, English and Italian. With the game in Italian it shows in Italian; with any other language, in English. Your mod's texts (name, description, commands) are translated with the `loc\` files below.
 
 Cutscenes and music are the same in every language. What changes is texts, unit voices, help, tips and some menu images.
 
@@ -115,9 +115,9 @@ Any file in `currentlang\` can be changed for one language only with your mod's 
 
 ## Credits
 
-The credits screen shows `currentlang\credits.txt`. A mod can replace it for every language (`currentlang\credits.txt`) or for one (`Local\<language>\credits.txt`), and `<game>\imperivm-resurrected\currentlang\credits.txt` works for testing without a mod. The screen reads the file each time it opens, so there's no need to restart.
+The credits screen shows `currentlang\credits.txt`. A mod can replace it for every language (`currentlang\credits.txt`) or for one (`Local\<language>\credits.txt`), and `<game>\imperivm-liga-steam\currentlang\credits.txt` works for testing without a mod. The screen reads the file each time it opens, so there's no need to restart.
 
-Imperivm Resurrected draws its own credits and its patrons first. Your file comes after them.
+Imperivm Liga Steam displays its credits first, followed by your file.
 
 The file is plain text, saved as UTF-8. The screen lays it out from a few rules:
 

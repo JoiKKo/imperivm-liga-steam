@@ -8,8 +8,6 @@
 #include "net/spectator.h"
 #include "game/cheats.h"
 #include "ui/savesui.h"
-#include "net/discord.h"
-#include "net/steamleague.h"
 
 #include "ui/modui_internal.h"
 
@@ -114,18 +112,6 @@ static bool HandleCornerLocked(UINT msg, WPARAM wp, LPARAM lp, int &specAfter)
 			const double barW = g_spec.bar.right - g_spec.bar.left;
 			double cx = (g_hover.x - g_spec.moveDX + barW / 2) / g_spec.winW, top = static_cast<double>(g_hover.y - g_spec.moveDY) / g_spec.winH;
 			SpectatorBarPos(cx, top, 1);
-		}
-	}
-	if (!SteamLeagueEnabled() && g_icon.shown && (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP)) {
-		const POINT pt = {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
-		if (msg == WM_LBUTTONDOWN && g_icon.rect.right > g_icon.rect.left && PtInRect(&g_icon.rect, pt)) {
-			OpenDiscordInvite();
-			g_icon.swallowUp = true;
-			return true;
-		}
-		if (msg == WM_LBUTTONUP && g_icon.swallowUp) {
-			g_icon.swallowUp = false;
-			return true;
 		}
 	}
 	if (g_spec.barShown && (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP)) {

@@ -5,6 +5,3 @@
 #include <string>
 
 void StartDiscordPresence();
-
-extern const char kDiscordInviteUrl[];
-void OpenDiscordInvite();

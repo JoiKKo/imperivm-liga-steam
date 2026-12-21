@@ -22,11 +22,19 @@ function Write-UpdateAsset([string] $Path, [byte[]] $Bytes) {
     finally { $stream.Dispose() }
 }
 
-$header = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\mods\steamupdate.h') -Raw -Encoding UTF8
-if ($header -cnotmatch '(?m)^\s*inline constexpr char kReleaseTag\[\] = "imperivm-liga-steam/((?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2})";\s*$') {
-    throw 'Missing or invalid kReleaseTag in steamupdate.h'
+$versionHeader = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\core\version_info.h') -Raw -Encoding UTF8
+if ($versionHeader -cnotmatch '(?m)^\s*#define IMPERIVM_VERSION_TEXT "((?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2})"\s*$') {
+    throw 'Missing or invalid IMPERIVM_VERSION_TEXT in version_info.h'
 }
 $version = $Matches[1]
+if ($versionHeader -cnotmatch '(?m)^\s*#define IMPERIVM_VERSION_NUMBER ([0-9]+,\s*[0-9]+,\s*[0-9]+,\s*0)\s*$' -or
+    (($Matches[1] -replace '\s','') -replace ',','.') -cne "$version.0") {
+    throw 'Inconsistent IMPERIVM_VERSION_NUMBER in version_info.h'
+}
+$header = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\src\mods\steamupdate.h') -Raw -Encoding UTF8
+if ($header -cnotmatch '(?m)^\s*inline constexpr char kReleaseTag\[\] = "imperivm-liga-steam/" IMPERIVM_VERSION_TEXT;\s*$') {
+    throw 'Missing or invalid kReleaseTag in steamupdate.h'
+}
 if ($header -cnotmatch '(?m)^\s*inline constexpr char kPublicKeyHex\[\] = "([0-9a-f]{128})";\s*$') {
     throw 'Missing or invalid kPublicKeyHex in steamupdate.h'
 }
@@ -40,6 +48,12 @@ if (Test-Path -LiteralPath $Out) { throw 'Choose a new output directory' }
 $file = Get-Item -LiteralPath $Dll
 if ($file -isnot [IO.FileInfo] -or !$file.Length -or $file.Length -ge 128MB) {
     throw 'Expected a non-empty DLL file smaller than 128 MiB'
+}
+$metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($file.FullName)
+if ($metadata.FileVersion -cne $version -or $metadata.ProductVersion -cne $version -or
+    "$($metadata.FileMajorPart).$($metadata.FileMinorPart).$($metadata.FileBuildPart).$($metadata.FilePrivatePart)" -cne "$version.0" -or
+    "$($metadata.ProductMajorPart).$($metadata.ProductMinorPart).$($metadata.ProductBuildPart).$($metadata.ProductPrivatePart)" -cne "$version.0") {
+    throw "FileVersion and ProductVersion must both match Liga Steam $version"
 }
 
 $name = "imperivm-liga-steam-$version.zip"

@@ -569,7 +569,7 @@ void StepInRoom(const TourneyNext &next)
 		// the protocol"), which says nothing more.
 		const OnlineLobby &info = g_s.room.info;
 		const std::string ownKey = SteamOwnGameplayKey();
-		LogI("league", "tournament room: the host's build %s, rules %s, content key %s; this one %s, %s, %s", info.version.c_str(), info.rulesLevel.c_str(),
+		LogI("league", "tournament room: host rules %s, content key %s. Local version %s, rules %s, content key %s", info.rulesLevel.c_str(),
 			info.gameplayKey.c_str(), ModVersionText(), ModsRulesLevel().c_str(), ownKey.c_str());
 		if (!g_s.room.owner) {
 			const std::string mismatch = SteamVersionMismatch(info.version, info.rulesLevel);
@@ -1319,7 +1319,6 @@ int PaintName(Painter &p, int x, int y, int w, int h, const std::string &name, u
 		const int size = std::max(12, std::min(20, h - 2)), ly = y + (h - size) / 2, nx = x + size + 4;
 		const int nameW = std::max(20, w - (nx - x) - LeagueBadgeRoom(badge));
 		DrawPatron(p, x, ly, size, nx, y, nameW, h, name, patron.tier, fmt);
-		PatronHotspot(p, x, ly, size, patron, mx, my, kPatronLink);
 		SteamProfileHotspot(p, nx, y, nameW, h, name, id, mx, my);
 		DrawBadgeAfterName(p, nx, y, nameW, h, name, badge, mx, my, id);
 		p.raw = false;

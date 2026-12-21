@@ -16,7 +16,9 @@
 #include "addr/ui.h"
 #include "addr/world.h"
 #include "core/log.h"
+#include "hooks/selectionguard.h"
 #include "game/gamehook.h"
+#include "game/gamelayout.h"
 
 // CSelection::Add looks for the unit and for its hero in the whole list, so a selection of n units costs n*n. The box makes it twice for
 // each move of the mouse (the box's own and the one shown), an order twice more and once again in every player's copy; and the units
@@ -28,8 +30,6 @@
 namespace {
 const unsigned kFirstChecks = 1000, kCheckEvery = 1024;
 const DWORD kReportMs = 30000;
-
-template <class T> T &At(void *p, size_t offset) { return *reinterpret_cast<T *>(static_cast<char *>(p) + offset); }
 
 // CSelection: its level (units, or buildings and the like), its kind, whether it is the player's own, the player, and two lists with their
 // head node and size: the handles and their classes.
@@ -49,13 +49,7 @@ const int kSlotSetFlags = 0x44 / 4, kSlotClearFlags = 0x48 / 4, kSlotIsDead = 0x
 const int kSlotPost = 0x20 / 4, kSlotClock = 0x5c / 4;
 const uint32_t kMsgRebuildBars = 0x17050013;
 
-struct Node {
-	Node *next, *prev;
-	union {
-		uint16_t handle;
-		void *cls;
-	};
-};
+using selection::Node;
 
 typedef void(__fastcall *Add_t)(void *selection, void *edx, const uint16_t *handle);
 typedef void(__fastcall *AddAll_t)(void *selection, void *edx, void *from);
@@ -125,8 +119,6 @@ private:
 	uint32_t round_ = 0;
 };
 
-void *ObjectOf(uint16_t handle) { return reinterpret_cast<void **>(addr::kHandleTable)[handle]; }
-
 // The object as another class, through its virtual base.
 void *KindOf(void *object, uintptr_t name)
 {
@@ -189,17 +181,20 @@ bool AddUnit(void *selection, uint16_t handle)
 	Mark(selection);
 	if (Listed(selection, handle)) return true;
 	if (At<int>(selection, kSelLevel) != kLevelUnits || !At<int>(selection, kSelOwn)) return false;
-	void *object = ObjectOf(handle);
+	void *object = SelectionMapObject(handle);
 	object = object ? KindOf(object, addr::kScriptObjClassName) : nullptr;
 	if (!object || Slot<Query_t>(object, kSlotIsDead)(object)) return true;
 	void *cls = At<void *>(object, kObjClass);
 	if (!cls) return true;
 	const uint32_t flags = At<uint32_t>(object, kObjFlags);
+	if (!(flags & kFlagUnit)) return false;
 	const uint16_t hero = At<uint16_t>(object, kObjHero);
 	// A hero takes the units of its army out.
-	if (!(flags & kFlagUnit) || (hero == kNoHandle && (flags & kFlagHero))) return false;
-	const int viewer = At<int>(At<void *>(selection, kSelPlayer), kPlayerIndex);
-	if (!(At<uint32_t>(At<void *>(object, kObjPlayer), kPlayerRights + viewer * 4) & 0x20)) return true;
+	if (hero == kNoHandle && (flags & kFlagHero)) return false;
+	void *player = At<void *>(selection, kSelPlayer), *owner = At<void *>(object, kObjPlayer);
+	if (!player || !owner) return true;
+	const int viewer = At<int>(player, kPlayerIndex);
+	if (viewer < 0 || viewer >= layout::kPlayerCount || !(At<uint32_t>(owner, kPlayerRights + viewer * 4) & 0x20)) return true;
 	if (hero != kNoHandle && Listed(selection, hero)) return true;
 	const Node *classes = At<Node *>(selection, kSelClassHead), *c = classes->next;
 	while (c != classes && c->cls != cls) c = c->next;
@@ -256,15 +251,15 @@ void __fastcall HookInRect(void *functor, void *edx, int left, int top, int righ
 std::vector<uint16_t> g_before, g_after;
 HandleSet g_wasIn, g_isIn;
 
-void HandlesOf(void *selection, std::vector<uint16_t> &out, HandleSet &set)
+bool HandlesOf(void *shown, std::vector<uint16_t> &out, HandleSet &set)
 {
 	out.clear();
 	set.Clear();
-	const Node *head = At<Node *>(selection, kSelHead);
-	for (const Node *n = head->next; n != head; n = n->next) {
-		out.push_back(n->handle);
-		set.Put(n->handle);
-	}
+	const Node *head = At<Node *>(shown, kSelHead);
+	return selection::Walk(head, At<unsigned>(shown, kSelSize), [&](uint16_t handle) {
+		out.push_back(handle);
+		set.Put(handle);
+	});
 }
 
 void Redraw(void *object)
@@ -300,25 +295,26 @@ void Apply(void *manager, bool now, bool always)
 	if (icons && now) reinterpret_cast<Call_t>(addr::kQuickIconBarRefreshAll)(icons);
 	const bool tell = *reinterpret_cast<const int *>(addr::kObjectsShowSelected) != 0, all = always || tell;
 	char *shown = static_cast<char *>(manager) + kMgrShown;
-	HandlesOf(shown, g_before, g_wasIn);
+	if (!HandlesOf(shown, g_before, g_wasIn)) return;
 	reinterpret_cast<Call_t>(addr::kSelectionClear)(shown);
 	HookAddAll(shown, nullptr, static_cast<char *>(manager) + kMgrSelection);
 	HookAddAll(shown, nullptr, static_cast<char *>(manager) + kMgrBox);
-	HandlesOf(shown, g_after, g_isIn);
+	if (!HandlesOf(shown, g_after, g_isIn)) return;
 	bool changed = always;
 	for (const uint16_t handle : g_before) {
 		const bool stays = g_isIn.Has(handle);
 		changed = changed || !stays;
-		void *object = ObjectOf(handle);
-		if (!object || (stays && !all)) continue;
+		if (stays && !all) continue;
+		void *object = SelectionMapObject(handle);
+		if (!object) continue;
 		Slot<Flags_t>(object, kSlotClearFlags)(object, nullptr, kFlagSelected);
 		if (tell) Slot<Show_t>(object, kSlotShowSelected)(object, nullptr, 0);
 		Redraw(object);
 	}
 	for (const uint16_t handle : g_after) {
-		void *object = ObjectOf(handle);
+		void *object = SelectionMapObject(handle);
 		if (!object) continue;
-		if (remember) At<int>(object, kObjSelectedAs) = *At<int *>(object, kObjVisual);
+		if (remember && At<int *>(object, kObjVisual)) At<int>(object, kObjSelectedAs) = *At<int *>(object, kObjVisual);
 		if (g_wasIn.Has(handle) && !all && (At<uint32_t>(object, kObjFlags) & kFlagSelected)) continue;
 		Slot<Flags_t>(object, kSlotSetFlags)(object, nullptr, kFlagSelected);
 		Redraw(object);
@@ -328,7 +324,7 @@ void Apply(void *manager, bool now, bool always)
 	const auto fresh = std::find_if(g_after.begin(), g_after.end(), [](uint16_t handle) { return !g_wasIn.Has(handle); });
 	if (fresh != g_after.end()) {
 		changed = true;
-		void *object = ObjectOf(*fresh);
+		void *object = SelectionMapObject(*fresh);
 		const uint32_t flags = object ? At<uint32_t>(object, kObjFlags) : 0;
 		if ((flags & kFlagSelected) && ((flags & kFlagBuilding) || KindOf(object, addr::kItemHolderClassName)))
 			reinterpret_cast<ObjCall_t>(addr::kStartObjectBrightness)(object);

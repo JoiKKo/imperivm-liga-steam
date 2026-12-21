@@ -142,6 +142,35 @@ static void CheckNativeFog()
 	CHECK(WorldOverviewPixel(50, 80, 0, 1) == 50);
 }
 
+static void CheckOverviewSight()
+{
+	const auto known = [](int, int) { return true; };
+	const auto unknown = [](int, int) { return false; };
+	const std::vector<WorldSight> eyes = {{16, 16, 256}};
+	const WorldNativeFog outside;
+	// Both points are inside the logical radius. The ground does not reveal the second one yet.
+	CHECK(WorldSightBright(outside.Shade(255, 16, eyes, known)));
+	CHECK(!WorldSightBright(outside.Shade(256, 16, eyes, known)));
+	CHECK(!WorldSightBright(outside.Shade(16, 16, eyes, unknown)));
+	CHECK(!WorldSightBright(outside.Shade(16, 16, {}, known)));
+	CHECK(WorldSightBright(outside.Shade(256, 16, {{16, 16, 256}, {256, 16, 64}}, known)));
+
+	const uint16_t native[] = {0x2000, 0x3000, 0x2fff, 0x3e00};
+	const WorldNativeFog inside{native, 16, 16, 2, 2};
+	// A bright source cannot override the engine's own fade, and the threshold is inclusive.
+	CHECK(!WorldSightBright(inside.Shade(16, 16, eyes, known)));
+	CHECK(!WorldSightBright(inside.Shade(16, 32, eyes, known)));
+	CHECK(WorldSightBright(inside.Shade(32, 16, eyes, known)));
+	for (int y = 0; y < 16; ++y) {
+		for (int x = 0; x < 16; ++x) {
+			const int expected = WorldInterpolateShade(native[0], native[1], native[2], native[3], x, y);
+			CHECK(inside.Shade(x + 16, y + 16, eyes, known) == expected);
+		}
+	}
+	// At the edge of the native view, the other two samples come from extended ground sight.
+	CHECK(inside.Shade(8, 24, eyes, known) == WorldInterpolateShade(0x3e00, native[0], 0x3e00, native[2], 8, 8));
+}
+
 static void CheckScrollingFog()
 {
 	// At 2558 x 1219, a vertical scroll copies 161 of the 162 columns.
@@ -231,6 +260,7 @@ static void CheckFog()
 {
 	CheckUnitSight();
 	CheckNativeFog();
+	CheckOverviewSight();
 	CheckScrollingFog();
 	CheckClassicFog();
 	std::vector<uint8_t> soft;

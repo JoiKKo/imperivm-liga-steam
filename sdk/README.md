@@ -1,10 +1,10 @@
-# Imperivm Resurrected SDK
+# Imperivm Liga Steam SDK
 
-Imperivm Resurrected is a mod for Imperivm HD (Great Battles of Rome) that opens the game up to mods that weren't possible before: new civilizations, abilities, items, victory modes, languages, scripts that react to the game, and more. These are the guides and tools for making them. Each guide comes with an example mod in [`examples/`](examples).
+Imperivm Liga Steam is a mod for Imperivm HD (Great Battles of Rome) that opens the game up to mods that weren't possible before: new civilizations, abilities, items, victory modes, languages, scripts that react to the game, and more. These are the guides and tools for making them. Each guide comes with an example mod in [`examples/`](examples).
 
 ## Start here
 
-1. Install Imperivm Resurrected: copy its contents into the game folder (`...\steamapps\common\Imperivm - Great Battles of Rome HD`) and launch the game from Steam.
+1. Install Imperivm Liga Steam: copy its contents into the game folder (`...\steamapps\common\Imperivm - Great Battles of Rome HD`) and launch the game from Steam.
 2. Copy a folder from [`templates/`](templates) into `mods\`, inside the game folder: it has the exact layout the game expects for what you want to make (see [Templates](#templates)). To see a finished mod, copy one from [`examples/`](examples), for example `patches-example`.
 3. In the main menu, click **Additional content** and enable the mod in your profile.
 4. Restart the game if it didn't restart on its own.

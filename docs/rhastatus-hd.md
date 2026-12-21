@@ -24,7 +24,7 @@ Extrae el ZIP en una carpeta de trabajo. Desde la raíz del proyecto, con Node.j
 node tools/pack-legionary.js "<carpeta de gbr.exe>" "<carpeta con manifest.json y RHastatus>" "<destino>/RHastatus-x4.irhd"
 ~~~
 
-Con el juego cerrado, coloca el archivo generado dentro de la carpeta imperivm-resurrected junto al juego y usa una DLL compilada con soporte IRHD0001. Para desactivarlo basta con cambiar la extensión y reiniciar.
+Con el juego cerrado, coloca el archivo generado dentro de la carpeta imperivm-liga-steam junto al juego y usa una DLL compilada con soporte IRHD0001. Para desactivarlo basta con cambiar la extensión y reiniciar.
 
 El lector coteja la huella de los datos RLE, su longitud, dimensiones y formato. Comprueba el CRC de cada fotograma al cargarlo. La imagen nativa comparte espacio con su versión densa y ambas se descartan juntas al reciclar la página. Si falta el paquete, falla una comprobación o la versión densa no cabe en el atlas, se conserva la imagen nativa. El mapa estratégico y el terreno a 1× o menos utilizan siempre la versión nativa.
 

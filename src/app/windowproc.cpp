@@ -20,7 +20,6 @@
 #include "net/leagueclient.h"
 #include "net/rejoin.h"
 #include "net/spectator.h"
-#include "net/steamleague.h"
 #include "ui/battlesui.h"
 #include "ui/chatui.h"
 #include "ui/controlsui.h"
@@ -38,7 +37,6 @@
 #include "ui/optionsui.h"
 #include "ui/profileui.h"
 #include "ui/savesui.h"
-#include "ui/support.h"
 #include "ui/updateui.h"
 
 namespace {
@@ -69,7 +67,7 @@ bool InterfaceTakes(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	bool uiHandled = false;
 	Guard("interface message", [&] {
 		uiHandled = LeagueSearchUiHandleMessage(msg, wp, lp) || ChatUiHandleMessage(msg, wp, lp) || UpdateUiHandleMessage(msg, wp, lp) || ControlsUiHandleMessage(msg, wp, lp) ||
-			(!SteamLeagueEnabled() && SupportHandleMessage(msg, wp, lp)) || HelpUiHandleMessage(msg, wp, lp) || ObjectivesUiHandleMessage(msg, wp, lp) ||
+			HelpUiHandleMessage(msg, wp, lp) || ObjectivesUiHandleMessage(msg, wp, lp) ||
 			GameMenuUiHandleMessage(msg, wp, lp) || LeagueDropUiHandleMessage(msg, wp, lp) || DiplomacyUiHandleMessage(msg, wp, lp) || OptionsUiHandleMessage(msg, wp, lp) || ConquestUiHandleMessage(msg, wp, lp) || ProfileUiHandleMessage(msg, wp, lp) || BattlesUiHandleMessage(msg, wp, lp) || CreditsUiHandleMessage(msg, wp, lp) || ModUiHandleCornerMessage(msg, wp, lp) || MainMenuUiHandleMessage(msg, wp, lp) || SavesUiHandleMessage(msg, wp, lp) || ModUiHandleMessage(msg, wp, lp) || MpUiHandleMessage(msg, wp, lp);
 	});
 	// A press taken by a screen keeps the mouse until it is let go, so a scroll bar's thumb follows it out of the window too.

@@ -338,7 +338,7 @@ std::atomic<DWORD> g_forceUntil{0};
 std::atomic<DWORD> g_lastForce{0};
 std::atomic<int64_t> g_catalogTtl{kDetailTtl};
 
-std::string CacheRoot() { return GameDir() + "\\imperivm-resurrected\\_cache\\gb"; }
+std::string CacheRoot() { return GameDir() + "\\imperivm-liga-steam\\_cache\\gb"; }
 
 bool CacheBypass()
 {
@@ -1309,7 +1309,7 @@ std::string DownloadToTemp(const std::string &url, uint64_t expectedBytes, const
 	DownloadHooks hooks;
 	hooks.progress = SetProgress;
 	hooks.cancelled = [] { return g_cancel.load(); };
-	return DownloadFile(url, expectedBytes, file, GameDir() + "\\imperivm-resurrected\\_cache", allowOtherServers, hooks, usedOtherServers);
+	return DownloadFile(url, expectedBytes, file, GameDir() + "\\imperivm-liga-steam\\_cache", allowOtherServers, hooks, usedOtherServers);
 }
 
 void RunInstall(const CatalogEntry &e, const Json &sources, bool bundle = false)
@@ -2422,7 +2422,7 @@ std::string DlFetchRoomMap(uint64_t gbId, const std::string &version, const std:
 	hooks.progress = progress;
 	hooks.cancelled = cancelled;
 	bool usedOtherServers = false;
-	std::string err = DownloadFile("https://gamebanana.com/dl/" + std::to_string(file->id), file->bytes, archive, GameDir() + "\\imperivm-resurrected\\_cache", true, hooks,
+	std::string err = DownloadFile("https://gamebanana.com/dl/" + std::to_string(file->id), file->bytes, archive, GameDir() + "\\imperivm-liga-steam\\_cache", true, hooks,
 		usedOtherServers);
 	if (err.empty() && !file->md5.empty() && HashFile(archive, BCRYPT_MD5_ALGORITHM) != file->md5) err = "the downloaded file is not the published one (different hash)";
 	if (err.empty()) err = Extract(archive, tmp, [&](uint64_t, uint64_t) { return !cancelled(); });

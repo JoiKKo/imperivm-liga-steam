@@ -249,7 +249,7 @@ void ForgetCovers()
 	g_covers.todo.clear();
 }
 
-// A cover of the mod's folder (imperivm-resurrected\<folder>\<file>): the picture once read, else null, with `pending` set while it is
+// A cover of the mod's folder (imperivm-liga-steam\<folder>\<file>): the picture once read, else null, with `pending` set while it is
 // being read (`first` puts it before the others). `expected` false: a missing file is no fault (a conquest without a cover of the mod).
 std::shared_ptr<const BattleImage> ModCover(const char *folder, const std::string &file, bool expected = true, bool *pending = nullptr, bool first = false)
 {
@@ -299,7 +299,7 @@ std::shared_ptr<const BattleImage> ModCoverOf(const std::string &adventurePath, 
 	return great.empty() ? nullptr : ModCover("adventures", great, true, pending, first);
 }
 
-// The mod's own cover of a conquest: imperivm-resurrected\conquest\<conquest>\cover.jpg (or .png), under the key its painted map is
+// The mod's own cover of a conquest: imperivm-liga-steam\conquest\<conquest>\cover.jpg (or .png), under the key its painted map is
 // found by. Null without one, and the conquest keeps the game's picture.
 std::shared_ptr<const BattleImage> ConquestCoverOf(const std::string &conquestPath, bool *pending = nullptr, bool first = false)
 {

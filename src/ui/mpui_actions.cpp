@@ -21,7 +21,6 @@
 #include "ui/mainmenuui.h"
 #include "ui/mpui_internal.h"
 #include "ui/mpui_tourney.h"
-#include "ui/patronui.h"
 
 using namespace mpui_impl;
 
@@ -764,9 +763,6 @@ void DoAction(int action, int arg)
 		break;
 	}
 	case kSteamProfile: SteamOpenProfile(0x0110000100000000ULL | static_cast<uint32_t>(arg)); break;
-	case kPatronLink:
-		OpenPatronPage();
-		break;
 	case kProfile: {
 		uint64_t who = 0;
 		if (arg >= kProfileRoomSlot) {

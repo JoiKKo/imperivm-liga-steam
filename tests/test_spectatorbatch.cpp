@@ -11,6 +11,33 @@ static std::string Word(uint32_t n)
 
 int main()
 {
+	std::string bytes = "previous record";
+	unsigned writeCalls = 0;
+	CHECK_EQ(CaptureSpectatorPrefix(0, bytes, [&](size_t, std::string &) { ++writeCalls; return true; }), 0u);
+	CHECK_EQ(writeCalls, 0u);
+	CHECK(bytes.empty());
+	CHECK_EQ(CaptureSpectatorPrefix(128, bytes, [&](size_t n, std::string &out) {
+		CHECK(out.empty());
+		++writeCalls;
+		out.assign(n * 3072, 'x');
+		return true;
+	}), 64u);
+	CHECK_EQ(writeCalls, 2u);
+	CHECK_EQ(bytes.size(), kSpectatorTickBytes);
+	CHECK_EQ(CaptureSpectatorPrefix(1, bytes, [](size_t, std::string &out) {
+		out.assign(kSpectatorTickBytes + 1, 'x');
+		return true;
+	}), 0u);
+	CHECK(bytes.empty());
+	writeCalls = 0;
+	CHECK_EQ(CaptureSpectatorPrefix(14, bytes, [&](size_t, std::string &out) {
+		++writeCalls;
+		out = "incomplete";
+		return false;
+	}), 0u);
+	CHECK_EQ(writeCalls, 1u);
+	CHECK(bytes.empty());
+
 	const std::string legacy = Word(2000) + Word(2) + Word(900);
 	SpectatorSnapshotHeader header;
 	for (bool freeAttachment : {false, true}) {

@@ -13,11 +13,10 @@ struct ModCreditsGroup {
 // The mod's own credits, with its texts in the player's language.
 struct ModCredits {
 	std::string name, version, tagline, author;
-	// What the mod does, in the two lines the game's credits text shows.
 	std::vector<std::string> summary;
 	std::vector<ModCreditsGroup> groups;
 };
 
-ModCredits ResurrectedCredits();
+ModCredits LigaSteamCredits();
 // The block put before the game's own credits, for its scrolling text: sections closed by lines of "=", CRLF.
-std::string ResurrectedCreditsText(const ModCredits &c);
+std::string LigaSteamCreditsText(const ModCredits &c);

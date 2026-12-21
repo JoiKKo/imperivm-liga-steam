@@ -940,7 +940,7 @@ int ReadObject(const Context &c, char *obj, const ObjectKind &kind, const float 
 		o.visual = vis && Field<uintptr_t>(vis, 0) == addr::kVisibleObjVtable;
 		// What gives sight to the local player counts without a picture too: the watch points of the maps' scripts (WatchEye) have none.
 		const bool eyes = o.script && (o.flags & c.viewerMask) && Field<int>(obj, kObjSight) > 0;
-		if ((wx != -1 || wy != -1) && o.cls && (o.visual || o.entity || eyes)) {
+		if ((wx != -1 || wy != -1) && o.cls && (!nearby || o.visual || o.entity || eyes)) {
 			// The position between where it came from and where it goes (CVXMapObj::GetInterpolatedPosition 0053d830).
 			if (Field<int>(obj, kObjState) < kStill && !StandsExact(kind.update)) {
 				const unsigned now = *Field<const unsigned *>(obj, kObjClock), at = Field<unsigned>(obj, kObjAnimAt);
@@ -975,8 +975,13 @@ int ReadObject(const Context &c, char *obj, const ObjectKind &kind, const float 
 					o.neutral = layout::IsNobody(owner, id);
 				}
 			}
+			// The classic map needs the same interpolated position and owner but never draws our layers.
 			const int flatY = (wy * 0xb5) >> 8;
-			if (o.visual) {
+			if (!nearby) {
+				o.visualHidden = o.visual && Field<int>(vis, kVisHidden) != 0;
+				r = 1;
+			}
+			else if (o.visual) {
 				o.nearby = true;
 				o.visualHidden = Field<int>(vis, kVisHidden) != 0;
 				Frame &f = o.frame;
@@ -1411,6 +1416,18 @@ std::vector<Part> g_parts;
 std::vector<Obj *> g_objs;
 std::vector<Looked> g_looked;
 std::vector<WorldSight> g_viewers;
+struct ClassicUnits {
+	Context context;
+	std::vector<WorldSight> eyes;
+	bool active = false;
+};
+ClassicUnits g_classic;
+
+void AddEye(const Obj &o, std::vector<WorldSight> &eyes)
+{
+	if (o.shared && !(o.flags & kFlagScripted) && o.health > 0 && o.sight > 0 && !o.held)
+		eyes.push_back({o.wx, o.wy, o.sight});
+}
 std::vector<WorldSprite> g_items;
 std::vector<std::pair<uint64_t, uint32_t>> g_order;
 
@@ -2171,6 +2188,38 @@ void RefreshOutlines(const Context &c, float overviewZoom)
 }
 }
 
+// CVXZoomMap plots dots after rebuilding its background. It may have no animated scene at all.
+void WorldObjectsPrepareClassic()
+{
+	g_classic.active = false;
+	auto &c = g_classic.context;
+	c = {};
+	char *game = *reinterpret_cast<char **>(addr::kGame);
+	char *map = *reinterpret_cast<char **>(addr::kMap);
+	if (!game || !map || !ReadContext(game, map, c) || !c.vision || c.viewer > 7) return;
+	g_classic.active = true;
+	g_classic.eyes.clear();
+	static std::vector<char *> walk;
+	walk.clear();
+	if (!WalkCells(c, walk, kMostObjects)) return;
+	for (char *obj : walk) {
+		const auto kind = KindOf(obj);
+		if (!kind.script) continue;
+		Obj o;
+		if (ReadObject(c, obj, kind, nullptr, false, o) > 0) AddEye(o, g_classic.eyes);
+	}
+}
+
+bool WorldClassicUnitVisible(char *obj)
+{
+	const auto &c = g_classic.context;
+	if (!g_classic.active || c.map != *reinterpret_cast<char **>(addr::kMap) || c.game != *reinterpret_cast<char **>(addr::kGame)) return true;
+	Obj o;
+	if (!obj || ReadObject(c, obj, KindOf(obj), nullptr, false, o) <= 0 || o.held || o.visualHidden) return false;
+	if (!o.shared) o.inSight = WorldFogClassicCanSee(o.wx, o.wy, g_classic.eyes);
+	return Visible(c, ClassOf(o.cls), o);
+}
+
 std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float overviewZoom, bool owners, const WorldFogView &fog)
 {
 	const int64_t t0 = Now();
@@ -2238,8 +2287,7 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 	for (const Obj *o : g_objs) {
 		if (overview && o->ownerColor && !o->held && (o->flags & kFlagHero) && (o->flags & kFlagSelected))
 			selection.SelectHero(static_cast<uint16_t>(o->flags), o->leader, SelectionColor(o->ptr));
-		if (o->shared && !(o->flags & kFlagScripted) && o->health > 0 && o->sight > 0 && !o->held)
-			g_viewers.push_back({o->wx, o->wy, o->sight});
+		AddEye(*o, g_viewers);
 	}
 	WorldFogStep(fog, g_viewers);
 	if (c.vision) {
@@ -2250,7 +2298,7 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 				const bool unit = (o->flags & (kFlagUnit | kFlagHero)) != 0;
 				if (unit && o->shared) continue;
 				if (unit || o->shot || ClassOf(o->cls).waterSteps)
-					o->inSight = WorldFogCanSee(o->wx, o->wy);
+					o->inSight = WorldFogCanSee(o->wx, o->wy, g_viewers);
 			}
 		});
 	}
@@ -2508,6 +2556,7 @@ void WorldObjectsForget()
 	g_objs.clear();
 	g_looked.clear();
 	g_viewers.clear();
+	g_classic = {};
 	g_stored.clear();
 	g_visibleUnits.clear();
 	g_footprints.clear();

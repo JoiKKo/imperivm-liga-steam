@@ -8,7 +8,6 @@
 #pragma warning(pop)
 #include "core/buildid.h"
 #include "core/log.h"
-#include "core/version.h"
 #include "hooks/dmshim.h"
 #include "game/gameroom.h"
 #include "net/vnet.h"
@@ -209,7 +208,7 @@ void PublishPlayerList()
 	last = list + ids;
 	lastLobby = g_lobby;
 	S.SteamAPI_ISteamMatchmaking_SetLobbyData(g_steam.mm, g_lobby, "plist", list.c_str());
-	// So the room list can show who is a patron; the names alone cannot say it.
+	// Identify players independently of duplicate or changing names.
 	S.SteamAPI_ISteamMatchmaking_SetLobbyData(g_steam.mm, g_lobby, "pids", ids.c_str());
 }
 
@@ -353,7 +352,7 @@ void UpdateRoom()
 	if (g_lobby && !g_signal.kickedHandled && IdListHas(Data(g_lobby, "nobuild"), g_steam.me) && CompareBuilds(BuildSha256(), Data(g_lobby, "irbuild")) != BuildMatch::kSame) {
 		g_signal.kickedHandled = true;
 		LogW("steam", "the host turned this game away: its build %s is not the room's %s", BuildShortId(BuildSha256()).c_str(), BuildShortId(Data(g_lobby, "irbuild")).c_str());
-		Notice(TrFmt("That room uses another build of Imperivm Liga Steam %s. Both must install the same build.", {ModVersionText()}));
+		Notice(SteamBuildMismatchMessage());
 		g_signal.joinRefused = true;
 		if (DownloadActive()) FailDownload("the room uses another build");
 		Leave();
@@ -548,19 +547,10 @@ void UpdateRoom()
 		};
 		for (const OnlineMember &m : room.members) {
 			if (!m.me && !has(g_room.members, m.id)) {
-				// A patron gets one line, with their laurel, instead of the usual one.
-				const PatronTier tier = PatronOf(m.id).tier;
-				notice(tier != PatronTier::None ? PatronJoinedNotice(m.name, tier) : m.name + Tr(" has joined the room"));
+				notice(m.name + Tr(" has joined the room"));
 				room.chat.back().id = m.id;
 				room.chat.back().who = m.name;
-				if (tier != PatronTier::None) {
-					room.chat.back().patron = true;
-					UiSoundPlay(3);
-				}
-				else {
-					UiSoundPlay(2);
-					PatronsAnnounceLater(room.id, m.id, m.name);
-				}
+				UiSoundPlay(2);
 			}
 		}
 		for (const OnlineMember &m : g_room.members) {
