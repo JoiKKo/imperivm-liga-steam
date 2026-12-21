@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 THIONG
+// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+#include <algorithm>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "core/log.h"
+#include "net/steamleague_board.h"
+#include "net/steamnet_internal.h"
+
+namespace {
+using namespace steamnet_impl;
+using namespace steamleague_board;
+
+constexpr int kHubRows = 20;
+constexpr DWORD kTimeoutMs = 20000;
+
+struct Page {
+	int offset = 0, limit = 0;
+	bool around = false, friends = false;
+	unsigned serial = 0;
+};
+
+struct Board {
+	SteamLeagueBoardView view;
+	SteamLeaderboard_t handle = 0;
+	DWORD refreshed = 0;
+	Page page;
+	SteamLeagueRow result;
+};
+
+std::mutex g_boardLock;
+Board g_boards[2];
+
+// Steam permits one outstanding DownloadLeaderboardEntriesForUsers and one UploadLeaderboardScore at a time.
+enum class Task { Refresh, Page, Upload };
+enum class Step { Find, Own, Top, Around, ReadPage, Write, Verify };
+struct Request {
+	bool team = false;
+	Task task = Task::Refresh;
+	Step step = Step::Find;
+	SteamAPICall_t call = 0;
+	DWORD started = 0;
+	ISteamUserStats *stats = nullptr;
+	Page page;
+	SteamLeagueRow mine;
+	std::vector<SteamLeagueRow> top;
+};
+Request g_request;
+
+ISteamUserStats *UserStats()
+{
+	if (!S.SteamAPI_SteamUserStats_v013 || !S.SteamAPI_ISteamUserStats_FindLeaderboard ||
+		!S.SteamAPI_ISteamUserStats_GetLeaderboardEntryCount || !S.SteamAPI_ISteamUserStats_GetLeaderboardSortMethod ||
+		!S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries || !S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntriesForUsers ||
+		!S.SteamAPI_ISteamUserStats_GetDownloadedLeaderboardEntry || !S.SteamAPI_ISteamUserStats_UploadLeaderboardScore) return nullptr;
+	ISteamUtils *utils = S.SteamAPI_SteamUtils_v011();
+	if (!utils || S.SteamAPI_ISteamUtils_GetAppID(utils) != 752580) return nullptr;
+	return S.SteamAPI_SteamUserStats_v013();
+}
+
+void Fail(const char *reason)
+{
+	const Request &r = g_request;
+	Board &b = g_boards[r.team];
+	SteamLeagueBoardView &v = b.view;
+	LogW("league", "Steam leaderboard %s, step %d: %s", BoardName(r.team), static_cast<int>(r.step), reason);
+	if (r.task == Task::Refresh) {
+		v.loading = v.loaded = false;
+		v.failed = true;
+		b.refreshed = GetTickCount();
+	}
+	else if (r.task == Task::Upload) {
+		v.uploading = false;
+		v.uploadFailed = true;
+	}
+	else if (r.page.serial == b.page.serial) {
+		v.pageLoading = v.pageLoaded = false;
+		v.pageFailed = true;
+	}
+	b.handle = 0;
+	g_request = {};
+}
+
+SteamAPICall_t StartCall(const Request &r, const Board &b)
+{
+	auto *stats = r.stats;
+	switch (r.step) {
+	case Step::Find:
+		if (S.SteamAPI_ISteamUserStats_FindOrCreateLeaderboard &&
+			GetPrivateProfileIntA("SteamLeague", "CreateBoards", 0, IniPath().c_str()) == 1) {
+			return S.SteamAPI_ISteamUserStats_FindOrCreateLeaderboard(stats, BoardName(r.team),
+				k_ELeaderboardSortMethodDescending, k_ELeaderboardDisplayTypeNumeric);
+		}
+		return S.SteamAPI_ISteamUserStats_FindLeaderboard(stats, BoardName(r.team));
+	case Step::Own:
+	case Step::Verify: {
+		CSteamID me(g_steam.me);
+		return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntriesForUsers(stats, b.handle, &me, 1);
+	}
+	case Step::Write: {
+		const Details details = Encode(b.result);
+		return S.SteamAPI_ISteamUserStats_UploadLeaderboardScore(stats, b.handle, k_ELeaderboardUploadScoreMethodForceUpdate,
+			b.result.score, details.data(), static_cast<int>(details.size()));
+	}
+	case Step::ReadPage:
+		if (r.page.friends) {
+			return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries(stats, b.handle, k_ELeaderboardDataRequestFriends, 0, 0);
+		}
+		if (r.page.around && b.view.me.rank > 0) {
+			const int before = r.page.limit / 2;
+			return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries(stats, b.handle, k_ELeaderboardDataRequestGlobalAroundUser,
+				-before, r.page.limit - before - 1);
+		}
+		return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries(stats, b.handle, k_ELeaderboardDataRequestGlobal,
+			r.page.offset + 1, r.page.offset + r.page.limit);
+	case Step::Top:
+		return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries(stats, b.handle, k_ELeaderboardDataRequestGlobal, 1, kHubRows);
+	case Step::Around:
+		return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries(stats, b.handle, k_ELeaderboardDataRequestGlobalAroundUser,
+			-kHubRows / 2, kHubRows / 2 - 1);
+	}
+	return 0;
+}
+
+void Start(Step step)
+{
+	Request &r = g_request;
+	r.step = step;
+	r.started = GetTickCount();
+	r.call = StartCall(r, g_boards[r.team]);
+	if (!r.call) Fail("Steam declined the request");
+}
+
+void Begin(bool team, Task task)
+{
+	Request &r = g_request;
+	const Board &b = g_boards[team];
+	r.team = team;
+	r.task = task;
+	r.page = b.page;
+	r.stats = UserStats();
+	if (!r.stats) return Fail("the Steam app or UserStats API is unavailable");
+	Start(!b.handle ? Step::Find : task == Task::Page ? Step::ReadPage : Step::Own);
+}
+
+bool ReadRows(const LeaderboardScoresDownloaded_t &answer, std::vector<SteamLeagueRow> &rows)
+{
+	const Request &r = g_request;
+	if (answer.m_hSteamLeaderboard != g_boards[r.team].handle || answer.m_cEntryCount < 0 || answer.m_cEntryCount > 10000) return false;
+	bool ok = true;
+	// Consume every entry so the Steam handle is released even when a score has unusable details.
+	for (int i = 0; i < answer.m_cEntryCount; ++i) {
+		LeaderboardEntry_t entry = {};
+		Details details = {};
+		if (!S.SteamAPI_ISteamUserStats_GetDownloadedLeaderboardEntry(r.stats, answer.m_hSteamLeaderboardEntries,
+			i, &entry, details.data(), static_cast<int>(details.size()))) {
+			ok = false;
+			continue;
+		}
+		SteamLeagueRow row;
+		row.id = entry.m_steamIDUser.ConvertToUint64();
+		row.score = entry.m_nScore;
+		row.rank = entry.m_nGlobalRank;
+		if (row.rank <= 0 || !Decode(row, details, entry.m_cDetails)) {
+			if (row.id == g_steam.me || r.step == Step::Own || r.step == Step::Verify) ok = false;
+			continue;
+		}
+		row.name = Name(row.id);
+		rows.push_back(std::move(row));
+	}
+	return ok;
+}
+
+void OnOwn(const std::vector<SteamLeagueRow> &rows)
+{
+	Request &r = g_request;
+	Board &b = g_boards[r.team];
+	SteamLeagueBoardView &v = b.view;
+	if (rows.size() > 1 || (!rows.empty() && rows[0].id != g_steam.me)) return Fail("unexpected Steam user");
+	if (rows.empty()) {
+		r.mine = {};
+		r.mine.id = g_steam.me;
+		r.mine.name = Name(g_steam.me);
+	}
+	else r.mine = rows[0];
+	if (r.task == Task::Refresh) return Start(Step::Top);
+
+	const Update action = Compare(r.mine, b.result);
+	if (action == Update::Write && r.step == Step::Own) return Start(Step::Write);
+	if (action != Update::AlreadyApplied) return Fail("the score or match details do not agree");
+	v.uploading = false;
+	v.uploadedMatch = b.result.lastMatch;
+	v.me = r.mine;
+	v.loading = true;
+	g_request = {};
+}
+
+void OnRows(const LeaderboardScoresDownloaded_t &answer)
+{
+	Request &r = g_request;
+	Board &b = g_boards[r.team];
+	SteamLeagueBoardView &v = b.view;
+	std::vector<SteamLeagueRow> rows;
+	if (!ReadRows(answer, rows)) return Fail("invalid leaderboard response");
+	if (r.step == Step::Own || r.step == Step::Verify) return OnOwn(rows);
+	const int total = S.SteamAPI_ISteamUserStats_GetLeaderboardEntryCount(r.stats, b.handle);
+	if (total < 0) return Fail("could not read leaderboard size");
+	if (r.step == Step::ReadPage) {
+		if (b.page.serial == r.page.serial) {
+			if (r.page.friends) {
+				v.pageTotal = static_cast<int>(rows.size());
+				const int start = std::min(v.pageTotal, r.page.offset);
+				const int end = std::min(v.pageTotal, start + r.page.limit);
+				v.page.assign(rows.begin() + start, rows.begin() + end);
+			}
+			else {
+				v.pageTotal = total;
+				v.page = std::move(rows);
+			}
+			v.pageLoaded = true;
+			v.pageLoading = false;
+			v.total = total;
+		}
+	}
+	else {
+		if (r.step == Step::Top) {
+			r.top = rows;
+			if (r.mine.rank > kHubRows / 2) return Start(Step::Around);
+		}
+		v.total = total;
+		v.me = std::move(r.mine);
+		v.top = std::move(r.top);
+		v.around = std::move(rows);
+		v.loading = v.failed = false;
+		v.loaded = true;
+		b.refreshed = GetTickCount();
+	}
+	g_request = {};
+}
+}
+
+SteamLeagueBoardView SteamLeagueBoardState(bool team)
+{
+	std::lock_guard<std::mutex> lock(g_boardLock);
+	return g_boards[team].view;
+}
+
+void SteamLeagueBoardRefresh(bool team, bool force)
+{
+	std::lock_guard<std::mutex> lock(g_boardLock);
+	Board &b = g_boards[team];
+	SteamLeagueBoardView &v = b.view;
+	if (v.loading || (!force && (v.loaded || v.failed) && GetTickCount() - b.refreshed < (v.failed ? 10000u : 60000u))) return;
+	v.loading = SteamOnlineReady();
+	v.failed = !v.loading;
+	if (v.failed) {
+		v.loaded = false;
+		b.refreshed = GetTickCount();
+	}
+}
+
+void SteamLeagueBoardPage(bool team, int offset, int limit, bool aroundMe, bool friends)
+{
+	std::lock_guard<std::mutex> lock(g_boardLock);
+	Board &b = g_boards[team];
+	SteamLeagueBoardView &v = b.view;
+	b.page = {std::clamp(offset, 0, 2147483500), std::clamp(limit, 1, 100), aroundMe, friends, b.page.serial + 1};
+	v.page.clear();
+	v.pageLoaded = false;
+	v.pageLoading = SteamOnlineReady();
+	v.pageFailed = !v.pageLoading;
+}
+
+bool SteamLeagueBoardUpload(bool team, const SteamLeagueRow &result)
+{
+	if (!steamleague_board::Valid(result) || result.id != SteamOwnId()) return false;
+	std::lock_guard<std::mutex> lock(g_boardLock);
+	Board &b = g_boards[team];
+	SteamLeagueBoardView &v = b.view;
+	if (v.uploading) return false;
+	b.result = result;
+	v.uploadedMatch = 0;
+	v.uploading = true;
+	v.uploadFailed = false;
+	return true;
+}
+
+void SteamLeagueBoardTick()
+{
+	std::lock_guard<std::mutex> lock(g_boardLock);
+	if (g_request.call) {
+		if (GetTickCount() - g_request.started > kTimeoutMs) Fail("timeout");
+		return;
+	}
+	for (const Task task : {Task::Upload, Task::Refresh, Task::Page}) {
+		for (bool team : {false, true}) {
+			const SteamLeagueBoardView &v = g_boards[team].view;
+			if (task == Task::Upload ? v.uploading : task == Task::Refresh ? v.loading : v.pageLoading) return Begin(team, task);
+		}
+	}
+}
+
+bool SteamLeagueBoardCallback(uint64_t call, int callback, const void *data, unsigned bytes)
+{
+	std::lock_guard<std::mutex> lock(g_boardLock);
+	Request &r = g_request;
+	if (!call || r.call != call) return false;
+	Board &b = g_boards[r.team];
+	if (!data) Fail("Steam I/O failure");
+	else if (r.step == Step::Find && callback == LeaderboardFindResult_t::k_iCallback && bytes == sizeof(LeaderboardFindResult_t)) {
+		const auto &answer = *static_cast<const LeaderboardFindResult_t *>(data);
+		if (!answer.m_bLeaderboardFound || !answer.m_hSteamLeaderboard) Fail("leaderboard not found");
+		else if (steamnet_impl::S.SteamAPI_ISteamUserStats_GetLeaderboardSortMethod(r.stats, answer.m_hSteamLeaderboard) !=
+			k_ELeaderboardSortMethodDescending) Fail("the leaderboard must use descending order");
+		else {
+			b.handle = answer.m_hSteamLeaderboard;
+			Start(r.task == Task::Page ? Step::ReadPage : Step::Own);
+		}
+	}
+	else if (r.step == Step::Write && callback == LeaderboardScoreUploaded_t::k_iCallback && bytes == sizeof(LeaderboardScoreUploaded_t)) {
+		const auto &answer = *static_cast<const LeaderboardScoreUploaded_t *>(data);
+		if (!answer.m_bSuccess || answer.m_hSteamLeaderboard != b.handle || answer.m_nScore != b.result.score) Fail("score submission rejected");
+		else Start(Step::Verify);
+	}
+	else if (r.step != Step::Find && r.step != Step::Write && callback == LeaderboardScoresDownloaded_t::k_iCallback &&
+		bytes == sizeof(LeaderboardScoresDownloaded_t)) OnRows(*static_cast<const LeaderboardScoresDownloaded_t *>(data));
+	else Fail("unexpected Steam result");
+	return true;
+}

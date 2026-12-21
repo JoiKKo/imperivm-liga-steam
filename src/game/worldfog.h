@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 THIONG
+// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "game/worldcam.h"
+
+struct WorldFogLayout {
+	int cols = 0, rows = 0;
+	float x0 = 0, y0 = 0, cellX = 1, cellY = 1;
+	bool overview = false;
+
+	bool operator==(const WorldFogLayout &b) const
+	{
+		return cols == b.cols && rows == b.rows && x0 == b.x0 && y0 == b.y0 && cellX == b.cellX && cellY == b.cellY && overview == b.overview;
+	}
+};
+
+// The 1.2.6 map samples pixel 0 and every eighth pixel, including a final sample clamped to the last pixel.
+// At ground level keep the lattice fixed to the terrain while panning and leave room for the next camera move.
+inline WorldFogLayout WorldFogArea(const WorldCamSample &cam, bool overview, float z, const WorldFogLayout &previous)
+{
+	WorldFogLayout area;
+	area.overview = overview;
+	// Don't allocate and repopulate two new textures for every animation frame of a Ctrl + wheel step.
+	const float scale = z >= 1.5f ? 1.5f : z >= 1 ? 1.0f : z >= 0.75f ? 0.75f : (std::min)(z, 0.5f);
+	const auto axis = [&](float lo, float hi, float centre, float pixels, float oldStart, int oldSize, float oldStep,
+		float projection, float &start, int &size, float &step) {
+		if (overview) {
+			step = 8 * (hi - lo) / pixels;
+			size = static_cast<int>(std::ceil(pixels / 8)) + 1;
+			start = lo - step * 0.5f;
+			return;
+		}
+		step = (std::max)(16.0f, 8.0f / scale) * projection;
+		const float half = pixels / (2 * scale);
+		const int count = static_cast<int>(std::ceil((hi - lo) / step)) + 1;
+		size = (std::min)(count, static_cast<int>(std::ceil(3 * half / step)) + 1);
+		if (!previous.overview && oldStep == step && oldSize == size && oldStart <= (std::max)(lo, centre - half - 2 * step)
+			&& oldStart + oldSize * step >= (std::min)(hi, centre + half + 2 * step)) {
+			start = oldStart;
+			return;
+		}
+		const int first = std::clamp(static_cast<int>((centre - lo) / step) - size / 2, 0, count - size);
+		start = lo + (first - 0.5f) * step;
+	};
+	axis(cam.bounds[0], cam.bounds[2], cam.cx, cam.mw, previous.x0, previous.cols, previous.cellX, 1, area.x0, area.cols, area.cellX);
+	axis(cam.bounds[1], cam.bounds[3], cam.cy, cam.mh, previous.y0, previous.rows, previous.cellY, 181.0f / 256, area.y0, area.rows, area.cellY);
+	return area;
+}
+
+struct WorldFogGrid : WorldFogLayout {
+	uint64_t id = 0;
+	std::vector<uint8_t> explored, seen;
+};
+
+// 1.2.6 uses a single separable 1-2-1 pass. Threshold the explored mask here, before bilinear sampling on the GPU.
+inline void WorldFogSoften(const std::vector<uint8_t> &raw, int cols, int rows, bool explored, std::vector<uint8_t> &out)
+{
+	std::vector<uint8_t> across(raw.size());
+	out.resize(raw.size());
+	for (int y = 0; y < rows; ++y) {
+		const size_t row = static_cast<size_t>(y) * cols;
+		for (int x = 0; x < cols; ++x) {
+			const int a = raw[row + (std::max)(0, x - 1)] != 0, b = raw[row + x] != 0, c = raw[row + (std::min)(cols - 1, x + 1)] != 0;
+			across[row + x] = static_cast<uint8_t>(a + 2 * b + c);
+		}
+	}
+	for (int y = 0; y < rows; ++y) {
+		const size_t row = static_cast<size_t>(y) * cols;
+		const size_t up = static_cast<size_t>((std::max)(0, y - 1)) * cols, down = static_cast<size_t>((std::min)(rows - 1, y + 1)) * cols;
+		for (int x = 0; x < cols; ++x) {
+			int sum = across[up + x] + 2 * across[row + x] + across[down + x];
+			if (explored) sum = (std::max)(0, 2 * sum - 16);
+			out[row + x] = static_cast<uint8_t>((sum * 255 + 8) / 16);
+		}
+	}
+}
+
+struct WorldFogView {
+	const WorldCamSample &cam;
+	bool overview;
+	float z;
+};
+
+struct WorldSight {
+	int x, y, radius;
+};
+
+// Game thread. A change of viewer invalidates both the grid and the scenes that refer to it.
+void WorldFogStep(const WorldFogView &view, const std::vector<WorldSight> &eyes);
+bool WorldFogClassic(void *zoom, int w, int h, void (*toWorld)(void *, int, int, int *), WorldFogGrid &grid);
+unsigned WorldFogViewerMask(const char *game, unsigned viewer);
+bool WorldFogCanSee(int x, int y);
+bool WorldFogShaded();
+uint64_t WorldFogEpoch();
+std::shared_ptr<const WorldFogGrid> WorldFogExplored();
+void WorldFogForget();
+
+// Exploration alone only reveals neutral wildlife. A cached sprite is never evidence of sight.
+inline bool WorldUnitVisible(bool fog, bool shared, bool inSight, bool wildlife, bool explored)
+{
+	return !fog || shared || inSight || (wildlife && explored);
+}
+
+// CVXFog fades each viewer's last 32 world units in squared distance, then keeps the brightest shade.
+inline int WorldSightShade(int radius, int64_t distanceSquared)
+{
+	const int64_t outer = static_cast<int64_t>(radius) * radius;
+	if (radius <= 0 || distanceSquared > outer) return 0x2000;
+	const int64_t inner = static_cast<int64_t>(radius - 32) * (radius - 32);
+	if (distanceSquared <= inner) return 0x3e00;
+	return 0x2000 + static_cast<int>((outer - distanceSquared) * 0x1e00 / (outer - inner));
+}
+
+// The game truncates the horizontal interpolation on both rows before interpolating vertically.
+inline int WorldInterpolateShade(int a, int b, int c, int d, int fx, int fy)
+{
+	const int top = (a * (16 - fx) + b * fx) >> 4;
+	const int bottom = (c * (16 - fx) + d * fx) >> 4;
+	return (top * (16 - fy) + bottom * fy) >> 4;
+}
+
+// CVXFog allocates one more sample on each axis than it copies when scrolling.
+// The zoomed-out view can show that stale rim between two areas of known terrain.
+struct WorldFogWindow {
+	int left = 0, top = 0, right = 0, bottom = 0, stride = 0;
+	struct Sample {
+		size_t index;
+		uint16_t shade;
+	};
+	std::vector<Sample> rim;
+
+	void Reset(int x, int y, int cols, int rows)
+	{
+		left = x;
+		top = y;
+		stride = rows > 0 ? cols : 0;
+		right = left + (std::max)(0, cols - 1);
+		bottom = top + (std::max)(0, rows - 1);
+		rim.clear();
+	}
+
+	bool Inside(int x, int y) const
+	{
+		return x >= left && x < right && y >= top && y < bottom;
+	}
+
+	bool Copy(int x, int y, const uint16_t *native, std::vector<uint16_t> &shades, size_t index)
+	{
+		if (!native || stride <= 0 || x < left || x > right || y < top || y > bottom) return false;
+		const uint16_t shade = native[static_cast<size_t>(y - top) * stride + (x - left)];
+		if (x == right || y == bottom) {
+			rim.push_back({index, shade});
+			return false;
+		}
+		shades[index] = shade;
+		return true;
+	}
+
+	// Only the terrain gets a reconstructed rim. Unit visibility still uses the game's samples.
+	void Restore(std::vector<uint16_t> &shades) const
+	{
+		for (const Sample &sample : rim) shades[sample.index] = sample.shade;
+	}
+};
+
+inline uint8_t WorldShadeLight(int shade)
+{
+	if (shade < 0x200) return 0;
+	if (shade >= 0x3c00) return 255;
+	// Average the game's 8x8 dither without carrying its screen pattern through the zoom. The offsets
+	// run from -512 to +512 in steps of 32, twice each except for the two endpoints.
+	const int level = (shade - 512) >> 10;
+	const int low = level * 68 / 31, high = (std::min)(14, level + 1) * 68 / 31;
+	const int above = 1 + 2 * (((shade - 512) & 1023) >> 5);
+	int sum = 64 * low + above * (high - low);
+	// A dithered shade above 0x3a00 bypasses the RGB555 table, giving 32/32 instead of 30/32.
+	if (shade > 0x3800) sum += 2 * (1 + 2 * ((shade - 0x3801) >> 5));
+	return static_cast<uint8_t>((sum * 255 + 1024) >> 11);
+}
+
+// CVXZoomMap maps both end pixels to the inclusive endpoints of the projected map.
+inline int WorldOverviewPixel(int lo, int hiExclusive, int pixel, int pixels)
+{
+	if (pixels <= 1 || hiExclusive <= lo) return lo;
+	const int64_t span = static_cast<int64_t>(hiExclusive) - lo - 1;
+	return static_cast<int>(lo + span * std::clamp(pixel, 0, pixels - 1) / (pixels - 1));
+}

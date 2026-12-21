@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 THIONG
+// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+#ifdef IMPERIVM_TEST_STEAM_QUEUE
+// The simulation swaps the implementation's private queue state between peers without any hooks in the game build.
+#include "net/steamnet_league_queue.cpp"
+#else
+#define NOMINMAX
+#endif
+#include "check.h"
+#include "net/steamleague_queue.h"
+
+namespace {
+using namespace steamqueue;
+
+LeaguePlayerCard Player(int id, int score)
+{
+	LeaguePlayerCard p;
+	p.steamId = std::to_string(id);
+	p.glory = score;
+	return p;
+}
+
+void Metadata()
+{
+	CHECK_EQ(Number("76561198000000001"), 76561198000000001ull);
+	CHECK_EQ(Number("0", 99), 0ull);
+	CHECK_EQ(Number("", 99), 99ull);
+	CHECK_EQ(Number(" 123"), 0ull);
+	CHECK_EQ(Number("123x"), 0ull);
+	CHECK_EQ(Number("-2"), 0ull);
+	CHECK_EQ(Number("18446744073709551616"), 0ull);
+	const auto id = MatchId(109775241900000001ull, 1800000000000LL);
+	CHECK(id > 0 && id <= 999999999999999LL);
+	CHECK(id != MatchId(109775241900000002ull, 1800000000000LL));
+	CHECK(id != MatchId(109775241900000001ull, 1800000001000LL));
+}
+
+void Matchmaking()
+{
+	CHECK(InWindow(Window(1000, 0), 1200));
+	CHECK(!InWindow(Window(1000, 0), 1201));
+	CHECK(InWindow(Window(1000, 20000), 1201));
+	CHECK_EQ(Window(100, 100000).from, 0);
+	CHECK_EQ(Window(1000, -10000).from, 800);
+	CHECK(InWindow(Window(1000, 120000), 3100));
+	CHECK(!BetterLobby(10, 10, 0, 0, 0));
+	CHECK(!BetterLobby(10, 12, 0, 0, 0));
+	CHECK(BetterLobby(12, 10, 0, 0, 0));
+	CHECK(BetterLobby(0, 12, 10, 50, 100));
+	CHECK(!BetterLobby(0, 12, 10, 100, 100));
+	CHECK(BetterLobby(0, 10, 12, 100, 100));
+}
+
+void SameRosterOnEveryPeer()
+{
+	std::vector<LeaguePlayerCard> four = {Player(2, 980), Player(4, 1150), Player(1, 960), Player(3, 1040)};
+	CHECK(Arrange(four, "3", "2", 4));
+	CHECK(four[2].host);
+	CHECK_EQ(four[0].team, 2);
+	CHECK_EQ(four[3].team, 2);
+	CHECK_EQ(four[2].team, 1);
+	CHECK_EQ(four[1].team, 1);
+	const auto signature = Roster(four);
+	std::reverse(four.begin(), four.end());
+	CHECK(Arrange(four, "3", "1", 4));
+	four[1].name = "Another spelling";
+	CHECK_EQ(Roster(four), signature);
+	four[1].glory++;
+	CHECK(Roster(four) != signature);
+	for (auto &p : four) p.glory = 1000;
+	CHECK(Arrange(four, "3", "1", 4));
+	CHECK_EQ(four[0].team, four[3].team);
+	CHECK(four[1].team != four[0].team);
+	CHECK_EQ(four[1].team, four[2].team);
+	CHECK(!Arrange(four, "3", "1", 2));
+	CHECK(!Arrange(four, "9", "2", 4));
+	CHECK(!Arrange(four, "3", "9", 4));
+	four.front() = four.back();
+	CHECK(!Arrange(four, "3", "2", 4));
+	std::vector<LeaguePlayerCard> two = {Player(1, 980), Player(2, 990)};
+	CHECK(Arrange(two, "1", "2", 2));
+	CHECK_EQ(two.front().team, 0);
+	CHECK_EQ(two.back().team, 0);
+	CHECK(!Arrange(two, "1", "2", 4));
+}
+}
+
+#ifdef IMPERIVM_TEST_STEAM_QUEUE
+namespace {
+const uint64 room = 109775241900000001ull, actual = room + 100;
+const uint64 me = 76561198000000001ull;
+uint64 nextCall = 1;
+unsigned now = 1800000000;
+int64_t subsecond = 0;
+int seats = 2, refreshed = 0;
+uint32 app = 752580;
+std::vector<uint64> participants;
+std::map<std::string, std::string> meta;
+std::map<uint64, std::map<std::string, std::string>> cards;
+bool held = false;
+std::string roomTag;
+}
+
+namespace steamnet_impl {
+SteamFns S;
+SteamHandles g_steam;
+uint64 g_lobby = 0;
+std::atomic<long long> g_startedAt{0};
+std::mutex g_lock;
+LobbySearchState g_search;
+SpectatorLobbyState g_spectate;
+unsigned SteamServerSeconds() { return now; }
+void Post(std::function<void()> fn) { fn(); }
+std::string OwnKey() { return "key"; }
+std::string Fnv(const std::string &v) { return "hash[" + v + "]"; }
+std::string Data(uint64 id, const char *key) { return id == actual ? std::string(key) == "irm" ? roomTag : "" : meta[key]; }
+std::string Name(uint64 id) { return std::to_string(id); }
+void RequestLobbySearch() { refreshed++; }
+bool InLobby(uint64 id, uint64 who) { return id == room && std::find(participants.begin(), participants.end(), who) != participants.end(); }
+}
+
+namespace steamnet_impl {
+int64_t SteamTickMs() { return (now - 1800000000LL) * 1000 + 50000 + subsecond; }
+}
+
+bool SteamOnlineReady() { return true; }
+std::string LeagueRankedRoomTag(int64_t id) { return "ranked:" + std::to_string(id); }
+int LeagueDivisionIndex(int i) { return i; }
+int LeagueIndexDivision(int i) { return i; }
+LeagueTier LeagueIndexTier(int) { return LeagueTier::Centurion; }
+void LogI(const char *, const char *, ...) {}
+void LogW(const char *, const char *, ...) {}
+const char *ModVersionText() { return "1.0"; }
+const std::string &BuildSha256()
+{
+	static const std::string v = "foo";
+	return v;
+}
+bool BuildShaValid(const std::string &) { return true; }
+std::string NetRulesLevel() { return "1"; }
+namespace {
+using MM = ISteamMatchmaking;
+
+void BindSteam()
+{
+	g_steam.mm = reinterpret_cast<MM *>(&g_steam);
+	S.SteamAPI_SteamUtils_v011 = []() { return reinterpret_cast<ISteamUtils *>(&g_steam); };
+	S.SteamAPI_ISteamUtils_GetAppID = [](ISteamUtils *) { return app; };
+	S.SteamAPI_ISteamMatchmaking_GetLobbyOwner = [](MM *, uint64) { return me; };
+	S.SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit = [](MM *, uint64) { return seats; };
+	S.SteamAPI_ISteamMatchmaking_GetNumLobbyMembers = [](MM *, uint64 id) { return InLobby(id, g_steam.me) ? int(participants.size()) : 0; };
+	S.SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex = [](MM *, uint64, int index) { return participants[index]; };
+	S.SteamAPI_ISteamMatchmaking_SetLobbyData = [](MM *, uint64, const char *key, const char *value) {
+		CHECK(g_steam.me == me);
+		meta[key] = value;
+		return true;
+	};
+	S.SteamAPI_ISteamMatchmaking_GetLobbyMemberData = [](MM *, uint64, uint64 id, const char *key) { return cards[id][key].c_str(); };
+	S.SteamAPI_ISteamMatchmaking_SetLobbyMemberData = [](MM *, uint64, const char *key, const char *value) { cards[g_steam.me][key] = value; };
+	S.SteamAPI_ISteamMatchmaking_SetLobbyJoinable = [](MM *, uint64, bool allowed) {
+		held = !allowed;
+		return true;
+	};
+	S.SteamAPI_ISteamMatchmaking_CreateLobby = [](MM *, ELobbyType type, int size) {
+		CHECK(type == k_ELobbyTypeInvisible);
+		CHECK_EQ(size, seats);
+		return nextCall++;
+	};
+	S.SteamAPI_ISteamMatchmaking_JoinLobby = [](MM *, uint64 id) {
+		CHECK(id == room);
+		return nextCall++;
+	};
+	S.SteamAPI_ISteamMatchmaking_LeaveLobby = [](MM *, uint64 id) {
+		CHECK(id == room);
+		participants.erase(std::remove(participants.begin(), participants.end(), g_steam.me), participants.end());
+	};
+	S.SteamAPI_ISteamMatchmaking_GetLobbyByIndex = [](MM *, int) { return room; };
+	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter = [](MM *, const char *key, const char *value, ELobbyComparison) {
+		CHECK(std::string(key) == "irq");
+		CHECK(std::string(value).find("ir-s1-") == 0);
+	};
+	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter = [](MM *, ELobbyDistanceFilter) {};
+	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListResultCountFilter = [](MM *, int) {};
+	S.SteamAPI_ISteamMatchmaking_RequestLobbyList = [](MM *) { return nextCall++; };
+}
+
+// The SDK callbacks of two or four users visit the same in-memory lobby. Switch the per-client
+// state only once all outstanding callbacks have been delivered.
+struct Client {
+	Search search;
+	SteamQueueView saved;
+	unsigned gen = 0;
+	uint64 id = 0;
+	void Load()
+	{
+		CHECK(calls.empty());
+		g_steam.me = id;
+		g_lobby = 0;
+		q = search;
+		shown = saved;
+		generation = gen;
+		q.nextStep = 0;
+	}
+	void Save()
+	{
+		search = q;
+		saved = shown;
+		gen = generation;
+	}
+};
+
+template <typename T>
+void Return(uint64 call, const T &value)
+{
+	CHECK(SteamQueueCallback(call, T::k_iCallback, &value, sizeof(value)));
+}
+
+void ResetWorld()
+{
+	participants.clear();
+	meta.clear();
+	cards.clear();
+	held = false;
+	roomTag.clear();
+	g_search.loading = false;
+	retiring = 0;
+	CHECK_EQ(int(calls.size()), 0);
+}
+
+void FindMatch(std::vector<Client> &people)
+{
+	for (int i = 0; i < seats; i++) {
+		auto &p = people[i];
+		p.id = me + i;
+		p.Load();
+		SteamQueueJoin(seats == 2 ? "1v1" : "2v2", 990 + i * 30, 1, 1);
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Searching);
+		CHECK(q.call != 0);
+		CHECK(!SteamQueueCallback(8000000000, 0, nullptr, 0));
+		LobbyMatchList_t list = {};
+		list.m_nLobbiesMatching = (i == 0 ? 0 : 1);
+		Return(q.call, list);
+		participants.push_back(p.id);
+		if (i == 0) {
+			LobbyCreated_t c = {};
+			c.m_eResult = k_EResultOK;
+			c.m_ulSteamIDLobby = room;
+			Return(q.call, c);
+		} else {
+			LobbyEnter_t e = {};
+			e.m_EChatRoomEnterResponse = k_EChatRoomEnterResponseSuccess;
+			e.m_ulSteamIDLobby = room;
+			Return(q.call, e);
+		}
+		CHECK(q.lobby == room);
+		p.Save();
+	}
+	for (auto &p : people) {
+		p.Load();
+		SteamQueueTick();
+		CHECK(held);
+		CHECK(shown.phase == Phase::Found);
+		CHECK_EQ(int(shown.players.size()), seats);
+		CHECK(shown.matchId == people.front().search.view.matchId || p.id == me);
+		CHECK(shown.acceptBy == now * 1000LL + 30000LL);
+		const int64_t initial = Now();
+		subsecond = 615;
+		CHECK(Now() == initial + 615);
+		subsecond = 0;
+		p.Save();
+	}
+}
+
+void PlayOrExpire(int n, bool expire)
+{
+	ResetWorld();
+	seats = n;
+	std::vector<Client> people(seats);
+	FindMatch(people);
+	for (auto &p : people) {
+		p.Load();
+		SteamQueueAnswer(true);
+		CHECK(shown.phase == Phase::Accepted);
+		p.Save();
+	}
+	for (auto &p : people) {
+		p.Load();
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Ready);
+		if (p.id == me) {
+			g_lobby = actual;
+			roomTag = LeagueRankedRoomTag(shown.matchId);
+			SteamQueueRoom(actual);
+		} else {
+			q.nextStep = 0;
+			SteamQueueTick();
+		}
+		CHECK(shown.room == actual);
+		CHECK(shown.roomAt == now * 1000LL);
+		CHECK(SteamQueueRoomMatches(actual));
+		auto tag = roomTag;
+		roomTag = "ranked:4";
+		CHECK(!SteamQueueRoomMatches(actual));
+		roomTag = tag;
+		p.Save();
+	}
+	if (expire) {
+		now += 60;
+		people[0].Load();
+		g_lobby = actual;
+		SteamQueueReady(true);
+		CHECK(!q.ready);
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Failed);
+		return;
+	}
+	for (auto &p : people) {
+		p.Load();
+		g_lobby = actual;
+		SteamQueueReady(true);
+		SteamQueueTick();
+		p.Save();
+	}
+	now += 70;
+	for (auto &p : people) {
+		p.Load();
+		g_lobby = actual;
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Ready);
+		for (auto &s : shown.players) CHECK(s.ready && s.accepted && s.inRoom);
+		p.Save();
+	}
+	for (auto &p : people) {
+		p.Load();
+		g_lobby = actual;
+		SteamQueueLeave(true);
+		CHECK(shown.phase == Phase::Idle);
+		CHECK(retiring == room);
+		retireAt = 0;
+		SteamQueueTick();
+		CHECK(retiring == 0);
+	}
+	CHECK(participants.empty());
+}
+
+void QueueSimulation()
+{
+	BindSteam();
+	PlayOrExpire(2, false);
+	PlayOrExpire(4, false);
+	PlayOrExpire(2, true);
+	PlayOrExpire(4, true);
+	ResetWorld();
+	seats = 2;
+	std::vector<Client> duel(2);
+	FindMatch(duel);
+	duel[1].Load();
+	SteamQueueAnswer(false);
+	CHECK(shown.phase == Phase::Idle);
+	duel[0].Load();
+	SteamQueueTick();
+	CHECK(shown.phase == Phase::Failed);
+	CHECK(participants.empty());
+	ResetWorld();
+	duel = std::vector<Client>(2);
+	FindMatch(duel);
+	now += 30;
+	duel[0].Load();
+	SteamQueueAnswer(true);
+	CHECK(shown.phase == Phase::Found);
+	CHECK(cards[me]["accept"].empty());
+	SteamQueueTick();
+	CHECK(shown.phase == Phase::Failed);
+	ResetWorld();
+	// Everyone clicked just before the deadline. Deliver the answers just after it, then let room creation expire.
+	duel = std::vector<Client>(2);
+	FindMatch(duel);
+	now += 29;
+	subsecond = 999;
+	for (auto &p : duel) {
+		p.Load();
+		SteamQueueAnswer(true);
+		CHECK(shown.phase == Phase::Accepted);
+		p.Save();
+	}
+	subsecond = 0;
+	now += 2;
+	for (auto &p : duel) {
+		p.Load();
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Ready && shown.readyAt == shown.acceptBy);
+		p.Save();
+	}
+	now += 89;
+	duel[0].Load();
+	g_lobby = actual;
+	roomTag = LeagueRankedRoomTag(shown.matchId);
+	SteamQueueRoom(actual);
+	CHECK(shown.phase == Phase::Failed && !shown.room);
+	ResetWorld();
+	Client a;
+	a.id = me;
+	a.Load();
+	app = 480;
+	SteamQueueJoin("1v1", 1000, 0, 0);
+	CHECK(shown.phase == Phase::Failed);
+	CHECK(calls.empty());
+	app = 752580;
+	SteamQueueJoin("1v1", 1000, 0, 0);
+	SteamQueueTick();
+	CHECK(SteamQueueDelayLobbySearch());
+	LobbyMatchList_t list = {};
+	Return(q.call, list);
+	const auto req = q.call;
+	SteamQueueLeave();
+	CHECK(shown.phase == Phase::Idle);
+	participants.push_back(me);
+	LobbyCreated_t c = {};
+	c.m_eResult = k_EResultOK;
+	c.m_ulSteamIDLobby = room;
+	Return(req, c);
+	CHECK(participants.empty());
+	SteamQueueTick();
+	CHECK_EQ(refreshed, 1);
+	ResetWorld();
+	SteamQueueJoin("1v1", 1000, 0, 0);
+	SteamQueueTick();
+	CHECK(SteamQueueCallback(q.call, LobbyMatchList_t::k_iCallback, nullptr, 0));
+	CHECK(shown.phase == Phase::Failed);
+	CHECK(calls.empty());
+}
+}
+#endif
+
+int main()
+{
+	Metadata();
+	Matchmaking();
+	SameRosterOnEveryPeer();
+#ifdef IMPERIVM_TEST_STEAM_QUEUE
+	QueueSimulation();
+#endif
+	return test::Summary("steamleague_queue");
+}

@@ -1,0 +1,58 @@
+# Liga de Steam y Zoom Ctrl
+
+Esta compilación de prueba usa exclusivamente Steam para las funciones online de la Liga. Los ordenadores de los participantes simulan la partida. Steam facilita las salas, el transporte entre usuarios y la clasificación. La red de Steam puede elegir una ruta directa o retransmitida.
+
+## Clasificaciones de la primera temporada
+
+El mod creó las dos clasificaciones en Steam para Imperivm (AppID 752580) con autorización del titular. En una segunda sesión se pudieron abrir y leer ambas con la creación desactivada. No se enviaron puntuaciones de prueba.
+
+| Modalidad | Nombre interno | Orden | Formato |
+| --- | --- | --- | --- |
+| 1 contra 1 | `IR_S1_1v1` | Descendente | Numérico |
+| 2 contra 2 | `IR_S1_2v2` | Descendente | Numérico |
+
+Deja `CreateBoards=0` en la sección `[SteamLeague]` de `imperivm-mod.ini`. Si falta esa opción, el mod también deja desactivada la creación. El jugador solo necesita consultar las tablas y enviar sus resultados.
+
+Queda por verificar el envío de puntuaciones al terminar partidas reales con varias cuentas. Esta edición requiere que Steam acepte las escrituras desde el cliente. Si Steam rechaza la consulta o falta una tabla, la búsqueda de esa modalidad queda bloqueada. Si falla el envío del resultado, el mod lo guarda y lo reintenta. Los registros de `Logs/imperivm` permiten distinguir errores de Steam y tablas ausentes.
+
+## Tiempos de la Liga
+
+Hay 30 segundos para aceptar. Tras la aceptación, el anfitrión dispone de hasta 90 segundos para crear la sala. Cuando la sala está registrada, los jugadores tienen 60 segundos para elegir y pulsar **Listo**. Si todos están listos, comienza la cuenta atrás de 5 segundos del juego. El margen para recibir las confirmaciones de Steam solo se aplica a decisiones tomadas a tiempo.
+
+## Turnos coordinados V1.4R en partidas normales
+
+En salas públicas, con contraseña o solo para amigos, el anfitrión puede activar **Juego → Turnos coordinados** antes de pulsar **Listo**. La opción empieza desactivada en cada sala. Si cambia, los invitados deben confirmar de nuevo y el inicio espera a que todos reciban el ajuste. Se necesitan al menos dos jugadores humanos y la misma compilación. Al comenzar, buscad el aviso «Turnos coordinados activos». El creador conserva la sala y el juego elige quién organiza las órdenes cada 120 ms.
+
+Las órdenes tardías pasan al siguiente turno disponible. Si un invitado se retrasa, su equipo intenta recuperar el ritmo sin saltarse turnos. Si sigue con 128 turnos pendientes de confirmar al publicar el siguiente, queda fuera de esa partida y no puede volver a entrar. El límite se mide en turnos pendientes. Un bloqueo del coordinador todavía puede afectar a todo el grupo.
+
+En Liga, torneos, partidas guardadas, LAN y partidas con un único humano se conserva el sistema de turnos anterior. Los cinco minutos para reconectar en Liga siguen vigentes. En el código fuente, consulta `docs/coordinated-turns.md` para ver cómo probarlo.
+
+## Prueba local
+
+Al iniciar el ejecutable directamente en desarrollo, Steam necesita saber qué aplicación está probando. La [guía de inicialización de Valve](https://partner.steamgames.com/doc/sdk/api) describe el archivo local `steam_appid.txt` junto a `gbr.exe`. Para esta prueba contiene únicamente `752580`. La carpeta de trabajo ha de ser la del juego. Se necesita Steam abierto con una cuenta que tenga licencia. El archivo de desarrollo queda fuera del ZIP de distribución.
+
+## Prueba con varias cuentas
+
+- Instalar exactamente la misma DLL y el mismo contenido en dos equipos. Para 2 contra 2 se requieren cuatro equipos y cuentas distintas.
+- Comprobar el nombre de Steam, la tabla global y la de amigos en cada modalidad. Una cuenta nueva comienza con 1.000 puntos y aparece en la tabla tras puntuar.
+- Iniciar una búsqueda simultánea. Rechazar una propuesta y dejar que caduque otra. Ninguna debe cambiar la Gloria.
+- Volver a buscar, aceptar todos, elegir civilización y color, pulsar Listo y comprobar que el mapa y los equipos coinciden. Al terminar, comparar los resultados y volver a abrir el juego.
+- Probar una reconexión antes de cinco minutos y terminar la partida. En otra, dejar vencer el plazo con el juego cerrado. Volver a abrir la misma copia con la misma cuenta y comprobar que la derrota se registra una sola vez, incluso tras otro reinicio.
+- Abrir el mapa con Espacio, mover el ratón al lado contrario y volver con Espacio. Comprobar que se conserva la posición y el zoom. Repetir con un solo clic izquierdo sobre terreno vacío para bajar al punto elegido.
+- Desde la vista cenital, seleccionar un foro, un fortín, una aldea, una puerta, una muralla. Comprobar que la vista sigue abierta y la selección se actualiza al cambiar de objetivo. Hacer doble clic en el mismo objetivo para bajar al terreno. Un clic sobre una tropa baja al terreno sin seleccionarla. Probar también una orden pendiente con destino en suelo vacío.
+- Comprobar a 1600 × 900 y 2560 × 1440 que el terreno llega a ambos lados, que se ven las cuatro esquinas y que los contornos, los tiempos y las conexiones de suministro coinciden con los edificios.
+- Probar Ctrl + rueda, la rueda sola para los héroes y una cadena de órdenes con Mayús. Revisar que se marcan los destinos sin unirlos con una línea amarilla y que el aviso de hambre sigue a la unidad afectada.
+
+## Reglas y límites
+
+Las [salas de Steam](https://partner.steamgames.com/doc/features/multiplayer/matchmaking) separan las colas por modalidad, compilación y contenido. Al principio se buscan rivales a 200 puntos o menos. El margen se amplía cada 20 segundos y se abre por completo a los dos minutos. En 2 contra 2 el jugador de mayor puntuación se empareja con el de menor puntuación.
+
+El cálculo usa Elo con factor 32, media de equipo y mínimo de cero puntos. Se descartan desincronizaciones e informes incompatibles con la sala, los participantes o el contenido. El juego conserva hasta 500 partidas por modalidad y equipo, separadas por cuenta. La clasificación global de Steam es independiente de ese historial.
+
+Una desconexión da cinco minutos para volver a la partida. Reiniciar el juego no amplía el plazo. Si vence mientras el juego está cerrado, el mod procesa la derrota al volver a abrir la misma copia con la misma cuenta. Si el juego se cierra de golpe, el plazo se calcula desde el último guardado de la partida en curso, que se actualiza aproximadamente cada 30 segundos. Un informe incompleto o una partida guardada con la versión anterior no generan por sí solos una derrota automática.
+
+Los envíos pendientes bloquean nuevas búsquedas de esa modalidad hasta que se resuelvan. Si el jugador nunca vuelve a abrir esa copia, ningún servidor independiente puede enviar la derrota en su nombre.
+
+La [actualización de puntuaciones](https://partner.steamgames.com/doc/api/ISteamUserStats#UploadLeaderboardScore) utiliza el valor absoluto para admitir tanto victorias como derrotas. Cada envío vuelve a leer los resultados de esa cuenta y comprueba el identificador de partida antes y después de escribir. Esto evita duplicados accidentales. No garantiza que los participantes envíen resultados veraces ni que ambas cuentas se actualicen a la vez.
+
+Las pruebas automatizadas simulan Steam. Esta versión no migra cuentas o puntos previos, ni incluye torneos, invitaciones de dúo, sanciones centralizadas o un servicio de arbitraje.
