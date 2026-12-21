@@ -16,6 +16,19 @@ struct SeatMember {
 	int number = 0;
 };
 
+struct MatchSeatNumbers {
+	int local = -1;
+	int number[8] = {};
+};
+
+struct MatchSeatIds {
+	uint64_t id[8] = {};
+	uint64_t For(int player) const { return player >= 0 && player < 8 ? id[player] : 0; }
+};
+
+// Only unambiguous room numbers identify other players in the UI. A nickname is never proof of membership.
+MatchSeatIds MatchSeatSteamIds(const MatchSeatNumbers &seats, const std::vector<SeatMember> &members, uint64_t ownId);
+
 // The SteamID of a seat that is not this computer's: the member with the seat's room number, or else the one member with its name (whole,
 // then a prefix of 8 or more letters). Never this computer's id nor one already taken, and only one of `allowed` when it is not empty (the
 // ranked ticket's players). 0 when none fits.

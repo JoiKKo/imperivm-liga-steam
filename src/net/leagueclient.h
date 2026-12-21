@@ -84,6 +84,7 @@ struct LeagueMatchInfo {
 	bool team = false;
 	// Steam id and name of the room's members, to tell who is who among the game's players.
 	std::vector<std::pair<uint64_t, std::string>> members;
+	bool war = false;
 };
 
 // On the game thread, every few seconds while this computer plays an online game (never as a spectator): starts recording it, or

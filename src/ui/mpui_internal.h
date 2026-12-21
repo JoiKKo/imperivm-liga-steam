@@ -4,8 +4,13 @@
 #pragma once
 #include "ui/emojipanel.h"
 #include "ui/fullscreen.h"
+#include "ui/brandart.h"
 #include "ui/scrollpane.h"
 #include "ui/widgets.h"
+#include "core/clanroster.h"
+#include "core/clandirectory.h"
+#include "core/warclans.h"
+#include "core/warhistory.h"
 #include "core/transferrate.h"
 #include "mods/downloads.h"
 #include <functional>
@@ -14,6 +19,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <atomic>
 #include <cstdint>
@@ -72,6 +78,10 @@ enum Action {
 	kGSpeedSlider, kTransferOpen, kTransferChoose, kTransferRetry, kGRequestReady,
 	// The panel of emojis and gestures over the room's chat: open or close it, and one of each.
 	kEmojiOpen, kEmojiClose, kEmojiTab, kEmojiPick, kEmojiForget,
+	kClans, kFieldClanTag, kFieldClanAccount, kClanSave, kClanMember, kClanAcademy, kClanRemove, kClanPick, kClanCopyId,
+	kWarOpen, kWarAcademy, kWarApply, kWarOff, kWarRefresh,
+	kWarHistory, kWarDetail, kWarHistoryBack, kWarOlder, kWarNewer, kWarLatest,
+	kWarScreenshot, kWarReplay, kWarMapZoom,
 };
 
 typedef int(__cdecl *HostGame_t)(int, unsigned, int);
@@ -108,10 +118,10 @@ struct JoinFlowState {
 	bool nameSwapPending = false;
 };
 extern JoinFlowState g_flow;
-enum View { kViewList, kViewRanked, kViewCreate, kViewTournaments };
+enum View { kViewList, kViewRanked, kViewCreate, kViewTournaments, kViewClans, kViewWar };
 
 enum Field { kNoField, kChatField, kNameField, kPassField, kJoinPassField, kSearchField, kPickSearchField, kRoomNameField, kTourneyField, kCupNameField, kCupDescriptionField, kCupCodeField, kRankedField,
-	kTeamNameField, kTeamSearchField, kCupTimeField, kSetupNameField };
+	kTeamNameField, kTeamSearchField, kCupTimeField, kSetupNameField, kClanTagField, kClanAccountField };
 
 enum { kPredTeam, kPredRace, kPredAi, kPredReady, kPredOptSel, kPredOptVal, kPredColor };
 
@@ -310,7 +320,44 @@ struct SetupApply {
 	std::map<int, int> tried;
 };
 
+struct WarFilePanel {
+	unsigned request = 0;
+	bool error = false, zoom = false;
+	std::string notice;
+	std::shared_ptr<const Picture> picture;
+};
+
+struct WarHistoryPanel {
+	WarFilePanel file;
+	bool open = false, loading = false;
+	unsigned request = 0;
+	uint64_t leader = 0;
+	int detail = -1;
+	std::string tag, error;
+	std::vector<int64_t> cursors;
+	WarHistory page;
+};
+
+struct ClanPanel {
+	uint64_t me = 0;
+	Clan clan;
+	WarHistoryPanel history;
+	std::string tag, account, notice;
+	bool error = false, unreadable = false, loading = false;
+	unsigned request = 0;
+};
+
+struct WarPanel {
+	std::shared_ptr<const ClanDirectory> directory;
+	uint64_t me = 0;
+	bool enabled = false, academy = false, loading = false;
+	std::string error;
+	unsigned request = 0;
+};
+
 struct State {
+	WarPanel war, warDraft;
+	ClanPanel clans;
 	bool open = false;
 	int view = kViewList;
 	int filter = 0;
@@ -629,6 +676,7 @@ extern ListGeom g_optGeomOut;
 const int kDropRows = 12;
 // Every pane of the multiplayer screens, one id each: their scrolls share State::scrolls. Clear of the tournament bars (kBarList and up).
 constexpr int kPaneLobbyRooms = ui::kPaneIdBase + 0x20, kPaneRoomTable = ui::kPaneIdBase + 0x21, kPaneLeagueCard = ui::kPaneIdBase + 0x22,
+			  kPaneWarRoster = ui::kPaneIdBase + 0x24, kPaneWarGames = ui::kPaneIdBase + 0x26, kPaneWarPlayers = ui::kPaneIdBase + 0x27,
 			  kPaneTourneyAccount = ui::kPaneIdBase + 0x30;
 constexpr int kPaneGuideKeeps = ui::kPaneIdBase + 0x40, kPaneGuideWay = ui::kPaneIdBase + 0x41, kPaneGuideGlory = ui::kPaneIdBase + 0x42,
 			  kPaneGuideFair = ui::kPaneIdBase + 0x43, kPaneGuideSeasons = ui::kPaneIdBase + 0x44;
@@ -743,6 +791,19 @@ void PaintPassPrompt(Painter &p, const State &st);
 void PaintList(Painter &p, const State &st);
 void PaintRanked(Painter &p, const State &st);
 void PaintCreate(Painter &p, const State &st);
+void PaintClans(Painter &p, const State &st);
+void PaintClanRoster(Painter &p, const State &st, const Clan &clan, int x, int y, int w, int h, bool editable);
+void ClanAction(int action, int arg);
+void WarHistoryAction(int action, int arg);
+void PaintWarHistory(Painter &p, const State &st);
+void RequestWarHistory();
+void RequestWarFile(bool replay);
+void PaintWar(Painter &p, const State &st);
+void WarAction(int action);
+void RequestWarDirectory();
+void RequestClanEdit(int action);
+void ClanFrame();
+bool PrepareWarRoom(OnlineCreateSettings &settings);
 // The first visit to Ranked or Tournaments of a player who is not linked offers to link the account (see LeagueOfferLinkNow).
 void OfferLink();
 // The offer is on screen: over Ranked or Tournaments, outside a room, while the account is still not linked.

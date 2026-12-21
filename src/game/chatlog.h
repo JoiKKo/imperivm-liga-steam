@@ -27,6 +27,7 @@ struct ChatEntry {
 	uint32_t rgb = 0xe8d8a0;
 	// The player a private line went to, for the lines the local player sent.
 	std::string toName;
+	int toPlayer = -1;
 	std::string text;
 	bool location = false;
 	// Where the line points, in the map's pixels, when it has a location.

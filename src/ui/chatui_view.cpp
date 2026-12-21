@@ -127,6 +127,7 @@ COLORREF TagColor(int scope) { return scope == kChatAllies ? kAllies : scope == 
 
 struct Measured {
 	int clockX = 0, tagX = 0, laurelX = 0, nameX = 0, badgeX = 0, toX = 0, pinX = 0, textX = 0, indent = 0;
+	int nameLimit = -1, toLimit = -1;
 	std::wstring clock, tag, name, to;
 	bool note = false;
 	bool local = false;
@@ -146,7 +147,7 @@ int WidthOf(HDC dc, HFONT font, const std::wstring &t, float s)
 	return static_cast<int>(ui::LineWidth(dc, t) / s + 0.99f);
 }
 
-Measured Measure(Painter &p, const Line &l)
+Measured Measure(Painter &p, const Line &l, int textRight)
 {
 	Measured m;
 	m.clock = W(l.clock);
@@ -175,13 +176,21 @@ Measured Measure(Painter &p, const Line &l)
 		x += kLaurel + kLaurelGap;
 	}
 	m.nameX = x;
-	x += WidthOf(p.dc, g_f.name, m.name, p.s);
+	const int nameW = WidthOf(p.dc, g_f.name, m.name, p.s);
+	const int toW = m.to.empty() ? 0 : WidthOf(p.dc, g_f.name, m.to, p.s);
+	// Two tagged names in a whisper can fill the line. Keep room for the badge, the pin and the start of the message.
+	const int available = std::max(0, textRight - x - (l.badge.Shown() ? kBadgeGap + kBadge : 0) - (l.location ? kIcon + 2 * kIconGap : 0) - 50);
+	if (nameW + toW > available) {
+		m.nameLimit = std::min(nameW, available - std::min(toW, available / 2));
+		m.toLimit = available - m.nameLimit;
+	}
+	x += m.nameLimit < 0 ? nameW : m.nameLimit;
 	if (l.badge.Shown()) {
 		m.badgeX = x + kBadgeGap;
 		x += kBadgeGap + kBadge;
 	}
 	m.toX = x;
-	if (!m.to.empty()) x += WidthOf(p.dc, g_f.name, m.to, p.s);
+	x += m.toLimit < 0 ? toW : m.toLimit;
 	if (l.location) {
 		const Extent e = ExtentOf(PingOrnament(std::max(0, PingOf(l))));
 		m.pinX = x + kIconGap - static_cast<int>(e.left * kIcon + 0.5);
@@ -199,21 +208,32 @@ Measured Measure(Painter &p, const Line &l)
 // Over the bare map a line needs a full outline to read on grass, roads and snow alike; on the panel a shadow is enough.
 bool g_outline = false;
 
-void ShadowLine(Painter &p, int x, int y, const std::wstring &t, COLORREF c)
+void ShadowLine(Painter &p, int x, int y, const std::wstring &t, COLORREF c, int limit = -1)
 {
-	RECT r = p.R(x, y, 400, kRowH);
+	if (!limit) return;
+	RECT r = p.R(x, y, limit < 0 ? 400 : limit, kRowH);
 	const bool emojis = emojitext::Any(t);
+	// DrawLine paints emojis separately from the text and does not apply DT_END_ELLIPSIS.
+	std::wstring shortened;
+	if (emojis && limit > 0 && LineWidth(p.dc, t) > r.right - r.left) {
+		const int room = r.right - r.left - LineWidth(p.dc, L"\u2026");
+		if (room < 0) return;
+		shortened = t.substr(0, LineFit(p.dc, t, room));
+		if (LineWidth(p.dc, shortened) > room) shortened.clear();
+		shortened += L'\u2026';
+	}
+	const std::wstring &shown = shortened.empty() ? t : shortened;
 	// The letters keep their place: a gesture, taller, goes over them and under them (RowTall leaves the room).
-	if (emojis) OffsetRect(&r, 0, -(LineTall(p.dc, t) - LineTall(p.dc, std::wstring())) / 2);
+	if (emojis) OffsetRect(&r, 0, -(LineTall(p.dc, shown) - LineTall(p.dc, std::wstring())) / 2);
 	const auto draw = [&](int dx, int dy, COLORREF color) {
 		RECT q = r;
 		OffsetRect(&q, dx, dy);
 		if (emojis) {
-			DrawLine(p.dc, q, t, color, dx || dy);
+			DrawLine(p.dc, q, shown, color, dx || dy);
 			return;
 		}
 		SetTextColor(p.dc, color);
-		DrawTextW(p.dc, t.c_str(), static_cast<int>(t.size()), &q, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+		DrawTextW(p.dc, t.c_str(), static_cast<int>(t.size()), &q, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | (limit < 0 ? DT_NOCLIP : DT_END_ELLIPSIS));
 	};
 	if (g_outline) {
 		const int around[][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {1, 1}, {-1, -1}, {1, -1}, {-1, 1}};
@@ -260,7 +280,7 @@ Layout Plan(Painter &p, const View &v, int widthDesign, int heightDesign)
 	const int textRight = L.w - kPad - (v.typing ? 6 : 0);
 	for (size_t i = 0; i < v.lines.size(); i++) {
 		const Line &l = v.lines[i];
-		L.measured.push_back(Measure(p, l));
+		L.measured.push_back(Measure(p, l, textRight));
 		const Measured &m = L.measured.back();
 		SelectObject(p.dc, g_f.text);
 		if (l.local && l.localKind != kLocalText && l.localKind != kLocalGame) {
@@ -407,9 +427,9 @@ void PaintRow(Painter &p, const View &v, const Layout &L, int r, int y)
 	if (l.patron != PatronTier::None) DrawPatron(p, m.laurelX, y + (kRowH - kLaurel) / 2, kLaurel, m.laurelX, y, 0, 0, std::string(), l.patron, DT_LEFT);
 	SelectObject(p.dc, g_f.name);
 	const COLORREF nameColor = Readable(l.color);
-	ShadowLine(p, m.nameX, y, m.name, nameColor);
+	ShadowLine(p, m.nameX, y, m.name, nameColor, m.nameLimit);
 	if (l.badge.Shown()) DrawLeagueBadge(p, m.badgeX, y + (kRowH - kBadge) / 2, kBadge, l.badge);
-	if (!m.to.empty()) ShadowLine(p, m.toX, y, m.to, kPrivate);
+	if (!m.to.empty()) ShadowLine(p, m.toX, y, m.to, kPrivate, m.toLimit);
 	// With the chat open, the mark and its line's text take the view to its place: lit and underlined under the mouse.
 	const bool goTo = l.location && L.typing && l.atX >= 0 && l.atY >= 0 && l.atX < 0x8000 && l.atY < 0x10000;
 	const int textEnd = m.textX + WidthOf(p.dc, g_f.text, row.text, p.s);

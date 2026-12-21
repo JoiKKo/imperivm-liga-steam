@@ -24,6 +24,26 @@ void TheAddressGivesTheRoomNumberInBothOrders()
 	CHECK_EQ(RoomNumberOfAddress(0u), 0);
 }
 
+void MatchTagsRequireUniqueSeatsAndSteamIds()
+{
+	const std::vector<SeatMember> members = {{kMe, "Marcus", 1}, {kA, "Marcus", 2}, {kB, "Marcus", 3}};
+	MatchSeatNumbers seats{2, {3, 2, 0, 1, 4}};
+	const MatchSeatIds ids = MatchSeatSteamIds(seats, members, kMe);
+	CHECK_EQ(ids.For(0), kB);
+	CHECK_EQ(ids.For(1), kA);
+	CHECK_EQ(ids.For(2), kMe);
+	for (int i : {-1, 3, 4, 5, 8, 15}) CHECK_EQ(ids.For(i), 0ull);
+	CHECK_EQ(MatchSeatSteamIds(seats, members, kC).For(2), 0ull);
+	CHECK_EQ(MatchSeatSteamIds({}, members, kMe).For(2), 0ull);
+	seats.number[5] = 2;
+	CHECK_EQ(MatchSeatSteamIds(seats, members, kMe).For(1), 0ull);
+	auto duplicate = members;
+	duplicate.push_back({kC, "Other", 3});
+	CHECK_EQ(MatchSeatSteamIds(seats, duplicate, kMe).For(0), 0ull);
+	duplicate.back() = {kB, "Other", 9};
+	CHECK_EQ(MatchSeatSteamIds(seats, duplicate, kMe).For(0), 0ull);
+}
+
 void TheRoomNumberWinsOverTheName()
 {
 	const std::vector<SeatMember> members = {{kMe, "Gladiator", 1}, {kA, "Gladiator_2", 2}, {kB, "Gladiator", 3}};
@@ -80,6 +100,7 @@ void AReportIsTriedAgainOnlyWhenItMayStillGo()
 int main()
 {
 	TheAddressGivesTheRoomNumberInBothOrders();
+	MatchTagsRequireUniqueSeatsAndSteamIds();
 	TheRoomNumberWinsOverTheName();
 	NeverThisPlayersIdNorOneTaken();
 	APrefixCountsOnlyWithOneCandidate();

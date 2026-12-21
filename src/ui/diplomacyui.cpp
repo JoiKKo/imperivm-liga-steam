@@ -11,8 +11,10 @@
 #include "game/chat.h"
 #include "game/diplomacy.h"
 #include "game/diplomacyrules.h"
+#include "ui/clans.h"
 #include "ui/diplomacyui_view.h"
 #include "ui/fullscreen.h"
+#include "ui/matchseats.h"
 #include "ui/modui.h"
 #include "ui/mpui.h"
 #include "ui/widgets.h"
@@ -159,9 +161,10 @@ void DiplomacyUiGameTick()
 	fresh.bar = g_s.view.bar;
 	fresh.alliedVictory = state.alliedVictory;
 	fresh.locked = state.locked;
+	const MatchSeatIds seats = ReadMatchSeats();
 	for (const DiplomacyRow &row : state.rows) {
 		Card c;
-		c.name = row.name;
+		c.name = row.ai ? row.name : ClanDisplayName(seats.For(row.player), row.name);
 		c.rgb = row.rgb;
 		c.ai = row.ai;
 		c.team = row.team;

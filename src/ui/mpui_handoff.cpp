@@ -156,6 +156,7 @@ void CancelHostRoomReconnect(State &st)
 
 bool CanTransferHost(const State &st)
 {
+	if (IsWarClans(st.room.info.mode)) return false;
 	const GameRoomSnapshot &g = st.game;
 	if (!st.room.id || !st.room.owner || !g.active || !g.host || !g.online || g.busy || g.picker || g.optionsLocked ||
 		LocalReady(g) || st.inOnlineGame || st.setupApply.on || !st.room.transfer.key.empty() || st.room.members.size() < 2 ||

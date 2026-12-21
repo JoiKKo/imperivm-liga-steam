@@ -165,6 +165,7 @@ static ui::BackdropId MultiplayerBackdrop(const State &st, bool hiddenRoom)
 		const auto &queue = st.ranked.resultOpen ? v.result.game.queue : v.queue;
 		return LeagueQueueIsTeam(queue) ? BackdropId::Teams : BackdropId::Duel;
 	}
+	if (st.view == kViewClans || st.view == kViewWar) return BackdropId::Teams;
 	return st.view == kViewCreate ? BackdropId::Create : BackdropId::Rooms;
 }
 
@@ -343,6 +344,16 @@ void MpUiDraw(uint32_t *buf, int w, int h)
 		}
 		const std::string name = SteamOnlinePlayerName();
 		g_s.player = name.empty() ? "Player" : name;
+		ClanFrame();
+		if (g_s.view == kViewClans && g_s.clans.me != SteamOwnId()) {
+			g_s.focus = kNoField;
+			ClanAction(kClans, 0);
+		}
+		if (g_s.view == kViewWar && g_s.warDraft.me != SteamOwnId()) {
+			g_s.war = {};
+			g_s.view = kViewCreate;
+			WarAction(kWarOpen);
+		}
 		if (g_s.ready && (!g_s.room.id || RoomAway(g_s)) && GetTickCount() - g_s.lastRefresh > 15000) {
 			g_s.lastRefresh = GetTickCount();
 			SteamRefreshLobbies();

@@ -22,10 +22,12 @@
 #include "net/steamnet.h"
 #include "ui/battlesui.h"
 #include "ui/chatui_view.h"
+#include "ui/clans.h"
 #include "ui/keycaps.h"
 #include "ui/conquestui.h"
 #include "ui/controlsui.h"
 #include "ui/gamemenuui.h"
+#include "ui/matchseats.h"
 #include "ui/modui.h"
 #include "ui/mpui.h"
 #include "ui/optionsui.h"
@@ -53,6 +55,8 @@ struct State {
 	ChatRecall recall;
 	ChatMatch match;
 	DWORD matchRead = 0;
+	MatchSeatIds seats;
+	DWORD seatsRead = 0;
 	std::vector<ChatEntry> lines;
 	uint32_t serial = 0;
 	Painted painted;
@@ -797,8 +801,8 @@ Line LineOf(const ChatEntry &e, int alpha)
 	l.serial = e.serial;
 	l.clock = ChatClock(e.clockMs);
 	l.scope = e.scope;
-	l.name = e.name;
-	l.toName = e.toName;
+	l.name = ClanDisplayName(g_s.seats.For(e.sender), e.name);
+	l.toName = ClanDisplayName(g_s.seats.For(e.toPlayer), e.toName);
 	l.text = WithFewGestures(e.text);
 	l.color = ColorOf(e.rgb);
 	l.location = e.location;
@@ -865,12 +869,13 @@ void ChatUiGameTick()
 	ChatGameTick();
 	if (!ChatFloating()) return;
 	const DWORD now = GetTickCount();
-	bool read = false, open = false;
+	bool read = false, open = false, readSeats = false;
 	uint32_t serial = 0;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
 		open = g_s.open;
 		read = open || now - g_s.matchRead >= kReadEveryMs;
+		readSeats = now - g_s.seatsRead >= kReadEveryMs;
 		serial = g_s.serial;
 	}
 	const bool readBadges = now - g_badgesAt >= kBadgesEveryMs;
@@ -884,8 +889,11 @@ void ChatUiGameTick()
 	std::vector<ChatEntry> lines;
 	const bool newLines = fresh != serial;
 	if (newLines) lines = ChatLogLines();
+	read = read || newLines;
 	ChatMatch m;
 	if (read) m = ChatReadMatch();
+	readSeats = read && (readSeats || newLines || !m.playing);
+	const MatchSeatIds seats = readSeats && m.playing ? ReadMatchSeats() : MatchSeatIds{};
 	const bool other = open && OtherScreenOpen();
 	std::lock_guard<std::mutex> lock(g_lock);
 	if (readBadges) {
@@ -900,6 +908,10 @@ void ChatUiGameTick()
 	const ChatTarget current = g_s.target >= 0 && g_s.target < static_cast<int>(g_s.targets.size()) ? g_s.targets[g_s.target] : ChatTarget();
 	g_s.match = m;
 	g_s.matchRead = now;
+	if (readSeats) {
+		g_s.seats = seats;
+		g_s.seatsRead = m.playing ? now : 0;
+	}
 	if (!m.onScreen) g_s.chosenSet = false;
 	if (g_s.open && (!m.playing || other)) {
 		LogD("ui", "chat: bar closed (%s)", other ? "another screen opened" : "the match is no longer on screen");
@@ -933,17 +945,18 @@ bool ChatUiNeedsDraw()
 }
 
 // Over each mark, who made it, in their colour.
-void DrawMarkLabels(uint32_t *buf, int w, int h)
+void DrawMarkLabels(uint32_t *buf, int w, int h, const MatchSeatIds &seats)
 {
 	for (const ChatMarkLabel &l : ChatMarkLabels()) {
 		// Over the mark's icon, which stands on its point.
-		PaintMarkName(buf, w, h, l.x, l.y - static_cast<int>(30 * std::max(0.85f, std::min(1.3f, h / 880.0f))), l.name, ColorOf(l.rgb));
+		const std::string name = ClanDisplayName(seats.For(l.sender), l.name);
+		PaintMarkName(buf, w, h, l.x, l.y - static_cast<int>(30 * std::max(0.85f, std::min(1.3f, h / 880.0f))), name, ColorOf(l.rgb));
 	}
 }
 
 void ChatUiDraw(uint32_t *buf, int w, int h)
 {
-	DrawMarkLabels(buf, w, h);
+	MatchSeatIds seats;
 	View v;
 	bool menu = false;
 	PingMenuView menuView;
@@ -951,6 +964,7 @@ void ChatUiDraw(uint32_t *buf, int w, int h)
 		std::lock_guard<std::mutex> lock(g_lock);
 		const State &s = g_s;
 		if (!s.match.onScreen) return;
+		seats = s.seats;
 		g_frameW = w;
 		g_frameH = h;
 		const DWORD now = GetTickCount();
@@ -996,7 +1010,7 @@ void ChatUiDraw(uint32_t *buf, int w, int h)
 			const ChatTarget &t = shownTarget;
 			v.targetScope = t.kind == kTargetAllies ? kChatAllies : t.kind == kTargetAll ? kChatAll : kChatPrivate;
 			if (const ChatPlayer *p = t.kind == kTargetPlayer ? PlayerOf(s.match, t.player) : nullptr) {
-				v.targetName = p->name;
+				v.targetName = ClanDisplayName(seats.For(p->index), p->name);
 				v.targetColor = ColorOf(p->rgb);
 			}
 		}
@@ -1013,6 +1027,7 @@ void ChatUiDraw(uint32_t *buf, int w, int h)
 		v.ownRgb = s.match.localRgb;
 		g_s.drawn = at;
 	}
+	DrawMarkLabels(buf, w, h, seats);
 	v.mouseX = g_mouseX;
 	v.mouseY = g_mouseY;
 	if (v.typing || !v.lines.empty()) {

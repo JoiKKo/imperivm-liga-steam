@@ -27,6 +27,7 @@ inline const char *RoomExclusion(const OnlineRoom &room)
 	// Password-protected games use public visibility. The Steam join flow
 	// checks access before this point. Tournament rooms can also be public.
 	if (!info.leagueTag.empty() || info.dropAi) return "league or tournament rules";
+	if (info.mode.rfind("WAR CLANS ", 0) == 0) return "clan war";
 	if (info.visibility != 0 && info.visibility != 1) return "unlisted room";
 	if (!info.saveName.empty()) return "saved game";
 	if (room.contentSync) return "content sync";

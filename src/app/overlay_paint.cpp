@@ -115,14 +115,14 @@ struct Pen {
 		ExtTextOutW(dc, left, y + (h - LineHeight(f)) / 2, 0, nullptr, t.c_str(), static_cast<UINT>(t.size()), nullptr);
 		return w;
 	}
-	// The same, cut with "…" to `maxW`.
-	int TextFit(int x, int y, int h, std::wstring t, HFONT f, COLORREF c, int maxW) const
+	// A clan tag can use several fallback fonts. DrawTextW fits the actual glyphs inside the column.
+	void TextFit(int x, int y, int h, const std::wstring &t, HFONT f, COLORREF c, int maxW) const
 	{
-		if (Width(t, f) > maxW) {
-			while (!t.empty() && Width(t + L"…", f) > maxW) t.pop_back();
-			t += L"…";
-		}
-		return Text(x, y, h, t, f, c);
+		if (maxW <= 0) return;
+		SelectObject(dc, f);
+		SetTextColor(dc, c);
+		RECT r = {x, y, x + maxW, y + h};
+		DrawTextW(dc, t.c_str(), static_cast<int>(t.size()), &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	}
 	int LineHeight(HFONT f) const
 	{

@@ -458,7 +458,10 @@ ChatEntry EntryOf(const RawChat &c)
 	e.sender = c.sender;
 	e.name = c.name;
 	e.rgb = c.rgb;
-	if (e.scope == kChatPrivate && c.own && to >= 0 && to < kSlots) e.toName = c.names[to];
+	if (e.scope == kChatPrivate && c.own && to >= 0 && to < kSlots) {
+		e.toName = c.names[to];
+		e.toPlayer = to;
+	}
 	// Who watches sees every side's lines: an allies or private line names the players it went to.
 	if (c.watching && e.scope != kChatAll) {
 		for (int i = 0; i < kSlots; i++) {
@@ -724,6 +727,7 @@ void UpdateMarkLabels()
 			if (l.x < m.viewLeft || l.x >= m.viewRight || l.y < m.viewTop || l.y >= m.viewBottom) continue;
 			l.name = p.name;
 			l.rgb = p.rgb;
+			l.sender = mark.sender;
 			labels.push_back(l);
 		}
 	}
