@@ -24,6 +24,8 @@ inline constexpr uintptr_t kSelectionAdd = 0x005b9170;
 inline constexpr uintptr_t kSelectionRevalidate = 0x005b9560;
 inline constexpr uintptr_t kSelectionAddAll = 0x005b9610;
 inline constexpr uintptr_t kLoadGameInfoFromFile = 0x005bf560;
+// Return from CLocalizationDB::Format in the live HUD clock, distinct from the statistics dialog.
+inline constexpr uintptr_t kHudClockFormatted = 0x005cc2ef;
 // CSelectionManager::UpdateBarsVisibility (__fastcall manager).
 inline constexpr uintptr_t kUpdateBarsVisibility = 0x005e1690;
 // PlayObjectSelectSound (__cdecl object).

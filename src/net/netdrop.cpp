@@ -29,6 +29,7 @@
 #include "core/leagueteam.h"
 #include "core/uiport.h"
 #include "game/gamelayout.h"
+#include "game/gamespeed.h"
 #include "game/gamestats.h"
 #include "net/steamnet.h"
 
@@ -243,6 +244,11 @@ char *__cdecl HookLocFormat(void *db, char *out, const char *key, ...)
 	}
 	reinterpret_cast<LocFormatV_t>(addr::kLocFormatV)(db, nullptr, "", out, key, args);
 	va_end(args);
+	if (reinterpret_cast<uintptr_t>(_ReturnAddress()) == addr::kHudClockFormatted) {
+		const char *game = *reinterpret_cast<const char *const *>(addr::kGame);
+		// The clock's 1024-byte buffer is shared by the two shadow passes and the foreground.
+		if (game) gamespeed::AppendToClock(out, 1024, Field<int>(game, layout::kGameSpeed));
+	}
 	return out;
 }
 

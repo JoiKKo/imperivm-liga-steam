@@ -26,7 +26,8 @@ constexpr size_t kStringBuffer = 4, kStringSize = 0x14, kStringCapacity = 0x18;
 // CSelectionManager: a command waiting for a target takes the next left click.
 constexpr size_t kManagerArmed = 0x11c;
 
-// CVXGame: its clock in ms, the local player and the 16 players.
+// CVXGame: the live pace (1000 = real time), its clock in ms, the local player and the 16 players.
+constexpr size_t kGameSpeed = 0x1244;
 constexpr size_t kGameClock = 0x1258, kGameLocalPlayer = 0x12c8, kGamePlayers = 0x12cc, kPlayerSize = 800;
 constexpr int kPlayerCount = 16;
 

@@ -11,6 +11,7 @@
 
 #include "core/logcore.h"
 #include "core/version.h"
+#include "game/gamespeed.h"
 #ifdef IMPERIVM_STEAM_LEAGUE
 #include "i18n/tr.h"
 #include "mods/steamupdate.h"
@@ -73,8 +74,7 @@ Row Slider(const Values &v, const char *label, int id, int min, int max, const c
 // The game turns its slider into a pace with value * 0x8fd / 100 + 700, where 1000 is the normal speed.
 int GameSpeedPercent(int value)
 {
-	const int percent = (value * 0x8fd / 100 + 700) / 10;
-	return (percent + 2) / 5 * 5;
+	return gamespeed::Percent(value * 0x8fd / 100 + 700);
 }
 
 Row ToggleSlider(const Values &v, const char *label, int toggleId, int id, int min, int max)
