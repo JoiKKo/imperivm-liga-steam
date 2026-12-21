@@ -97,6 +97,8 @@ int seats = 2, refreshed = 0;
 uint32 app = 752580;
 std::vector<uint64> participants;
 std::map<std::string, std::string> meta;
+std::map<uint64, std::map<std::string, std::string>> otherLobbies;
+std::vector<uint64> listed;
 std::map<uint64, std::map<std::string, std::string>> cards;
 bool held = false;
 std::string roomTag;
@@ -114,7 +116,11 @@ unsigned SteamServerSeconds() { return now; }
 void Post(std::function<void()> fn) { fn(); }
 std::string OwnKey() { return "key"; }
 std::string Fnv(const std::string &v) { return "hash[" + v + "]"; }
-std::string Data(uint64 id, const char *key) { return id == actual ? std::string(key) == "irm" ? roomTag : "" : meta[key]; }
+std::string Data(uint64 id, const char *key)
+{
+	if (id == actual) return std::string(key) == "irm" ? roomTag : "";
+	return id == room ? meta[key] : otherLobbies[id][key];
+}
 std::string Name(uint64 id) { return std::to_string(id); }
 void RequestLobbySearch() { refreshed++; }
 bool InLobby(uint64 id, uint64 who) { return id == room && std::find(participants.begin(), participants.end(), who) != participants.end(); }
@@ -168,14 +174,14 @@ void BindSteam()
 		return nextCall++;
 	};
 	S.SteamAPI_ISteamMatchmaking_JoinLobby = [](MM *, uint64 id) {
-		CHECK(id == room);
+		CHECK(id == room || otherLobbies.count(id));
 		return nextCall++;
 	};
 	S.SteamAPI_ISteamMatchmaking_LeaveLobby = [](MM *, uint64 id) {
 		CHECK(id == room);
 		participants.erase(std::remove(participants.begin(), participants.end(), g_steam.me), participants.end());
 	};
-	S.SteamAPI_ISteamMatchmaking_GetLobbyByIndex = [](MM *, int) { return room; };
+	S.SteamAPI_ISteamMatchmaking_GetLobbyByIndex = [](MM *, int index) { return listed.at(index); };
 	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter = [](MM *, const char *key, const char *value, ELobbyComparison) {
 		CHECK(std::string(key) == "irq");
 		CHECK(std::string(value).find("ir-s1-") == 0);
@@ -220,6 +226,8 @@ void ResetWorld()
 {
 	participants.clear();
 	meta.clear();
+	listed = {room};
+	otherLobbies.clear();
 	cards.clear();
 	held = false;
 	roomTag.clear();
@@ -228,7 +236,7 @@ void ResetWorld()
 	CHECK_EQ(int(calls.size()), 0);
 }
 
-void FindMatch(std::vector<Client> &people)
+void FindMatch(std::vector<Client> &people, bool anotherPlaying = false)
 {
 	for (int i = 0; i < seats; i++) {
 		auto &p = people[i];
@@ -241,7 +249,22 @@ void FindMatch(std::vector<Client> &people)
 		CHECK(!SteamQueueCallback(8000000000, 0, nullptr, 0));
 		LobbyMatchList_t list = {};
 		list.m_nLobbiesMatching = (i == 0 ? 0 : 1);
+		if (anotherPlaying) {
+			// A stale list includes the earlier match and its queue before the available lobby.
+			const auto old = room - 20;
+			otherLobbies[old] = {{"irq", q.key}, {"lead", std::to_string(me + 6)}, {"since", std::to_string(q.view.since)},
+				{"glory", "1000"}, {"playing", "1"}, {"irm", "ranked:123"}};
+			otherLobbies[old + 1] = otherLobbies[old];
+			otherLobbies[old + 1].erase("playing");
+			otherLobbies[old + 1].erase("irm");
+			otherLobbies[old + 1]["room"] = std::to_string(old);
+			listed = {old, old + 1, room};
+			list.m_nLobbiesMatching += 2;
+			g_search.loading = true;
+			CHECK(SteamQueueDelayLobbySearch() && !g_search.loading);
+		}
 		Return(q.call, list);
+		CHECK(q.call && calls.at(q.call).target == (!i ? 0 : room));
 		participants.push_back(p.id);
 		if (i == 0) {
 			LobbyCreated_t c = {};
@@ -345,9 +368,79 @@ void PlayOrExpire(int n, bool expire)
 	CHECK(participants.empty());
 }
 
+void ParallelSearch(int n)
+{
+	ResetWorld();
+	seats = n;
+	std::vector<Client> peers(n);
+	FindMatch(peers, true);
+	CHECK(otherLobbies[room - 20]["playing"] == "1");
+	CHECK(otherLobbies[room - 19]["room"] == std::to_string(room - 20));
+	for (auto &p : peers) {
+		p.Load();
+		SteamQueueAnswer(true);
+		p.Save();
+	}
+	for (auto &p : peers) {
+		p.Load();
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Ready && meta["irq"] == "matched");
+		CHECK(shown.matchId != 123 && !shown.room);
+		p.Save();
+	}
+	for (auto &p : peers) {
+		p.Load();
+		SteamQueueLeave();
+	}
+	refreshBrowser = false;
+}
+
+void AsymmetricListing()
+{
+	ResetWorld();
+	seats = 2;
+	Client a;
+	a.id = me;
+	a.Load();
+	SteamQueueJoin("1v1", 1000, 0, 0);
+	g_search.loading = true;
+	g_search.loadingSince = GetTickCount() - 1500;
+	SteamQueueTick();
+	CHECK(!g_search.loading && q.call);
+	Return(q.call, LobbyMatchList_t{});
+	participants.push_back(me);
+	LobbyCreated_t c = {};
+	c.m_eResult = k_EResultOK;
+	c.m_ulSteamIDLobby = room;
+	Return(q.call, c);
+	const auto other = room + 1;
+	otherLobbies[other] = meta;
+	otherLobbies[other]["lead"] = std::to_string(me + 1);
+	listed = {other};
+	for (int i = 0; i < 3; ++i) {
+		CHECK(q.lobby == room && !q.call);
+		Matches(1);
+	}
+	CHECK(!q.lobby && !q.call && participants.empty());
+	Matches(1);
+	CHECK(q.call && calls.at(q.call).target == other);
+	LobbyEnter_t e = {};
+	e.m_EChatRoomEnterResponse = k_EChatRoomEnterResponseFull;
+	Return(q.call, e);
+	CHECK(q.skipUntil.count(other) && q.view.phase == Phase::Searching);
+	Matches(1);
+	CHECK(q.call && calls.at(q.call).operation == Operation::Create);
+	SteamQueueLeave();
+	Return(calls.begin()->first, c);
+	refreshBrowser = false;
+}
+
 void QueueSimulation()
 {
 	BindSteam();
+	ParallelSearch(2);
+	ParallelSearch(4);
+	AsymmetricListing();
 	PlayOrExpire(2, false);
 	PlayOrExpire(4, false);
 	PlayOrExpire(2, true);
