@@ -672,7 +672,7 @@ void UpdaterMenuReached()
 		}).detach();
 	}
 	if (!g_rolledBack.empty()) {
-		UiToast(TrFmt("Version %s of Imperivm Resurrected failed to start: the previous one has been restored. Restart the game.", {g_rolledBack}), true);
+		UiToast(TrFmt("Version %s of Imperivm Liga Steam failed to start: the previous one has been restored. Restart the game.", {g_rolledBack}), true);
 		IniSet("Removed", "");
 		g_rolledBack.clear();
 	}

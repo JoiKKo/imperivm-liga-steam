@@ -23,9 +23,25 @@ Deja `CreateBoards=0` en la sección `[SteamLeague]` de `imperivm-mod.ini`. Si f
 
 Queda por verificar el envío de puntuaciones al terminar partidas reales con varias cuentas. Esta edición requiere que Steam acepte las escrituras desde el cliente. Si Steam rechaza la consulta o falta una tabla, la búsqueda de esa modalidad queda bloqueada. Si falla el envío del resultado, el mod lo guarda y lo reintenta. Los registros de `Logs/imperivm` permiten distinguir errores de Steam y tablas ausentes.
 
-## Rivales de la última partida
+## Conquista competitiva en la Liga
 
-Selecciona una fila de la clasificación de 1 contra 1 o de 2 contra 2. La ficha muestra los rivales de la última partida puntuable enviada a Steam en esa modalidad. A partir de la 1.0.2 la puntuación incluye los identificadores públicos de las cuentas rivales. Al abrir la ficha, el cliente consulta sus nombres en Steam. Si todavía no hay nombre disponible, aparece el identificador de Steam. Las puntuaciones antiguas siguen siendo válidas y se muestran sin rivales hasta que el jugador envíe un resultado nuevo. El historial completo sigue siendo local.
+Activa **Community Mod** en **Contenido** y reinicia el juego antes de buscar partida. La Liga comprueba que el mod está cargado y que incluye **Conquista competitiva**. La sala de Liga elige automáticamente este modo en 1 contra 1 y 2 contra 2. Las salas normales conservan su propio tipo de partida.
+
+## Última partida puntuable
+
+Selecciona una fila de la clasificación para ver el resultado, la duración, el mapa y las civilizaciones de los participantes. En 2 contra 2 también se muestra el compañero. Si el nombre de una cuenta aún no está disponible, se muestra su identificador de Steam.
+
+La puntuación nueva incluye el resumen de la última partida de esa modalidad. El historial completo queda en cada PC. Para las partidas anteriores, la ficha busca el mismo encuentro en el historial confirmado y en los datos de sus participantes. Si un jugador ganó o perdió todas sus partidas, su balance permite confirmar el resultado. Una raya indica que falta ese dato. En 2 contra 2 el resultado corresponde al jugador seleccionado, porque un abandono puede afectar solo a quien se marcha.
+
+Las versiones anteriores pueden dejar de reconocer las filas con el resumen ampliado. Usad la misma DLL para jugar en Liga.
+
+## Identidad de la Liga
+
+El título y el águila de Liga Steam van integrados en la DLL. El menú conserva el fondo de laurel. Los perfiles, los ajustes, los fondos y el historial siguen en las rutas existentes para conservar las partidas y las preferencias al actualizar.
+
+## Accesos directos en el mapa estratégico
+
+Al abrir el mapa con **Espacio** se mantiene la barra de grupos de la vista normal. Haz clic en un icono para seleccionar su grupo y doble clic para volver al terreno centrado en él. La segunda columna, con los grupos 6 a 9 y 0, depende de la misma opción que en la vista normal.
 
 ## Recuperar los fondos
 

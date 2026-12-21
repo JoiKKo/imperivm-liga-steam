@@ -143,7 +143,7 @@ KeySpec DefaultOf(const Action &a, int slot)
 const int kActionCount = static_cast<int>(sizeof(kActions) / sizeof(kActions[0]));
 const int kFirstModAction = kActionCount - 16;
 
-const char *kPageNames[kPageCount] = {"Camera", "Selection", "Groups", "Game", "Interface", "Resurrected", "Units", "Hero", "Druid",
+const char *kPageNames[kPageCount] = {"Camera", "Selection", "Groups", "Game", "Interface", "Imperivm Liga Steam", "Units", "Hero", "Druid",
 	"Buildings", "Content"};
 
 struct OrderFile {
@@ -1320,7 +1320,7 @@ bool ControlsKeyAllowed(KeyRule rule, ControlKey k, std::string &why)
 		return false;
 	}
 	if ((k.mods & kAlt) && (k.vk == VK_RETURN || k.vk == VK_TAB || k.vk == VK_F4 || k.vk == VK_ESCAPE)) {
-		why = "Alt + Enter, Alt + Tab, Alt + F4 and Alt + Esc belong to Windows or Imperivm Resurrected";
+		why = "Alt + Enter, Alt + Tab, Alt + F4 and Alt + Esc belong to Windows or Imperivm Liga Steam";
 		return false;
 	}
 	switch (rule) {

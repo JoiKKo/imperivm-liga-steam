@@ -50,6 +50,78 @@ void RivalsDoNotChangeScoreCompatibility()
 	CHECK(DetailCount(duel, false) == 5);
 }
 
+void LastMatchKeepsCivilizationsInPlayerOrder()
+{
+	SteamLeagueRow duel{kIndividual | 23, "Me", 1030, 3, 1, 2, 0x7ffffffeffffffffLL, {kIndividual | 30, 0}};
+	duel.lastGame.known = duel.lastGame.won = true;
+	duel.lastGame.durationMs = 3661007;
+	duel.lastGame.map = "mountain_passes";
+	duel.lastGame.endedBy = "victory";
+	duel.lastGame.myCiv = "RepublicanRome";
+	duel.lastGame.opponentCivs[0] = "Egypt";
+	SteamLeagueRow row{duel.id, duel.name, duel.score};
+	CHECK(DetailCount(duel, false) == kDuelCount && DetailCount(duel, true) == 5);
+	CHECK(Decode(row, Encode(duel), kDuelCount));
+	CHECK(row.lastGame.known && row.lastGame.won && row.lastGame.durationMs == 3661007);
+	CHECK(row.lastGame.map == "mountain_passes" && row.lastGame.endedBy == "victory");
+	CHECK(row.lastGame.myCiv == "RepublicanRome" && row.lastGame.opponentCivs[0] == "Egypt");
+	CHECK(!row.lastGame.partnerId && row.lastGame.partnerCiv.empty() && row.lastGame.opponentCivs[1].empty());
+	CHECK(row.lastOpponents == duel.lastOpponents && Compare(row, duel) == Update::AlreadyApplied);
+
+	SteamLeagueRow team = duel;
+	team.lastOpponents[1] = kIndividual | 0xffffffffu;
+	team.lastGame.won = false;
+	team.lastGame.endedBy = "surrender";
+	team.lastGame.partnerId = kIndividual | 0x80000000u;
+	team.lastGame.partnerCiv = "IberiaRM";
+	team.lastGame.opponentCivs[1] = "aB_4" + std::string(20, 'Z');
+	CHECK(DetailCount(team, true) == kTeamCount && DetailCount(team, false) == 5);
+	CHECK(Decode(row, Encode(team), kTeamCount, true));
+	CHECK(row.lastGame.known && !row.lastGame.won && row.lastGame.endedBy == "surrender");
+	CHECK(row.lastGame.partnerId == team.lastGame.partnerId && row.lastGame.partnerCiv == "IberiaRM");
+	CHECK(row.lastGame.opponentCivs == team.lastGame.opponentCivs && row.lastOpponents == team.lastOpponents);
+	CHECK(Compare(row, team) == Update::AlreadyApplied);
+	CHECK(Decode(row, Encode(team), 7, true) && row.lastOpponents == team.lastOpponents);
+	CHECK(!row.lastGame.known && !row.lastGame.partnerId && row.lastGame.myCiv.empty());
+	CHECK(Decode(row, Encode(duel), 6) && row.lastOpponents == duel.lastOpponents && !row.lastGame.known);
+}
+
+void InvalidSummaryNeverInvalidatesTheScore()
+{
+	SteamLeagueRow team{kIndividual | 23, "Me", 1030, 3, 1, 2, 15, {kIndividual | 29, kIndividual | 30}};
+	team.lastGame.known = true;
+	team.lastGame.durationMs = 0xffffffffu;
+	team.lastGame.partnerId = team.lastOpponents[1];
+	team.lastGame.partnerCiv = "Egypt";
+	team.lastGame.myCiv = "Bad\nCiv";
+	team.lastGame.opponentCivs = {"Gaul", std::string(25, 'A')};
+	team.lastGame.endedBy = "opponent_left";
+	team.lastGame.map = "custom";
+	Details d = Encode(team);
+	SteamLeagueRow row{team.id, team.name, team.score};
+	CHECK(Decode(row, d, kTeamCount, true) && row.lastGame.known);
+	CHECK(!row.lastGame.durationMs && !row.lastGame.partnerId && row.lastGame.partnerCiv.empty());
+	CHECK(row.lastGame.myCiv.empty() && row.lastGame.opponentCivs[1].empty());
+	CHECK(row.lastGame.opponentCivs[0] == "Gaul" && row.lastGame.endedBy == "opponent_left" && row.lastGame.map.empty());
+	d[kPartnerId] = static_cast<int32_t>(row.id);
+	d[kFirstCiv] = 0x610042;
+	d[9] = -1;
+	d[10] = -5;
+	d[11] = 99;
+	CHECK(Decode(row, d, kTeamCount, true) && row.lastGame.known);
+	CHECK(!row.lastGame.partnerId && row.lastGame.opponentCivs[0].empty());
+	CHECK(!row.lastGame.durationMs && row.lastGame.map.empty() && row.lastGame.endedBy.empty());
+	CHECK(Decode(row, d, kTeamCount - 1, true) && !row.lastGame.known);
+	d[8] = 2;
+	CHECK(Decode(row, d, kTeamCount, true) && !row.lastGame.known);
+	d[8] = 1;
+	d[7] = kSummaryVersion + 1;
+	CHECK(Decode(row, d, kTeamCount, true) && !row.lastGame.known);
+	CHECK(Decode(row, d, 64, true) && !row.lastGame.known);
+	CHECK(row.lastOpponents == team.lastOpponents && Compare(row, team) == Update::AlreadyApplied);
+	CHECK(!Decode(row, d, 65, true));
+}
+
 void IncompleteOrMalformedDetailsDoNotInitializeAnAccount()
 {
 	SteamLeagueRow row{17};
@@ -91,6 +163,8 @@ void ReplayAndConflicts()
 }
 
 #ifdef IMPERIVM_TEST_STEAM_BOARD
+static_assert(steamleague_board::Details{}.size() <= k_cLeaderboardDetailsMax);
+
 namespace steamnet_impl {
 SteamFns S;
 SteamHandles g_steam;
@@ -135,12 +209,13 @@ void FakeSteam()
 		entry->m_nScore = g_entry.score;
 		entry->m_nGlobalRank = 1;
 		entry->m_cDetails = DetailCount(g_entry, false);
-		for (int j = 0; j < entry->m_cDetails; ++j) out[j] = Encode(g_entry)[j];
+		const Details details = Encode(g_entry);
+		for (int j = 0; j < entry->m_cDetails; ++j) out[j] = details[j];
 		return true;
 	};
 	S.SteamAPI_ISteamUserStats_UploadLeaderboardScore = [](ISteamUserStats *, SteamLeaderboard_t board,
 		ELeaderboardUploadScoreMethod method, int32 score, const int32 *details, int n) {
-		CHECK(board == kBoard && method == k_ELeaderboardUploadScoreMethodForceUpdate && (n == 5 || n == 6));
+		CHECK(board == kBoard && method == k_ELeaderboardUploadScoreMethodForceUpdate && (n == 5 || n == 6 || n == kDuelCount));
 		g_entry = {kMe, "Me", score};
 		Details copy = {};
 		for (int i = 0; i < n; ++i) copy[i] = details[i];
@@ -186,7 +261,11 @@ void SimulateCallbacks()
 	Entries();
 	const auto first = SteamLeagueBoardState(false);
 	CHECK(first.loaded && first.me.score == 1000 && first.me.id == kMe && first.top.empty());
-	const SteamLeagueRow win{kMe, "Me", 1016, 1, 0, 0, 1234567899876LL, {kMe + 1, 0}};
+	SteamLeagueRow win{kMe, "Me", 1016, 1, 0, 0, 1234567899876LL, {kMe + 1, 0}};
+	win.lastGame.known = win.lastGame.won = true;
+	win.lastGame.myCiv = "ImperialRome";
+	win.lastGame.opponentCivs[0] = "Britain";
+	win.lastGame.durationMs = 961123;
 	CHECK(SteamLeagueBoardUpload(false, win));
 	CHECK(!SteamLeagueBoardUpload(false, win));
 	SteamLeagueBoardTick();
@@ -204,6 +283,7 @@ void SimulateCallbacks()
 	Entries();
 	CHECK(SteamLeagueBoardState(false).top.size() == 1);
 	CHECK(SteamLeagueBoardState(false).top.front().lastOpponents == win.lastOpponents);
+	CHECK(SteamLeagueBoardState(false).top.front().lastGame.myCiv == "ImperialRome");
 	CHECK(SteamLeagueBoardUpload(false, win));
 	SteamLeagueBoardTick();
 	Entries();
@@ -220,6 +300,8 @@ void SimulateCallbacks()
 	Entries();
 	CHECK(SteamLeagueBoardState(false).pageLoaded && SteamLeagueBoardState(false).page.size() == 1);
 	CHECK(SteamLeagueBoardState(false).page.front().lastOpponents == win.lastOpponents);
+	CHECK(SteamLeagueBoardState(false).page.front().lastGame.durationMs == 961123);
+	CHECK(SteamLeagueBoardState(false).page.front().lastGame.opponentCivs[0] == "Britain");
 	const SteamLeagueRow loss{kMe, "Me", 1000, 1, 1, 0, 1234567899877LL};
 	CHECK(SteamLeagueBoardUpload(false, loss));
 	SteamLeagueBoardTick();
@@ -239,6 +321,8 @@ int main()
 {
 	DetailsKeepTheEntireMatchId();
 	RivalsDoNotChangeScoreCompatibility();
+	LastMatchKeepsCivilizationsInPlayerOrder();
+	InvalidSummaryNeverInvalidatesTheScore();
 	IncompleteOrMalformedDetailsDoNotInitializeAnAccount();
 	ReplayAndConflicts();
 #ifdef IMPERIVM_TEST_STEAM_BOARD

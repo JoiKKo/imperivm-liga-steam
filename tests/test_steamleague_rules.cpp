@@ -92,11 +92,13 @@ void SeasonAndTickets()
 	CHECK(LeagueSeasonHasQueue(s, "1v1") && LeagueSeasonHasQueue(s, "2v2"));
 	CHECK(!s.maps.empty() && s.maps.size() == s.maps2v2.size());
 	CHECK(s.settings.cheats == 0 && s.settings.preset == "competitive");
+	CHECK(s.settings.gameType == "[cm] competitive conquest");
 	for (bool team : {false, true}) {
 		auto q = Queue(team);
 		const auto t = Ticket(q, kA, kContent);
 		CHECK(t.id == q.matchId && t.host == kA && LeagueTicketLobby(t) == kRoom);
 		CHECK(t.status == LeagueMatchStatus::Ready && t.players.size() == q.players.size());
+		CHECK(t.settings.gameType == kConquest);
 		CHECK(t.roomDueAt == q.readyAt + 90000 && t.startBy == q.roomAt + 60000);
 		CHECK(t.opponent.steamId == kB && t.opponent.standing);
 		CHECK(t.mySide == (team ? 1 : 0));
@@ -113,6 +115,33 @@ void SeasonAndTickets()
 		q.phase = SteamQueuePhase::Accepted;
 		CHECK(Ticket(q, kA, kContent).status == LeagueMatchStatus::Accepting);
 	}
+}
+
+void SteamRequiresCompetitiveConquest()
+{
+	CHECK(IsConquest("[CM] COMPETITIVE CONQUEST"));
+	CHECK(IsConquest("2 [CM] COMPETITIVE CONQUEST.VS"));
+	CHECK(IsConquest("2 [cm] competitive conquest"));
+	CHECK(!IsConquest("1 Elimination"));
+	CHECK(!IsConquest("3 [CM] COMPETITIVE TEMPO.VS"));
+	CHECK(!IsConquest("2 [CM] COMPETITIVE CONQUEST.VS.bak"));
+	CHECK(!IsConquest("Competitive"));
+	CHECK(!IsConquest(""));
+
+	const std::vector<std::string> labels = {"Elimination", "Competitivo", "Competitivo Tempo"};
+	const std::string mode = "2 [cm] competitive conquest";
+	const auto wrong = ConquestItem(labels, {}, "Competitivo", 0, "1 elimination");
+	CHECK(wrong.item == 1 && !wrong.held);
+	CHECK(!ConquestItem(labels, {}, "Competitivo", 1, "1 elimination").held);
+	CHECK(!ConquestItem(labels, {}, "Competitivo", 0, mode).held);
+	CHECK(!ConquestItem(labels, {}, "Competitivo", 1, "").held);
+	CHECK(ConquestItem(labels, {}, "Competitivo", 1, mode).held);
+	CHECK(ConquestItem({"Competitive Tempo", "Elimination", "Competitive"}, {}, "Competitive", 2, mode).held);
+	CHECK(ConquestItem({"[CM] COMPETITIVE CONQUEST"}, {}, "", 0, mode).held);
+	CHECK(ConquestItem({"Elimination", "Competitivo Tempo"}, {}, "Competitivo", 0, mode).item == -1);
+	CHECK(ConquestItem(labels, {0, 1, 0}, "Competitivo", 1, mode).item == -1);
+	CHECK(ConquestItem({"Competitivo", "Competitivo"}, {}, "Competitivo", 0, mode).item == -1);
+	CHECK(!ConquestItem({}, {}, "", -1, mode).held);
 }
 
 void InvalidOffers()
@@ -234,6 +263,7 @@ void RejoinAndHistory()
 		CHECK(rejoin.status == LeagueMatchStatus::Playing && rejoin.startedAt == kStarted);
 		CHECK(rejoin.id == t.id && rejoin.host == t.host && rejoin.lobby == t.lobby && rejoin.queue == t.queue);
 		CHECK(rejoin.map.name == t.map.name && rejoin.mySide == t.mySide);
+		CHECK(rejoin.settings.gameType == kConquest);
 		CHECK(rejoin.opponent.wins == 7 && rejoin.opponent.losses == 3);
 		CHECK(Score(rejoin, r, kA).delta == 16);
 		CHECK(!RestoreTicket(saved, "17", kContent).id);
@@ -257,7 +287,12 @@ void RejoinAndHistory()
 		CHECK(game.myCiv == "civ1" && game.opponentCiv == "civ2" && game.opponent.steamId == kB);
 		CHECK(game.partner.steamId == (team ? kC : std::string()));
 		CHECK(game.opponents.size() == (team ? 2u : 1u));
-		if (team) CHECK(game.opponentCivs == std::vector<std::string>({"civ2", "civ4"}));
+		if (team) {
+			CHECK(game.opponentCivs == std::vector<std::string>({"civ2", "civ4"}));
+			const auto *partner = entry.Get("partner");
+			CHECK(partner && partner->GetString("steamId") == kC && partner->GetString("civ") == "civ3");
+		}
+		else CHECK(!entry.Get("partner"));
 	}
 }
 }
@@ -265,6 +300,7 @@ void RejoinAndHistory()
 int main()
 {
 	SeasonAndTickets();
+	SteamRequiresCompetitiveConquest();
 	InvalidOffers();
 	DuelRatings();
 	TeamRatings();

@@ -26,9 +26,10 @@ std::wstring BrandFile(const wchar_t *name)
 	return ModArtFile(L"brand", name);
 }
 
-bool LoadPicture(const std::wstring &file, Picture &out)
+static bool DecodePicture(const wchar_t *file, const BYTE *data, DWORD size, Picture &out)
 {
 	IWICImagingFactory *factory = nullptr;
+	IWICStream *stream = nullptr;
 	IWICBitmapDecoder *decoder = nullptr;
 	IWICBitmapFrameDecode *frame = nullptr;
 	IWICFormatConverter *conv = nullptr;
@@ -36,9 +37,12 @@ bool LoadPicture(const std::wstring &file, Picture &out)
 	const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
 	UINT w = 0, h = 0;
 	bool ok = false;
-	if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) &&
-		SUCCEEDED(factory->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) &&
-		SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h && w <= 4096 && h <= 4096 &&
+	if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))) {
+		if (file) factory->CreateDecoderFromFilename(file, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder);
+		else if (SUCCEEDED(factory->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromMemory(const_cast<BYTE *>(data), size)))
+			factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &decoder);
+	}
+	if (decoder && SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h && w <= 4096 && h <= 4096 &&
 		SUCCEEDED(factory->CreateFormatConverter(&conv)) &&
 		SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) {
 		out.px.resize(static_cast<size_t>(w) * h);
@@ -50,9 +54,26 @@ bool LoadPicture(const std::wstring &file, Picture &out)
 	if (conv) conv->Release();
 	if (frame) frame->Release();
 	if (decoder) decoder->Release();
+	if (stream) stream->Release();
 	if (factory) factory->Release();
 	if (com) CoUninitialize();
 	return ok;
+}
+
+bool LoadPicture(const std::wstring &file, Picture &out)
+{
+	return DecodePicture(file.c_str(), nullptr, 0, out);
+}
+
+bool LoadLeagueEmblem(Picture &out)
+{
+	HMODULE self = nullptr;
+	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		reinterpret_cast<LPCWSTR>(&LoadLeagueEmblem), &self)) return false;
+	const HRSRC res = FindResourceW(self, L"LIGA_STEAM_EMBLEM", reinterpret_cast<LPCWSTR>(RT_RCDATA));
+	const HGLOBAL loaded = res ? LoadResource(self, res) : nullptr;
+	const auto *data = loaded ? static_cast<const BYTE *>(LockResource(loaded)) : nullptr;
+	return data && DecodePicture(nullptr, data, SizeofResource(self, res), out);
 }
 
 }

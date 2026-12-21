@@ -4,10 +4,21 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 #include "core/leagueranked.h"
 #include "net/steamleague_queue.h"
 
 namespace steamleague {
+
+inline constexpr char kConquest[] = "[cm] competitive conquest";
+bool IsConquest(const std::string &key);
+
+struct ConquestChoice {
+	int item = -1;
+	bool held = false;
+};
+ConquestChoice ConquestItem(const std::vector<std::string> &items, const std::vector<char> &disabled, const std::string &shown,
+	int selected, const std::string &mode);
 
 LeagueSeason Season();
 LeagueMatchTicket Ticket(const SteamQueueView &q, const std::string &own, const std::string &content);

@@ -28,9 +28,10 @@ struct LeagueRoomRequest {
 	int speed = -1;
 	// The game type, gold and population by their keys in the game's texts; empty: the preset's.
 	std::string gameTypeKey, goldKey, populationKey;
+	bool requireConquest = false;
 	int bonuses = -1, freeAttach = -1, sharedControl = -1;
 };
-LeagueRoomRequest LeagueRoomRequestOf(const LeagueRoomSettings &s);
+LeagueRoomRequest LeagueRoomRequestOf(const LeagueRoomSettings &s, bool requireConquest = false);
 LeagueRoomRequest LeagueRoomRequestOf(const TourneySettings &s);
 
 struct LeagueRoomOptions {
@@ -41,6 +42,8 @@ struct LeagueRoomOptions {
 	int gameType = 0;
 	// The game type wanted by its key in game.loc.xml (shown in each player's language); gameType when the room's content lacks it.
 	std::string gameTypeKey;
+	// Ranked games on Steam must wait for CM Conquest, even when the room cannot apply the choice.
+	bool requireConquest = false;
 	// 0x1003, the first item; elimination has none.
 	int limit = 0;
 	// 0x10a7 off when true; 0x1007 off when true; 0x1008.

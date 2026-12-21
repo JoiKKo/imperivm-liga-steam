@@ -115,6 +115,10 @@ void TheRankedSeasonsSettingsAreTheRequest()
 	CHECK(o.preset == LeagueRoomPreset::Classic);
 	// The season names the game type: the room takes it from the content.
 	CHECK_EQ(o.gameTypeKey, std::string("[cm] competitive conquest"));
+	CHECK(!o.requireConquest);
+	const auto steam = LeagueRoomOptionsFor(LeagueRoomRequestOf(s, true));
+	CHECK(steam.requireConquest && steam.gameTypeKey == o.gameTypeKey);
+	CHECK(LeagueRoomOptionsText(steam).find("else item") == std::string::npos);
 	CHECK(!o.fog);
 	CHECK(o.explored);
 	CHECK(o.hideCivs);
@@ -126,6 +130,7 @@ void TheRankedSeasonsSettingsAreTheRequest()
 	const LeagueRoomOptions none = LeagueRoomOptionsFor(LeagueRoomRequestOf(LeagueRoomSettings()));
 	CHECK(none.preset == LeagueRoomPreset::Competitive);
 	CHECK(none.gameTypeKey.empty());
+	CHECK(!none.requireConquest);
 	CHECK(!none.hideCivs);
 	CHECK(none.timers);
 }
@@ -133,6 +138,7 @@ void TheRankedSeasonsSettingsAreTheRequest()
 void TheCupsSettingsAreTheRequest()
 {
 	TourneySettings s;
+	s.gameType = "[cm] competitive conquest";
 	s.preset = "various";
 	s.hideCivs = true;
 	s.fog = 1;
@@ -140,6 +146,7 @@ void TheCupsSettingsAreTheRequest()
 	s.diplomacy = "free";
 	const LeagueRoomOptions o = LeagueRoomOptionsFor(LeagueRoomRequestOf(s));
 	CHECK(o.preset == LeagueRoomPreset::Various);
+	CHECK(!o.requireConquest && o.gameTypeKey == s.gameType);
 	CHECK(o.hideCivs);
 	CHECK(o.fog);
 	CHECK(o.explored);

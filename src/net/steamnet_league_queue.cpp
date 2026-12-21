@@ -433,7 +433,7 @@ void SteamQueueJoin(const std::string &queue, int glory, int wins, int losses)
 			return;
 		}
 		if (!BuildShaValid(BuildSha256())) {
-			Fail("This game could not read its own mod DLL, so it cannot join rooms that check the build. Reinstall Imperivm Resurrected.");
+			Fail("This game could not read its own mod DLL, so it cannot join rooms that check the build. Reinstall Imperivm Liga Steam.");
 			return;
 		}
 		const auto key = OwnKey();

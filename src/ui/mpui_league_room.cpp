@@ -16,6 +16,7 @@
 #include "game/gamemodes.h"
 #include "mods/lang.h"
 #include "mods/modoptions.h"
+#include "net/steamleague_rules.h"
 #include "ui/mpui_internal.h"
 #include "ui/mpui_league_room.h"
 
@@ -82,6 +83,14 @@ std::vector<std::string> KeyWords(const std::string &key)
 	return {LeagueRoomItemText(LangGameTextShown(key)), LeagueRoomItemText(key.substr(0, at))};
 }
 
+steamleague::ConquestChoice ConquestOf(const LeagueRoomOptions &want, const GameRoomSnapshot &g)
+{
+	const GameRoomOption *o = FindOption(g, kOptGameType);
+	if (!o || o->checkbox || !steamleague::IsConquest(want.gameTypeKey)) return {};
+	const std::string key = LangGameTextKeyOfWords(steamleague::kConquest);
+	return steamleague::ConquestItem(o->items, o->itemDisabled, LangGameTextShown(key), o->sel, g.mode);
+}
+
 // What the room still needs, in order: the game type first, since a content's mode fixes some of the others.
 std::vector<Step> Needed(const LeagueRoomOptions &want, const GameRoomSnapshot &g, bool log)
 {
@@ -128,7 +137,7 @@ std::vector<Step> Needed(const LeagueRoomOptions &want, const GameRoomSnapshot &
 		if (!o || !o->checkbox || fixedByMode(id)) return;
 		need({id, true, 0, value}, o->value != value);
 	};
-	{
+	if (!want.requireConquest) {
 		const GameRoomOption *o = FindOption(g, kOptGameType);
 		const int byKey = o && !want.gameTypeKey.empty() ? LeagueRoomItemFor(o->items, o->itemDisabled, KeyWords(LangGameTextKeyOfWords(want.gameTypeKey))) : -1;
 		combo(kOptGameType, byKey >= 0 ? byKey : want.gameType);
@@ -202,6 +211,16 @@ bool LeagueRoomApply(const LeagueRoomOptions &want, GameRoomSnapshot &g, uint64_
 		LogI("league", "%s room: every option is set to the league's: %s; rules 0x%x", what, text.c_str(), RulesOf(want, g.rules));
 	}
 	if (g.busy) return false;
+	if (want.requireConquest) {
+		const auto choice = ConquestOf(want, g);
+		if (!choice.held) {
+			// A mandatory game type cannot use the optional controls' retry limit.
+			if (choice.item >= 0 && Due(kOptGameType)) Send({kOptGameType, false, choice.item, false}, want, g);
+			else if (choice.item < 0 && g_applied.warned.insert(kOptGameType).second)
+				LogW("league", "Steam ranked room cannot start without the Community Mod conquest option");
+			return false;
+		}
+	}
 	const std::vector<Step> steps = Needed(want, g, true);
 	for (const Step &s : steps) {
 		if (!Due(s.id)) continue;
@@ -211,10 +230,12 @@ bool LeagueRoomApply(const LeagueRoomOptions &want, GameRoomSnapshot &g, uint64_
 	return steps.empty();
 }
 
-bool LeagueRoomHeld(const GameRoomSnapshot &g, uint64_t room)
+bool LeagueRoomHeld(const GameRoomSnapshot &g, uint64_t room, bool requireConquest)
 {
 	std::lock_guard<std::mutex> lock(g_mx);
-	if (!g_applied.have || g_applied.room != room || !g.active || !g.host) return true;
+	if (!g_applied.have || g_applied.room != room || !g.active || !g.host) return !requireConquest;
+	if (requireConquest && (!g_applied.want.requireConquest || !g.online || g.busy)) return false;
+	if (g_applied.want.requireConquest && !ConquestOf(g_applied.want, g).held) return false;
 	return Needed(g_applied.want, g, false).empty();
 }
 

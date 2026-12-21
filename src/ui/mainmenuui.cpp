@@ -191,7 +191,7 @@ void Sync(void *dlg, bool onShow)
 {
 	if (g_failed) return;
 	if (!LoadBrandArt()) {
-		Fail(dlg, "the brand art in imperivm-resurrected\\brand is missing or unreadable");
+		Fail(dlg, "the embedded league emblem could not be decoded");
 		return;
 	}
 	std::set<int> hidden;
@@ -273,7 +273,6 @@ void Sync(void *dlg, bool onShow)
 	v.subMulti = std::move(multi);
 	if (v.openGroup == kGroupMulti && v.subMulti.empty()) v.openGroup = kGroupSingle;
 	v.sub = v.openGroup == kGroupMulti ? v.subMulti : v.subSingle;
-	v.tagline = Tr("History never ends.");
 	if (v.sub.empty()) v.subOpen = false;
 	if (v.focusMain >= static_cast<int>(v.main.size())) v.focusMain = -1;
 	if (v.focusSub >= static_cast<int>(v.sub.size())) v.focusSub = -1;

@@ -195,7 +195,7 @@ Presence Compose()
 	else {
 		p.category = "menu";
 		p.details = Tr("In the main menu");
-		p.state = "Imperivm Resurrected";
+		p.state = Tr("Imperivm Liga Steam");
 	}
 	return p;
 }
@@ -210,7 +210,7 @@ Json BuildActivity(const Presence &p, time_t start)
 	a.Set("timestamps", ts);
 	Json assets = Json::MakeObject();
 	assets.Set("large_image", Json::MakeString("imperivm"));
-	assets.Set("large_text", Json::MakeString("Imperivm Resurrected"));
+	assets.Set("large_text", Json::MakeString(Tr("Imperivm Liga Steam")));
 	a.Set("assets", assets);
 	if (p.lobby) {
 		Json party = Json::MakeObject();
@@ -235,12 +235,14 @@ Json BuildActivity(const Presence &p, time_t start)
 			party.Set("size", size);
 			a.Set("party", party);
 		}
+#ifndef IMPERIVM_STEAM_LEAGUE
 		Json buttons = Json::MakeArray();
 		Json b = Json::MakeObject();
 		b.Set("label", Json::MakeString(Tr("Join our Discord")));
 		b.Set("url", Json::MakeString(kDiscordInviteUrl));
 		buttons.arr.push_back(b);
 		a.Set("buttons", buttons);
+#endif
 	}
 	return a;
 }

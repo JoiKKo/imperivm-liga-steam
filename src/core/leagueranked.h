@@ -10,6 +10,7 @@
 
 #include "core/json.h"
 #include "core/league.h"
+#include "core/leaguelastmatch.h"
 #include "core/leaguemods.h"
 
 // The ranked queues of the league server (1v1 and 2v2), as the mod reads them: the season, the queue, the match ticket, the ladder and
@@ -204,6 +205,7 @@ struct LeagueBoardRow {
 	std::string masteryCiv;
 	LeagueMastery mastery;
 	std::array<uint64_t, 2> lastOpponents{};
+	LeagueLastMatch lastGame;
 };
 
 // GET /v1/league/leaderboard.

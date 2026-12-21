@@ -15,6 +15,35 @@
 
 namespace steamleague {
 
+// CM12 names the script "2 [CM] COMPETITIVE CONQUEST.VS". The room stores the stem and the language table omits the order.
+bool IsConquest(const std::string &key)
+{
+	std::string name = key;
+	for (char &c : name) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+	if (name.size() >= 3 && name.compare(name.size() - 3, 3, ".vs") == 0) name.resize(name.size() - 3);
+	size_t start = 0;
+	while (start < name.size() && name[start] >= '0' && name[start] <= '9') ++start;
+	if (start && (start == name.size() || name[start] != ' ')) return false;
+	while (start < name.size() && name[start] == ' ') ++start;
+	return name.compare(start, std::string::npos, kConquest) == 0;
+}
+
+ConquestChoice ConquestItem(const std::vector<std::string> &items, const std::vector<char> &disabled, const std::string &shown,
+	int selected, const std::string &mode)
+{
+	ConquestChoice choice;
+	for (size_t i = 0; i < items.size(); ++i) {
+		if (i < disabled.size() && disabled[i]) continue;
+		const auto &item = items[i];
+		if (!IsConquest(item) && (shown.empty() || item != shown) && item != "Competitivo" && item != "Competitive") continue;
+		if (choice.item >= 0) return {};
+		choice.item = static_cast<int>(i);
+	}
+	// A predicted selection is not confirmation from the engine.
+	choice.held = choice.item >= 0 && choice.item == selected && IsConquest(mode);
+	return choice;
+}
+
 LeagueSeason Season()
 {
 	LeagueSeason s;
@@ -23,6 +52,7 @@ LeagueSeason Season()
 	s.name = "Steam";
 	s.queues = {"1v1", "2v2"};
 	s.settings.preset = "competitive";
+	s.settings.gameType = kConquest;
 	s.settings.cheats = 0;
 	s.settings.specDelay = 0;
 	for (const char *name : {"continent", "coastal", "mountain_passes", "tournament"}) {
@@ -207,7 +237,9 @@ Json HistoryEntry(const LeagueMatchTicket &t, const LeagueReport &r, const std::
 			j.Set("myCiv", Json::MakeString(p.civ));
 			continue;
 		}
-		if (t.mySide && t.mySide == card->team) j.Set("partner", Card(*card));
+		if (t.mySide && t.mySide == card->team) {
+			j.Set("partner", Card(*card)).Set("civ", Json::MakeString(p.civ));
+		}
 		else {
 			if (rivals.arr.empty()) j.Set("opponentCiv", Json::MakeString(p.civ));
 			rivals.arr.push_back(Card(*card));

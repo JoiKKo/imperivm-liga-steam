@@ -651,7 +651,7 @@ int PaintLeagueAccount(Painter &p, int x, int y, int w, const LeagueLinkActions 
 	default: {
 		p.Font(0);
 		cy += Wrapped(p, x, cy, w,
-				  "Link your Steam account to the Imperivm Resurrected league. From then on every online game you play is recorded, and ranked "
+				  "Link your Steam account to Imperivm Liga Steam. From then on every online game you play is recorded, and ranked "
 				  "play will use it.",
 				  pal::body) +
 			16;

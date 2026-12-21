@@ -521,7 +521,9 @@ void DrawNav(Painter &p, const State &st, const Layout &l, int mx, int my)
 			p.Fill(x, y, w, m.navItemH, pal::field);
 		}
 		p.Font(sel ? 1 : 0);
-		p.Text(x + 14, y, w - 50, m.navItemH, ControlsPageName(page), sel ? pal::text : pal::textDim);
+		const char *name = ControlsPageName(page);
+		if (page == kPageMod && p.TextWidth(name) > w - 50) name = "Liga Steam";
+		p.Text(x + 14, y, w - 50, m.navItemH, name, sel ? pal::text : pal::textDim);
 		const int changed = ChangedOnPage(st, page);
 		if (changed) {
 			p.Font(4);

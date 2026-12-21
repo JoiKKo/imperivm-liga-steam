@@ -195,8 +195,7 @@ bool ApplySettings(const LeagueMatchTicket &t)
 {
 	GameRoomSnapshot g = GameRoomGet();
 	if (!g.active || !g.host || !g.online || g.busy) return false;
-	// The game type is the season's (gameType in its settings): elimination when it names none, or one the room's content lacks.
-	bool held = LeagueRoomApply(LeagueRoomOptionsFor(LeagueRoomRequestOf(t.settings)), g, g_s.room.id, "ranked");
+	bool held = LeagueRoomApply(LeagueRoomOptionsFor(LeagueRoomRequestOf(t.settings, SteamLeagueEnabled())), g, g_s.room.id, "ranked");
 	// The type first: the sizes the game offers depend on it.
 	if (!t.map.name.empty()) held = SetMapItem(g, kOptMapType, t.map.name) && held;
 	if (!t.map.size.empty()) held = SetMapItem(g, kOptMapSize, t.map.size) && held;
@@ -1465,7 +1464,7 @@ int PaintRankedMark(Painter &p, const State &st, int x, int y, int h)
 StartBlock RankedStartBlocker(const State &st, const GameRoomSnapshot &g)
 {
 	if (!RankedRoomLocked(st)) return {};
-	if (!LeagueRoomHeld(g, st.room.id)) return {Tr("Preparing the room..."), Tr("The league's options are being set in the room.")};
+	if (!LeagueRoomHeld(g, st.room.id, SteamLeagueEnabled())) return {Tr("Preparing the room..."), Tr("The league's options are being set in the room.")};
 	const bool team = st.room.info.mode == kLeagueTeamRoomMode;
 	const LeagueRankedView &v = st.ranked.view;
 	int humans = 0;

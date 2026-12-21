@@ -15,10 +15,11 @@ namespace mpui_impl {
 // The host of a ranked or cup room: one step towards `want`, every option of the room but the map (the ranked and cup code choose it).
 // Locks the rules, sites and speed in the room (GameRoomLockOptions) and keeps the player's own options aside; the changes sent are
 // written into `g` too. True once the room holds everything it can take: an item the room does not have, or an option a content mode
-// fixes, is logged once and counted as held. Under g_lock. A guest only keeps their own options aside.
+// fixes, is logged once and counted as held. Required CM Conquest never falls back to another mode.
+// Under g_lock. A guest only keeps their own options aside.
 bool LeagueRoomApply(const LeagueRoomOptions &want, GameRoomSnapshot &g, uint64_t room, const char *what);
-// The room holds what LeagueRoomApply last asked for in this Steam room; true when it asked nothing here, and for a guest.
-bool LeagueRoomHeld(const GameRoomSnapshot &g, uint64_t room);
+// When Conquest is mandatory the host must already have applied this room's ticket.
+bool LeagueRoomHeld(const GameRoomSnapshot &g, uint64_t room, bool requireConquest = false);
 
 // The player's slot in a room that stays under a league page (a cup's match page, the panel of a ranked match), kept as the page chose it.
 struct LeagueSlotKeep {

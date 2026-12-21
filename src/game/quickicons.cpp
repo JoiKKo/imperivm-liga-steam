@@ -15,9 +15,13 @@
 #include "addr/world.h"
 #include "core/config.h"
 #include "core/log.h"
+#include "game/bigmap.h"
 #include "game/gamehook.h"
 #include "game/gamelayout.h"
 #include "game/quickicons.h"
+#include "game/quickiconsclassic.h"
+#include "game/worldcam.h"
+#include "game/worldzoom.h"
 
 namespace {
 typedef void *(__cdecl *OperatorNew_t)(size_t size);
@@ -371,7 +375,7 @@ void __fastcall HookRefreshAll(void *bar)
 	if (!g_failed) RefreshExtras(0);
 }
 
-int __fastcall HookBarMouse(void *bar, void *edx, int message, short *pos)
+int DispatchBarMouse(void *bar, void *edx, int message, short *pos)
 {
 	const int handled = g_origBarMouse(bar, edx, message, pos);
 	if (handled == 0 || g_failed) return handled;
@@ -387,13 +391,17 @@ int __fastcall HookBarMouse(void *bar, void *edx, int message, short *pos)
 	return handled;
 }
 
-void *IconAt(int slot)
+int __fastcall HookBarMouse(void *bar, void *edx, int message, short *pos)
 {
-	if (slot < kRealCount) {
-		void *bar = Bar();
-		return bar ? At<void *>(bar, 4 + slot * 4) : nullptr;
-	}
-	return g_extra[slot - kRealCount];
+	// A double click centres the native 1:1 view. Handle that centre just like a repeated number key.
+	constexpr int kLeftDouble = 0x113;
+	if (message != kLeftDouble || g_failed || !(WorldZoomCameraOn() ? WorldCamAt(WorldCamNow()).overview : BigMapShown()))
+		return DispatchBarMouse(bar, edx, message, pos);
+	const int group = QuickIconGroupAt(pos);
+	if (group < 0) return DispatchBarMouse(bar, edx, message, pos);
+	int result = 1;
+	WorldZoomRecall::Run([&] { result = DispatchBarMouse(bar, edx, message, pos); }, group);
+	return result;
 }
 
 // The setting changes while playing: the extra icons come and go with it, as when the bar is made or removed.
@@ -409,6 +417,51 @@ void SyncExtras()
 }
 }
 
+void *QuickIconAt(int slot)
+{
+	if (slot < 0 || slot >= kRealCount + kExtraCount || g_failed) return nullptr;
+	void *bar = Bar();
+	if (!bar) return nullptr;
+	if (slot < kRealCount) return At<void *>(bar, 4 + slot * 4);
+	return bar == g_barFor && ExtrasEnabled() ? g_extra[slot - kRealCount] : nullptr;
+}
+
+int QuickIconGroupAt(const short *pos)
+{
+	if (!pos) return -1;
+	__try {
+		for (int slot = 0; slot < kRealCount + kExtraCount; ++slot) {
+			void *icon = QuickIconAt(slot);
+			if (icon && At<int>(icon, kOffShown) && pos[0] >= At<int>(icon, kOffLeft) && pos[0] <= At<int>(icon, kOffRight) &&
+				pos[1] >= At<int>(icon, kOffTop) && pos[1] <= At<int>(icon, kOffBottom)) return (slot + 1) % 10;
+		}
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return -1;
+	}
+	return -1;
+}
+
+void QuickIconsOpenOverview()
+{
+	if (g_failed) return;
+	__try {
+		void *bar = Bar();
+		void *mgr = *reinterpret_cast<void **>(addr::kVisibleMgr);
+		if (!bar || !mgr || *reinterpret_cast<const int *>(addr::kViewLocked)) return;
+		// The animated map keeps the same window and may leave the cached UI untouched.
+		HookRefreshAll(bar);
+		for (int slot = 0; slot < kRealCount + kExtraCount; ++slot) {
+			void *icon = QuickIconAt(slot);
+			if (icon && At<int>(icon, kOffShown))
+				reinterpret_cast<Invalidate_t>(addr::kVisibleMgrInvalidateRect)(mgr, nullptr, reinterpret_cast<int *>(static_cast<char *>(icon) + kOffInvalid));
+		}
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		LogW("game", "group icons: could not refresh the bar on the strategic map");
+	}
+}
+
 void QuickIconsGameThreadTick()
 {
 	if (g_failed) return;
@@ -420,7 +473,7 @@ void QuickIconsGameThreadTick()
 	__try {
 		RefreshExtras(0);
 		for (int slot = 0; slot < kRealCount + kExtraCount; slot++) {
-			void *icon = IconAt(slot);
+			void *icon = QuickIconAt(slot);
 			if (icon && At<int>(icon, kOffShown) != 0 && HeroOf(icon)) {
 				reinterpret_cast<Invalidate_t>(addr::kVisibleMgrInvalidateRect)(*reinterpret_cast<void **>(addr::kVisibleMgr), nullptr, reinterpret_cast<int *>(static_cast<char *>(icon) + kOffInvalid));
 			}
@@ -457,5 +510,6 @@ void InstallQuickIcons(bool knownExe)
 		ok = ok && enabled;
 	}
 	if (!ok) g_failed = true;
+	if (ok) InstallQuickIconsClassic(knownExe);
 	LogAt(ok ? kLogInfo : kLogError, "game", "group icons: %s", ok ? (ExtrasEnabled() ? "ready" : "ready, turned off in the options") : "NOT available");
 }

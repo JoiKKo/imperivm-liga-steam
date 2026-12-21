@@ -5,3 +5,7 @@
 
 void InstallQuickIcons(bool knownExe);
 void QuickIconsGameThreadTick();
+// The game's own slots 1..5 followed by the optional 6..9 and 0, on the game thread.
+void *QuickIconAt(int slot);
+int QuickIconGroupAt(const short *pos);
+void QuickIconsOpenOverview();

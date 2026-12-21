@@ -6,8 +6,8 @@
 #include "core/keypixel.h"
 #include "core/log.h"
 #include "core/version.h"
-#ifdef IMPERIVM_STEAM_LEAGUE
 #include "i18n/tr.h"
+#ifdef IMPERIVM_STEAM_LEAGUE
 #include "mods/steamupdate.h"
 #endif
 #include "mods/updater.h"
@@ -225,10 +225,11 @@ void DrawVersionCorner(uint32_t *buf, int w, int h)
 	const float s = std::max(kMinScale, std::min(MaxWindowScale(w, h), h / 1080.0f * 1.2f));
 	EnsureFonts(s);
 #ifdef IMPERIVM_STEAM_LEAGUE
-	if (!DrawVersionLabel(W(TrFmt("Steam League %s", {steamupdate::kVersion})), s)) return;
+	const char *version = steamupdate::kVersion;
 #else
-	if (!DrawVersionLabel(W(std::string("Imperivm Resurrected  ") + ModVersionText()), s)) return;
+	const char *version = ModVersionText();
 #endif
+	if (!DrawVersionLabel(W(TrFmt("Imperivm Liga Steam %s", {version})), s)) return;
 	const VersionLabel &v = g_version;
 	const int cw = v.canvas.w, ch = v.canvas.h;
 	const int size = std::max(36, std::min(72, h / 20));

@@ -98,8 +98,8 @@ void PaintIsotype(Painter &p, int cx, int cy, int h, int alpha)
 	std::lock_guard<std::mutex> lock(g_isotypeLock);
 	Isotype &iso = g_isotype;
 	if (!iso.state) {
-		iso.state = LoadPicture(BrandFile(L"isotype.png"), iso.pic) ? 1 : -1;
-		if (iso.state < 0) LogW("ui", "brand/isotype.png is missing or unreadable; the missing pictures stay plain");
+		iso.state = LoadLeagueEmblem(iso.pic) ? 1 : -1;
+		if (iso.state < 0) LogW("ui", "the embedded league emblem is unavailable; the missing pictures stay plain");
 	}
 	if (iso.state < 0 || h <= 0 || iso.pic.h <= 0) return;
 	const int w = std::max(1, h * iso.pic.w / iso.pic.h);
