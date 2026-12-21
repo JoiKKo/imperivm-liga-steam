@@ -201,6 +201,7 @@ struct OptionGrid {
 
 std::string SpectatorChoice(const State &st)
 {
+	if (IsWarClans(st.room.info.mode)) return "No spectators";
 	static const char *const kSpecNames[] = {"No spectators", "With a 30 s delay", "With a 60 s delay", "With a 120 s delay", "Live", "With a 300 s delay"};
 	if (st.game.host) return kSpecNames[std::max(0, std::min(5, st.createSpec))];
 	return SpectatorText(st.room.info.specLobby != 0, st.room.info.specDelay);
@@ -393,8 +394,9 @@ void PaintOptionsCard(Painter &p, const State &st, int x, int y, int w, int h)
 				kGSpeedSlider, nullptr);
 		}
 		if (g.online) {
-			grid.Combo("Spectators", SpectatorChoice(st), false, host && canEdit, kDropSpectators, 0,
-				host ? nullptr : "The host decides whether the game can be watched and with how much delay.");
+			const bool war = IsWarClans(st.room.info.mode);
+			grid.Combo("Spectators", SpectatorChoice(st), false, host && canEdit && !war, kDropSpectators, 0,
+				war ? "WAR CLANS rooms do not allow spectators." : host ? nullptr : "The host decides whether the game can be watched and with how much delay.");
 		}
 #if IMPERIVM_COORDINATED_TURNS
 		if (RoomTurnOptionShown(st, g)) {

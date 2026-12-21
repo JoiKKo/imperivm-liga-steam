@@ -10,6 +10,7 @@
 
 #include "ui/fullscreen.h"
 #include "ui/leagueui.h"
+#include "ui/warcapture.h"
 #include "ui/widgets.h"
 
 using namespace ui;
@@ -79,7 +80,7 @@ std::vector<const StatsPlayerInfo *> ListedPlayers(const View &v)
 {
 	std::vector<const StatsPlayerInfo *> players;
 	if (!v.statsData) return players;
-	for (const StatsPlayerInfo &info : v.statsData->players) {
+	for (const StatsPlayerInfo &info : v.statsRoster.empty() ? v.statsData->players : v.statsRoster) {
 		if (v.statsPlayers.empty() || std::find(v.statsPlayers.begin(), v.statsPlayers.end(), info.index) != v.statsPlayers.end()) players.push_back(&info);
 		// The rail and the table hold the 8 players of a match, as many as the game's own statistics list.
 		if (players.size() == kMaxListedPlayers) break;
@@ -158,12 +159,17 @@ int ValueAt(const std::vector<StatsPoint> &points, uint32_t ms, bool &found)
 	return after == points.begin() ? points.front().value : (after - 1)->value;
 }
 
-void PaintLines(Painter &p, const View &v, const std::vector<Series> &series, int top, int bottom)
+struct BoardArea {
+	int left = kMainX, width = kMainW;
+	const WarOverview *map = nullptr;
+};
+
+void PaintLines(Painter &p, const View &v, const std::vector<Series> &series, int top, int bottom, const BoardArea &area)
 {
-	PaintGlassCard(p, kMainX, top, kMainW, bottom - top, kStatsCardOpacity);
+	PaintGlassCard(p, area.left, top, area.width, bottom - top, kStatsCardOpacity);
 	// A strip above the plot for its notes, so that no line ever runs under them.
 	constexpr int kNotesH = 24;
-	const int plotX = kMainX + 62, plotW = kMainW - 62 - 18, plotY = top + 12 + kNotesH, plotH = bottom - plotY - 32, notesY = top + 7;
+	const int plotX = area.left + 62, plotW = area.width - 62 - 18, plotY = top + 12 + kNotesH, plotH = bottom - plotY - 32, notesY = top + 7;
 	const StatsWindow window = ChartWindow(v);
 	const uint32_t from = window.from, length = std::max<uint32_t>(window.to > from ? window.to - from : 0, 1000);
 
@@ -189,7 +195,7 @@ void PaintLines(Painter &p, const View &v, const std::vector<Series> &series, in
 	for (int value = 0; value <= axis.top; value += axis.step) {
 		const int y = plotY + plotH - static_cast<int>(static_cast<int64_t>(plotH) * value / axis.top);
 		p.Fill(plotX, y, plotW, 1, value == 0 ? pal::lineStrong : pal::hairline);
-		p.Text(kMainX + 6, y - 10, 50, 20, StatsFormatShort(value), pal::textDim, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		p.Text(area.left + 6, y - 10, 50, 20, StatsFormatShort(value), pal::textDim, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 	}
 	constexpr int kTimeLabels = 5;
 	for (int i = 0; i <= kTimeLabels; i++) {
@@ -237,6 +243,10 @@ void PaintLines(Painter &p, const View &v, const std::vector<Series> &series, in
 	if (anyMark) {
 		p.Diamond(plotX + plotW - 90, notesY + 10, 5, pal::text);
 		p.Text(plotX + plotW - 80, notesY, 80, 20, "Eliminated", pal::textDim);
+	}
+	if (area.map) {
+		p.Text(plotX, notesY, plotW - 110, 20, "Score", pal::text);
+		return;
 	}
 	p.Text(plotX, notesY, plotW - 110, 20, "Drag over the chart to zoom in", pal::textDim, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 	p.AddHit(plotX, plotY, plotW, plotH, kActChartArea, 0);
@@ -321,18 +331,27 @@ struct BoardRow {
 };
 
 // The table on top says the totals; the chart below shows how the selected column got there.
-void PaintBoard(Painter &p, const View &v, std::vector<BoardRow> rows, bool marks, int top, int bottom)
+constexpr int kHeadH = 32, kRowH = 29;
+int TableHeight(int count) { return kHeadH + std::max(1, count) * kRowH + 4; }
+
+void PaintBoard(Painter &p, const View &v, std::vector<BoardRow> rows, bool marks, int top, int bottom, const BoardArea &area = {})
 {
-	constexpr int kHeadH = 32, kRowH = 29, kNameW = 190, kColGap = 14, kPadIn = 16;
+	constexpr int kNameW = 190, kColGap = 14, kPadIn = 16;
 	const Category &category = kCategories[v.stats.category];
 	const StatsHistory &history = v.statsData->history;
 	const int selected = v.stats.metric;
 	std::stable_sort(rows.begin(), rows.end(), [&](const BoardRow &a, const BoardRow &b) {
 		return v.stats.sortAscending ? a.values[selected] < b.values[selected] : a.values[selected] > b.values[selected];
 	});
-	const int tableH = kHeadH + std::max(1, static_cast<int>(rows.size())) * kRowH + 4;
-	PaintGlassCard(p, kMainX, top, kMainW, tableH, kStatsCardOpacity);
-	const int colX = kMainX + kPadIn + kNameW, colW = (kMainW - kPadIn * 2 - kNameW - kColGap * 3) / 4;
+	const int tableH = TableHeight(static_cast<int>(rows.size()));
+	PaintGlassCard(p, area.left, top, area.width, tableH, kStatsCardOpacity);
+	const int forumX = area.left + kPadIn + kNameW, extra = area.width - kMainW;
+	const int colX = forumX + extra, colW = (kMainW - kPadIn * 2 - kNameW - kColGap * 3) / 4;
+	if (area.map) {
+		p.Font(4);
+		p.Text(area.left + kPadIn, top + 7, kNameW, 20, "Player", pal::text);
+		p.Text(forumX, top + 7, extra - 12, 20, "Forums", pal::text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+	}
 	int best[4] = {}, lowest[4] = {};
 	for (int c = 0; c < 4 && !rows.empty(); c++) lowest[c] = rows.front().values[c];
 	for (const BoardRow &row : rows) {
@@ -364,17 +383,23 @@ void PaintBoard(Painter &p, const View &v, std::vector<BoardRow> rows, bool mark
 	int y = top + kHeadH;
 	if (rows.empty()) {
 		p.Font(0);
-		p.Text(kMainX + kPadIn, y, kMainW - kPadIn * 2, kRowH, "No player matches the filters.", pal::textDim);
+		p.Text(area.left + kPadIn, y, area.width - kPadIn * 2, kRowH, "No player matches the filters.", pal::textDim);
 	}
 	std::vector<Series> series;
 	for (const BoardRow &row : rows) {
-		p.Fill(kMainX + 14, y, kMainW - 28, 1, pal::hairline);
+		p.Fill(area.left + 14, y, area.width - 28, 1, pal::hairline);
 		// The highlight of the selected column is as light as the line, which would vanish on it.
 		p.Fill(colX + selected * (colW + kColGap) - 6, y, colW + 12, 1, pal::red);
-		p.Fill(kMainX + kPadIn, y + 8, 14, 14, row.color);
-		p.Frame(kMainX + kPadIn, y + 8, 14, 14, pal::bg);
+		p.Fill(area.left + kPadIn, y + 8, 14, 14, row.color);
+		p.Frame(area.left + kPadIn, y + 8, 14, 14, pal::bg);
 		p.Font(3);
-		TextAsIs(p, kMainX + kPadIn + 20, y, kNameW - 26, kRowH, row.name, row.out ? pal::textDim : pal::text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		TextAsIs(p, area.left + kPadIn + 20, y, kNameW - 26, kRowH, row.name, row.out && !area.map ? pal::textDim : pal::text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		if (area.map && !row.members.empty()) {
+			const auto count = std::count_if(area.map->forums.begin(), area.map->forums.end(),
+				[&](const WarForum &f) { return f.owner == row.members.front().index; });
+			p.Font(1);
+			p.Text(forumX, y, extra - 12, kRowH, std::to_string(count), pal::text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+		}
 		for (int c = 0; c < 4; c++) {
 			const int x = colX + c * (colW + kColGap), percent = best[c] > 0 ? row.values[c] * 100 / best[c] : 0;
 			const bool leader = leads(row, c);
@@ -407,10 +432,10 @@ void PaintBoard(Painter &p, const View &v, std::vector<BoardRow> rows, bool mark
 		}
 		series.push_back(s);
 	}
-	PaintLines(p, v, series, top + tableH + 8, bottom);
+	if (bottom > top + tableH + 8) PaintLines(p, v, series, top + tableH + 8, bottom, area);
 }
 
-void PaintPlayers(Painter &p, const View &v, const std::vector<const StatsPlayerInfo *> &players, int top, int bottom)
+void PaintPlayers(Painter &p, const View &v, const std::vector<const StatsPlayerInfo *> &players, int top, int bottom, const BoardArea &area = {})
 {
 	const Category &category = kCategories[v.stats.category];
 	std::vector<BoardRow> rows;
@@ -425,7 +450,7 @@ void PaintPlayers(Painter &p, const View &v, const std::vector<const StatsPlayer
 		for (int c = 0; c < 4 && !samples.empty(); c++) row.values[c] = samples.back().values[category.metrics[c].id];
 		rows.push_back(row);
 	}
-	PaintBoard(p, v, rows, true, top, bottom);
+	PaintBoard(p, v, rows, true, top, bottom, area);
 }
 
 void PaintTeams(Painter &p, const View &v, const std::vector<const StatsPlayerInfo *> &players, int top, int bottom)
@@ -613,6 +638,25 @@ bool BeginStatisticsWindow(PanelRender &r, const View &v)
 	if (r.h <= kMargin || r.w <= kMargin) return false;
 	scale = std::min({scale, (r.h - kMargin) / static_cast<float>(kStatsH), (r.w - kMargin) / static_cast<float>(kStatsW)});
 	return BeginWindow(r, kStatsW, kStatsH, kMargin, scale, false);
+}
+
+// The same translucent scoreboard and graph as the live window, without interactive controls.
+int WarStatsHeight(const View &v)
+{
+	return 60 + TableHeight(static_cast<int>(ListedPlayers(v).size())) + 8 + 200 + 16;
+}
+
+void PaintWarStats(Painter &p, const WarCapture &capture)
+{
+	const View &v = capture.end;
+	const int h = WarStatsHeight(v);
+	PaintGlassCard(p, 0, 0, kWarStatsW, h, kStatsWindowOpacity);
+	p.Font(2);
+	TextAsIs(p, 20, 4, kWarStatsW - 250, 52, Tr("WAR CLANS") + "   ·   " + Tr("Statistics"), pal::text);
+	p.Font(1);
+	TextAsIs(p, kWarStatsW - 250, 4, 226, 52, Tr("Game time: ") + StatsFormatTime(v.statsData->history.LastMs()), pal::text,
+		DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+	PaintPlayers(p, v, ListedPlayers(v), 60, h - 16, {16, kWarStatsW - 32, &capture.map});
 }
 
 void PaintStatistics(Painter &p, const View &v)

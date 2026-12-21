@@ -17,6 +17,7 @@
 #include "ui/gestures.h"
 #include "ui/hovertip.h"
 #include "ui/leagueui.h"
+#include "ui/clans.h"
 #include "ui/mpui_internal.h"
 #include "ui/mpui_tourney.h"
 #include "ui/patronui.h"
@@ -157,9 +158,10 @@ void PaintHeader(Painter &p, const State &st)
 	if (st.view == kViewTournaments && PaintTourneyHeader(p, st)) return;
 	// The title and the tabs keep their place whether the search's pill is there or not: the pill takes what is left before "Back".
 	const int right = PaintHeaderActions(p, l, {{"Back", kBack, true, true}}, mx, my);
-	std::vector<TabSpec> tabs = {{"Rooms", kListView, 0, st.view == kViewList || st.view == kViewCreate, true},
+	std::vector<TabSpec> tabs = {{"Rooms", kListView, 0, st.view == kViewList || st.view == kViewCreate || st.view == kViewWar, true},
 		{SteamLeagueEnabled() ? "Steam League" : "Ranked", kRanked, 0, st.view == kViewRanked, true}};
 	if (!SteamLeagueEnabled()) tabs.push_back({"Tournaments", kTourney, kTourneyShowArg, st.view == kViewTournaments, true});
+	tabs.push_back({"Clans", kClans, 0, st.view == kViewClans, true});
 	const int tabsEnd = PaintScreenTitle(p, l, "Multiplayer", tabs, right, mx, my);
 	PaintRankedPill(p, st, right, tabsEnd + 16);
 	PaintRoomPill(p, st, right, tabsEnd + 16);
@@ -217,7 +219,8 @@ void PaintLobbyDetail(Painter &p, const State &st, const std::vector<int> &vis, 
 
 	const bool away = RoomAway(st);
 	const bool canReturn = !away && CanReturnToGame(st, g);
-	const int returnRoom = canReturn && g.specLobby ? 60 : 0;
+	const bool war = IsWarClans(g.mode), watchable = g.specLobby && !war;
+	const int returnRoom = canReturn && watchable ? 60 : 0;
 	const int viewTop = dy + 1, viewH = dh - 80 - returnRoom;
 	const int x = dx + 24, w = dw - 52;
 	const int startY = viewTop + 16;
@@ -251,13 +254,19 @@ void PaintLobbyDetail(Painter &p, const State &st, const std::vector<int> &vis, 
 	// Who hosts it and how full it is, under its name.
 	p.Font(3);
 	p.raw = true;
-	const std::string host = TrFmt("Hosted by %s", {g.host});
+	const std::string host = TrFmt("Hosted by %s", {ClanDisplayName(g.owner, g.host)});
 	const std::string details = g.playing ? PlayingTimeLabel(g) + "  \xC2\xB7  " + host :
 		host + "  \xC2\xB7  " + TrFmt("%s of %s players", {std::to_string(g.players), std::to_string(g.maxPlayers)});
 	p.Text(x, y, w, 22, details, pal::caption, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 	p.raw = false;
 	y += 26;
 
+	if (war) {
+		section("WAR CLANS");
+		p.raw = true;
+		note(pal::redText, pal::raised, WarClansTags(g.mode) + "  ·  " + Tr(WarClansAcademy(g.mode) ? "Academy allowed" : "No academy"));
+		p.raw = false;
+	}
 	section("Game content");
 	y = PaintLinesInline(p, OnlineLobbyLines(st, g, true), x, y, w, 26) + 8;
 	if (!away && !same) {
@@ -287,10 +296,20 @@ void PaintLobbyDetail(Painter &p, const State &st, const std::vector<int> &vis, 
 			const uint64_t pid = human ? LobbyPlayerId(g, s.name) : 0;
 			const PatronInfo patron = human ? PatronOf(pid) : PatronInfo();
 			const LeagueBadge badge = pid ? PlayerBadgeOf(pid) : LeagueBadge();
-			const std::string shown = human || !s.name.empty() ? s.name : "AI";
+			std::string shown = human || !s.name.empty() ? s.name : "AI";
+			if (pid && g.playerNames.size() == g.playerIds.size()) {
+				int matches = 0;
+				uint64_t account = 0;
+				for (size_t j = 0; j < g.playerNames.size(); ++j) {
+					if (!SamePlayerName(s.name, g.playerNames[j])) continue;
+					++matches;
+					account = g.playerIds[j];
+				}
+				if (matches == 1 && pid == account) shown = ClanDisplayName(account, s.name);
+			}
 			const int nameX = PaintLaurelName(p, st, x + 30, y, w - 30 - 90, 26, shown, pid, patron, badge, human ? pal::text : pal::textDim,
 				DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-			if (pid) ProfileHotspot(p, st, nameX, y, w - (nameX - x) - 90, 26, s.name, kProfileLobbySlot + static_cast<int>(&s - g.slots.data()));
+			if (pid) ProfileHotspot(p, st, nameX, y, w - (nameX - x) - 90, 26, shown, kProfileLobbySlot + static_cast<int>(&s - g.slots.data()));
 			if (human && !hostShown && PlayerNameMatches(s.name, g.host)) {
 				hostShown = true;
 				p.Text(x + w - 100, y, 100, 26, "host", pal::textDim, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
@@ -310,8 +329,10 @@ void PaintLobbyDetail(Painter &p, const State &st, const std::vector<int> &vis, 
 			const PatronInfo patron = PatronOf(pid);
 			const LeagueBadge badge = pid ? PlayerBadgeOf(pid) : LeagueBadge();
 			const int nameW = w - 30 - (patron.tier != PatronTier::None || i == 0 ? 90 : 0);
-			const int nameX = PaintLaurelName(p, st, x + 30, y, nameW, 26, g.playerNames[i], pid, patron, badge, pal::text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-			if (pid) ProfileHotspot(p, st, nameX, y, w - (nameX - x) - 90, 26, g.playerNames[i], kProfileLobbyName + i);
+			const uint64_t account = i < static_cast<int>(g.playerIds.size()) ? g.playerIds[i] : 0;
+			const std::string shown = ClanDisplayName(account, g.playerNames[i]);
+			const int nameX = PaintLaurelName(p, st, x + 30, y, nameW, 26, shown, pid, patron, badge, pal::text, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+			if (pid) ProfileHotspot(p, st, nameX, y, w - (nameX - x) - 90, 26, shown, kProfileLobbyName + i);
 			if (i == 0) p.Text(x + w - 100, y, 100, 26, "host", pal::textDim, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 			y += 28;
 		}
@@ -425,7 +446,6 @@ void PaintLobbyDetail(Painter &p, const State &st, const std::vector<int> &vis, 
 		comboRow("Population", "Population");
 		comboRow("Starting gold", "Starting gold");
 		{
-			const bool watchable = g.specLobby != 0;
 			std::string spec = SpectatorText(watchable, g.specDelay);
 			if (watchable && g.playing && g.spectators > 0) spec += "  ·  " + std::to_string(g.spectators) + Tr(" watching");
 			valueRow("Spectators", spec, watchable ? pal::text : pal::textDim);
@@ -482,14 +502,14 @@ void PaintLobbyDetail(Painter &p, const State &st, const std::vector<int> &vis, 
 	const std::string label = g.kickedMe ? "You were kicked from the room" : g.playing ? "Game in progress" : full ? "Room full" : same || g.lan ? "Join" : missing.empty() ? "Restart and join" : "Download and join";
 	if (TourneyLobbyWatchOnly(g)) {
 		// Only its two players enter the room of a tournament match; anyone else watches it once it starts.
-		if (g.playing && g.specLobby) p.Button(bx, by, bw, bh, "Watch the game", kSpectate, 0, mx, my, st.ready, true);
+		if (g.playing && watchable) p.Button(bx, by, bw, bh, "Watch the game", kSpectate, 0, mx, my, st.ready, true);
 		else p.Button(bx, by, bw, bh, "Tournament match: watch it once it starts", kJoin, 0, mx, my, false, false);
 	}
 	else if (g.specOnly) {
-		if (g.playing) p.Button(bx, by, bw, bh, "Watch the game", kSpectate, 0, mx, my, st.ready, true);
+		if (g.playing && !war) p.Button(bx, by, bw, bh, "Watch the game", kSpectate, 0, mx, my, st.ready, true);
 		else p.Button(bx, by, bw, bh, "Room full", kJoin, 0, mx, my, false, false);
 	}
-	else if (g.playing && g.specLobby) {
+	else if (g.playing && watchable) {
 		p.Button(bx, by, bw, bh, "Watch the game", kSpectate, 0, mx, my, st.ready, !canReturn);
 	}
 	else if (!canReturn) {
@@ -543,6 +563,7 @@ void PaintPassPrompt(Painter &p, const State &st)
 std::string RoomSubline(const OnlineLobby &g, const std::vector<uint64_t> &friends)
 {
 	std::vector<std::string> parts;
+	if (IsWarClans(g.mode)) parts.push_back(WarClansTags(g.mode));
 	if (g.playing) {
 		parts.push_back(PlayingTimeLabel(g));
 		if (g.spectators > 0) parts.push_back(TrFmt("%s watching", {std::to_string(g.spectators)}));
@@ -768,8 +789,8 @@ void PaintList(Painter &p, const State &st)
 			p.Font(1);
 			if (g.password) DrawLock(p, cx[0] + 4, nameY + (nameH - 16) / 2, pal::redText);
 			int lockW = g.password ? 22 : 0;
-			if (TourneyLobby(g)) {
-				PaintBadge(p, cx[0] + 2 + lockW, nameY + (nameH - 22) / 2, 112, 22, "TOURNAMENT", pal::red, pal::onRed);
+			if (TourneyLobby(g) || IsWarClans(g.mode)) {
+				PaintBadge(p, cx[0] + 2 + lockW, nameY + (nameH - 22) / 2, 112, 22, IsWarClans(g.mode) ? "WAR CLANS" : "TOURNAMENT", pal::red, pal::onRed);
 				lockW += 120;
 				p.Font(1);
 			}
@@ -781,7 +802,8 @@ void PaintList(Painter &p, const State &st)
 			p.Font(0);
 			const PatronInfo hostPatron = PatronOf(g.owner);
 			const LeagueBadge hostBadge = PlayerBadgeOf(g.owner);
-			const std::string hostText = g.friendHost ? g.host + Tr("  (friend)") : !g.friendIn.empty() ? g.host + "  ·  " + TrFmt("with %s", {g.friendIn}) : g.host;
+			const std::string hostName = ClanDisplayName(g.owner, g.host);
+			const std::string hostText = g.friendHost ? hostName + Tr("  (friend)") : !g.friendIn.empty() ? hostName + "  ·  " + TrFmt("with %s", {g.friendIn}) : hostName;
 			PaintLaurelName(p, st, textX(1), y, cx[2] - textX(1) - 12, rowH, hostText, g.owner, hostPatron, hostBadge,
 				g.friendHost || !g.friendIn.empty() ? pal::redText : pal::textDim, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 			// While it is played, those who play it (its spectators' room counts its watchers).
@@ -905,12 +927,16 @@ void PaintCreate(Painter &p, const State &st)
 	PaintField(p, st, fx, y, fw, fieldH, st.nameInput, Tr("Game of ") + st.player, st.focus == kNameField, kFieldName);
 	y += step;
 	const auto explain = [&](const char *title, const char *text) { HoverTip(p, lx, y, fx + fw - lx, fieldH, mx, my, title, text); };
-	explain("Players", "How many players fit in the room, counting you.");
+	HoverTip(p, lx, y, fx + 240 - lx, fieldH, mx, my, "Players", "How many players fit in the room, counting you.");
+	HoverTip(p, fx + 254, y, fw - 254, fieldH, mx, my, "WAR CLANS", "The Steam room shows your clan tag. Only players on your local roster can join, even by invitation.");
 	p.Text(lx, y, 190, fieldH, "Players", pal::textDim);
 	Combo(p, st, fx, y, 240, fieldH, std::to_string(st.createPlayers) + Tr(" players"), kDropPlayers, 0, true);
+	p.Button(fx + 254, y, fw - 254, fieldH, Tr("WAR CLANS") + " · " + Tr("Local test"),
+		kWarOpen, 0, mx, my, st.createVisibility != 3, st.war.enabled);
 	y += step;
 	static const char *const kVisibility[] = {"Public", "Password protected", "Friends only", "Local network"};
 	explain("Visibility", "Public: anyone sees the room and can join. Password protected: only whoever knows it. Friends only: your Steam friends. Local network: computers on your own network.");
+	p.Font(0);
 	p.Text(lx, y, 190, fieldH, "Visibility", pal::textDim);
 	Combo(p, st, fx, y, fw, fieldH, kVisibility[st.createVisibility % 4], kDropVisibility, 0, true);
 	const bool lan = st.createVisibility == 3;
@@ -953,7 +979,8 @@ void PaintCreate(Painter &p, const State &st)
 	}
 	const bool restart = st.createProfile != ModsMountedProfile().name;
 	const int bw = 360, bh = 52, by = std::max(y + 16, y0 + h - 28 - bh);
-	p.Button(x + (w - bw) / 2, by, bw, bh, restart ? "Restart with this content" : "Create room", kCreateOk, 0, mx, my, st.ready || restart || lan, true);
+	p.Button(x + (w - bw) / 2, by, bw, bh, st.war.loading ? "Checking roster..." : restart ? "Restart with this content" : st.war.enabled ? "Create WAR CLANS room" : "Create room",
+		kCreateOk, 0, mx, my, !st.war.loading && (st.ready || restart || lan), true);
 }
 
 ListGeom g_syncGeomOut;
@@ -1378,7 +1405,7 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 	const int pad = 10, barW = 6, textW = w - pad * 2 - barW - 2;
 	struct Item {
 		int y, h, timeW, indent, lineH;
-		std::string text;
+		std::string text, name;
 		std::vector<std::wstring> lines;
 		// How tall each line is: the ones with a gesture, more than `lineH`.
 		std::vector<int> heights;
@@ -1393,6 +1420,7 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 	const int systemW = static_cast<int>(std::ceil(p.TextWidthExact(systemText)));
 	for (const OnlineChatLine &l : chat) {
 		Item it;
+		it.name = ClanDisplayName(l.id, l.who);
 		it.indent = 0;
 		it.lineH = lineH;
 		if (l.system && l.patron && PatronOf(l.id).tier != PatronTier::None) {
@@ -1407,11 +1435,14 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 		}
 		else {
 			p.Font(1);
-			const float nameW = p.TextWidthExact(l.who + ":") + LeagueBadgeRoom(ChatBadgeOf(l.id));
+			const float nameW = p.TextWidthExact(it.name + ":") + LeagueBadgeRoom(ChatBadgeOf(l.id));
 			p.Font(3);
 			const int laurelW = PatronOf(l.id).tier != PatronTier::None ? kChatLaurel + 3 : 0;
 			it.indent = static_cast<int>(std::ceil(timeW + 6 + laurelW + nameW + 6));
+			const bool ownLine = it.indent > textW - 50;
+			if (ownLine) it.indent = 0;
 			it.lines = p.WrapLines(WithFewGestures(l.text), it.indent, textW);
+			if (ownLine || it.lines.empty()) it.lines.insert(it.lines.begin(), std::wstring());
 			it.h = 0;
 			for (const std::wstring &line : it.lines) {
 				const int tall = LineTall(p.dc, line);
@@ -1455,10 +1486,10 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 		if (joinedTier != PatronTier::None) {
 			patronBand(joinedTier, py - 2, it.h);
 			p.Font(1);
-			const int nameX = x + pad + 2 + kChatLaurel + 4, nameW = std::min(p.TextWidth(l.who), textW / 2);
+			const int nameX = x + pad + 2 + kChatLaurel + 4, nameW = std::min(p.TextWidth(it.name), textW / 2);
 			// The laurel centred on the name, which is in a larger type than the line is measured in.
 			const int laurelY = py + 1 + (p.Measure(nameW + 40, "A") - kChatLaurel) / 2;
-			DrawPatron(p, x + pad + 2, laurelY, kChatLaurel, nameX, py + 1, nameW, lineH, l.who, joinedTier, DT_LEFT | DT_TOP | DT_SINGLELINE);
+			DrawPatron(p, x + pad + 2, laurelY, kChatLaurel, nameX, py + 1, nameW, lineH, it.name, joinedTier, DT_LEFT | DT_TOP | DT_SINGLELINE);
 			if (laurelY >= y && laurelY + kChatLaurel <= y + h) PatronHotspot(p, x + pad + 2, laurelY, kChatLaurel, PatronOf(l.id), st.mouseX, st.mouseY, kPatronLink);
 			const std::string rest = l.text.compare(0, l.who.size(), l.who) == 0 ? l.text.substr(l.who.size()) : " " + l.text;
 			p.Font(3);
@@ -1486,7 +1517,7 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 		const int laurelX = x + pad + it.timeW + 6;
 		const LeagueBadge badge = ChatBadgeOf(l.id);
 		// With a badge the name goes alone, the badge after it and then the colon.
-		const std::string who = badge.Shown() ? l.who : l.who + ":";
+		const std::string who = badge.Shown() ? it.name : it.name + ":";
 		p.Font(1);
 		// The name is in a larger type than the line: it sits in the middle of the line's height, as the time and the message do.
 		const int nameH = p.Measure(200, "A"), nameY = ly + (it.lineH - nameH) / 2;
@@ -1495,12 +1526,12 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 			const int laurelY = nameY + (nameH - kChatLaurel) / 2;
 			DrawPatron(p, laurelX, laurelY, kChatLaurel, nameX, nameY, nameW, nameH, who, tier, DT_LEFT | DT_TOP | DT_SINGLELINE);
 			if (laurelY >= y && laurelY + kChatLaurel <= y + h) PatronHotspot(p, laurelX, laurelY, kChatLaurel, PatronOf(l.id), st.mouseX, st.mouseY, kPatronLink);
-			if (badge.Shown()) ChatNameBadge(p, nameX, nameY, nameW - LeagueBadgeRoom(badge) - 12, nameH, l.who, badge, pal::text, st.mouseX, st.mouseY);
+			if (badge.Shown()) ChatNameBadge(p, nameX, nameY, nameW - LeagueBadgeRoom(badge) - 12, nameH, it.name, badge, pal::text, st.mouseX, st.mouseY);
 		}
 		else {
 			const int nameW = textW - it.timeW - 6;
 			p.Text(laurelX, nameY, nameW, nameH, who, me ? pal::redText : pal::text, DT_LEFT | DT_TOP | DT_SINGLELINE);
-			if (badge.Shown()) ChatNameBadge(p, laurelX, nameY, nameW - LeagueBadgeRoom(badge) - 12, nameH, l.who, badge, me ? pal::redText : pal::text, st.mouseX, st.mouseY);
+			if (badge.Shown()) ChatNameBadge(p, laurelX, nameY, nameW - LeagueBadgeRoom(badge) - 12, nameH, it.name, badge, me ? pal::redText : pal::text, st.mouseX, st.mouseY);
 		}
 		p.Font(3);
 		SetGestureLook(ChatColorOf(st, l), static_cast<int>(GetTickCount() - l.at));

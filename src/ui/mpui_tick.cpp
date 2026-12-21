@@ -21,12 +21,14 @@
 #include "net/spectator.h"
 #include "net/steamleague.h"
 #include "net/vnet.h"
+#include "net/warroom.h"
 #include "game/roomhold.h"
 #include "game/worldcam.h"
 #include "addr/state.h"
 #include "addr/ui.h"
 
 #include "ui/mpui_internal.h"
+#include "ui/clans.h"
 #include "ui/mpui_tourney.h"
 
 using namespace mpui_impl;
@@ -67,6 +69,8 @@ void MpUiGameThreadTick()
 		g_flow.nameSwapPending = false;
 		GameRoomUseOnlineName(SteamOnlinePlayerName());
 	}
+	WarRoomTick();
+	ClanNamesTick();
 	GameRoomTick();
 	if (g_closeScreens.exchange(false)) CloseScreensOverMenus();
 	RoomHoldTick();
@@ -506,6 +510,7 @@ void MpUiGameThreadTick()
 		}
 		if (SteamTakeWrongPassword() && g_s.syncPhase == 1) g_s.syncPhase = 0;
 		if (SteamTakeCreateFailed()) {
+			WarRoomCreateFailed();
 			if (g_s.autoHost || g_s.connecting || g_flow.inJoin) AbortJoin();
 		}
 		if (SteamTakeKicked()) {

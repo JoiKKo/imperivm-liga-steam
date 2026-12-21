@@ -43,6 +43,7 @@
 #include "hooks/displaymode.h"
 #include "core/log.h"
 #include "net/steamnet.h"
+#include "ui/clans.h"
 #include "ui/uikit.h"
 #include "ui/modui.h"
 #include "addr/state.h"
@@ -402,7 +403,7 @@ void BuildView(View &v, double now, float s, bool hover, bool menuOpen, int menu
 	if (v.showTurnDelays) v.s = std::min(s, static_cast<float>(g_builtW) / (overlay::kNetworkPanelWidth + 16));
 	v.vote = MatchVoteCurrent();
 	if (v.vote.election) {
-		v.voteName = winpath::WidenLenient(v.vote.name, CP_UTF8);
+		v.voteName = winpath::WidenLenient(ClanDisplayName(v.vote.candidate, v.vote.name), CP_UTF8);
 		v.voteProgress = winpath::WidenLenient(TrFmt("%s of %s required yes votes", {std::to_string(v.vote.yes), std::to_string(v.vote.needed)}), CP_UTF8);
 	}
 	v.columns.resize(static_cast<size_t>(overlay::GraphColumns(v)));
@@ -443,7 +444,7 @@ void BuildView(View &v, double now, float s, bool hover, bool menuOpen, int menu
 			const NetPeerStat &n = stats[i];
 			overlay::PeerLine p;
 			p.id = n.id;
-			p.name = winpath::WidenLenient(n.name, CP_UTF8);
+			p.name = winpath::WidenLenient(ClanDisplayName(n.id, n.name), CP_UTF8);
 			p.color = PeerColor(n, i);
 			p.connected = n.connected;
 			p.relay = n.relay;

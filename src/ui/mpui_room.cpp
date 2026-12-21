@@ -18,6 +18,7 @@
 #include "game/civs.h"
 #include "core/log.h"
 #include "net/leagueclient.h"
+#include "net/warroom.h"
 #include "net/vnet.h"
 
 using namespace mpui_impl;
@@ -85,7 +86,7 @@ OptionGetter HostOptionGetter(const GameRoomSnapshot &g)
 bool RoomTurnOptionShown(const State &st, const GameRoomSnapshot &g)
 {
 	return g.active && g.online && !st.lan && !st.changingHost && !st.inOnlineGame && !st.leftByUser &&
-		(!g.host || st.hostSave.name.empty()) && SteamTurnOptionAvailable(st.room);
+		(!g.host || st.hostSave.name.empty()) && !IsWarClans(st.room.info.mode) && SteamTurnOptionAvailable(st.room);
 }
 
 bool CanSetRoomTurns(const State &st)
@@ -111,6 +112,9 @@ StartBlock StartBlocker(const State &st, const GameRoomSnapshot &g)
 	};
 	int humans = 0;
 	for (const GameRoomSlot &s : g.slots) humans += s.used && s.type == 3 ? 1 : 0;
+	if (!st.lan && !WarRoomCanStart(st.room, humans)) {
+		return {Tr("Checking roster..."), Tr("WAR CLANS is checking the Steam accounts in the room.")};
+	}
 	// A cup match is played by all of its players: the room's countdown does not start one alone (every player gets ready on entering).
 	if (const int needed = TourneyRoomPlayers(st); needed && humans < needed) {
 		return {Tr("Waiting for your opponent..."), Tr("A cup match starts when all its players are in the room.")};

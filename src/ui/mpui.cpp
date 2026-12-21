@@ -135,7 +135,8 @@ bool RoomInFilter(const OnlineLobby &g, int filter)
 
 bool RoomMatchesSearch(const State &st, const OnlineLobby &g)
 {
-	return st.searchInput.empty() || Contains(g.name, st.searchInput) || Contains(g.host, st.searchInput) || Contains(LobbyMapLabel(g), st.searchInput);
+	return st.searchInput.empty() || Contains(g.name, st.searchInput) || Contains(g.host, st.searchInput) || Contains(LobbyMapLabel(g), st.searchInput) ||
+		(IsWarClans(g.mode) && Contains(WarClansTags(g.mode), st.searchInput));
 }
 
 bool RoomShown(const State &st, const OnlineLobby &g, int filter)

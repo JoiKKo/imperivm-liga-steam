@@ -2,6 +2,14 @@
 
 Esta compilación de prueba usa exclusivamente Steam para las funciones online de la Liga. Los ordenadores de los participantes simulan la partida. Steam facilita las salas, el transporte entre usuarios y la clasificación. La red de Steam puede elegir una ruta directa o retransmitida.
 
+## Clanes en pruebas locales
+
+En **Multijugador → Clanes**, crea la etiqueta de tu clan y añade a cada jugador por su SteamID64. Puedes asignarlo a la plantilla principal o a la academia. Cada cuenta empieza con una plantilla vacía en cada PC. No necesitas instalar un servicio adicional.
+
+Al crear una sala **WAR CLANS** se muestra la etiqueta en Steam. Solo pueden entrar los jugadores de la plantilla del anfitrión, incluso si reciben una invitación. El anfitrión decide si admite también a la academia. Estas salas no admiten espectadores ni reparten puntos de Liga.
+
+El anfitrión puede consultar el historial del clan y abrir la captura y la repetición cuando estén disponibles en ese PC. El mod guarda la plantilla y los registros en `imperivm-resurrected\Clans\<SteamID64>\` dentro de la carpeta del juego. No se sincronizan entre equipos ni se importan los datos del prototipo anterior.
+
 ## Clasificaciones de la primera temporada
 
 El mod creó las dos clasificaciones en Steam para Imperivm (AppID 752580) con autorización del titular. En una segunda sesión se pudieron abrir y leer ambas con la creación desactivada. No se enviaron puntuaciones de prueba.

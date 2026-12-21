@@ -64,6 +64,7 @@ struct ChatMarkLabel {
 	int x = 0, y = 0;
 	std::string name;
 	uint32_t rgb = 0;
+	int sender = -1;
 };
 std::vector<ChatMarkLabel> ChatMarkLabels();
 bool ChatMutedMessages(int player);

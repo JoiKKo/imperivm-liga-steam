@@ -5,6 +5,7 @@
 #include "MinHook.h"
 #include "core/log.h"
 #include "core/names.h"
+#include "core/warclans.h"
 #include "net/lanbeacon.h"
 #include "net/rejoin.h"
 #include "net/vnet.h"
@@ -66,6 +67,8 @@ LeagueMatchInfo LeagueInfoOfRoom(const OnlineRoom &room)
 	info.map = LeagueMapFromOptions(room.info.optionsText, room.info.map);
 	info.contentKey = !room.info.gameplayKey.empty() ? room.info.gameplayKey : SteamOwnGameplayKey();
 	info.roomTag = room.info.leagueTag;
+	info.war = room.id && !room.contentSync && !room.info.lan && !room.info.spectate && !room.info.specOnly &&
+		!room.info.dropAi && info.roomTag.empty() && IsWarClans(room.info.mode);
 	info.team = room.info.mode == kLeagueTeamRoomMode || room.info.mode == kLeagueTeamCupRoomMode;
 	for (const OnlineMember &m : room.members) info.members.emplace_back(m.id, m.name);
 	return info;
@@ -167,7 +170,7 @@ void TryJoinNow(const OnlineLobby &lobby, const std::string &password, bool watc
 	if (strictMap) g_s.forcePackLobby = 0;
 	const OnlineLobby withPack = strictMap ? WithMapPack(lobby) : OnlineLobby();
 	const OnlineLobby &g = strictMap ? withPack : lobby;
-	if (watch && !g.specLobby) {
+	if (watch && (!g.specLobby || IsWarClans(g.mode))) {
 		ModUiToast("This game does not allow spectators.");
 		return;
 	}
@@ -302,7 +305,7 @@ void AddLanRooms(std::vector<OnlineLobby> &lobbies)
 
 void TrySpectate(const OnlineLobby &g, const std::string &password)
 {
-	if (!g.specLobby) {
+	if (!g.specLobby || IsWarClans(g.mode)) {
 		ModUiToast("This game does not allow spectators.");
 		return;
 	}

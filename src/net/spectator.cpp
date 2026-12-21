@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <mutex>
@@ -26,6 +27,8 @@
 #include "net/spectatorbatch.h"
 #include "net/spectatorpov.h"
 #include "core/leagueseats.h"
+#include "core/warclans.h"
+#include "core/warfiles.h"
 #include "core/buildid.h"
 #include "core/log.h"
 #include "mods/savelib.h"
@@ -211,6 +214,57 @@ bool StreamWrite(const char *path, uint8_t *game, size_t first, size_t last, boo
 	}
 	*reinterpret_cast<unsigned *>(addr::kPersistVersion) = oldVersion;
 	return ok;
+}
+
+// Native save streams use an LZIS block directory. An interrupted write may have a header but no last block.
+bool ReplayBlocks(FILE *file)
+{
+	if (fseek(file, 0, SEEK_END) != 0) return false;
+	const long size = ftell(file);
+	if (size < 20 || fseek(file, 0, SEEK_SET) != 0) return false;
+	std::string prefix(std::min<size_t>(size, kWarReplayHeaderLimit), '\0');
+	return fread(prefix.data(), 1, prefix.size(), file) == prefix.size() && WarReplayHeaderValid(prefix, size);
+}
+
+// Only read back the stream just created by this game. Ordinary saves also use LZIS, but have a different inner header.
+bool NativeReplayHeader(const char *vfs)
+{
+	void *stream = nullptr;
+	bool ok = false;
+	const unsigned oldVersion = *reinterpret_cast<unsigned *>(addr::kPersistVersion);
+	__try {
+		stream = reinterpret_cast<OperatorNew_t>(addr::kOperatorNew)(0x40);
+		reinterpret_cast<Ctor1_t>(addr::kStreamLoadCtor)(stream, nullptr, 1);
+		reinterpret_cast<StreamOpen_t>(Vt(stream)[0x8 / 4])(stream, nullptr, vfs);
+		unsigned magic = 0, build = 0, type = 0;
+		reinterpret_cast<StreamInt_t>(Vt(stream)[0x44 / 4])(stream, nullptr, &magic, "magic");
+		reinterpret_cast<StreamInt_t>(Vt(stream)[0x44 / 4])(stream, nullptr, &build, "build");
+		reinterpret_cast<StreamInt_t>(Vt(stream)[0x4c / 4])(stream, nullptr, &type, "gametype");
+		reinterpret_cast<ThisOnly_t>(Vt(stream)[0xc / 4])(stream);
+		ok = magic == kMagic && build == *reinterpret_cast<const unsigned *>(addr::kNetProtocol) && type == 4;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		ok = false;
+	}
+	if (stream) {
+		__try {
+			reinterpret_cast<ThisInt_t>(Vt(stream)[0])(stream, nullptr, 1);
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER) {
+			ok = false;
+		}
+	}
+	*reinterpret_cast<unsigned *>(addr::kPersistVersion) = oldVersion;
+	return ok;
+}
+
+bool WarReplayReady(const std::string &vfs, const std::string &path)
+{
+	FILE *file = nullptr;
+	if (fopen_s(&file, path.c_str(), "rb") != 0 || !file) return false;
+	const bool valid = ReplayBlocks(file);
+	fclose(file);
+	return valid && NativeReplayHeader(vfs.c_str());
 }
 
 int StreamAppend(const char *path, uint8_t *game, uint32_t *ticks, int maxTicks)
@@ -1795,6 +1849,41 @@ void SpectatorNoteCamera(int player, int x, int y, int zoom, uint32_t clock)
 	s.y = y;
 	s.zoom = zoom > 0 && static_cast<uint32_t>(zoom) <= kMostZoom ? static_cast<uint32_t>(zoom) : 0;
 	g_h.cams.push_back(s);
+}
+
+bool SpectatorSaveWarReplay(uint64_t lobby, int64_t startedAtMs, std::string &diskPath)
+{
+	diskPath.clear();
+	uint8_t *game = Game();
+	if (!lobby || startedAtMs <= 0 || !game || IsDemo() || !GameIsMultiplayer() || SpectatorWatching() || SpectatorViewing() ||
+		!At<uint32_t>(game, kGameTick) || !At<uint32_t>(game, kReplayData + 0x18) || !BucketCount(game)) return false;
+	const OnlineRoom room = SteamCurrentRoom();
+	if (room.id != lobby || room.info.lan || !room.info.leagueTag.empty() || !IsWarClans(room.info.mode) ||
+		SteamGameStartedAtMs() != startedAtMs) return false;
+	const std::string profile = SaveLibActiveProfile();
+	if (!SaveLibValidName(profile)) return false;
+	const std::string dir = "Profiles/" + profile + "/";
+	const std::string stem = DiskOf(dir + "WAR " + std::to_string(startedAtMs) + "-" + std::to_string(lobby));
+	// Keep partial streams out of the replay browser. The VFS writes the .mods.json sidecar alongside the temporary .dmo.
+	const std::string temp = dir + "war-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount());
+	const std::string vfs = temp + "/record.dmo", path = DiskOf(vfs), side = path + ".mods.json";
+	if (side.size() >= MAX_PATH || stem.size() + 20 >= MAX_PATH || !CreateDirectoryA(DiskOf(temp).c_str(), nullptr)) return false;
+	if (StreamWrite(vfs.c_str(), game, 0, BucketCount(game), true) && WarReplayReady(vfs, path)) {
+		for (int i = 0; i < 100; ++i) {
+			const std::string dst = stem + (i ? "-" + std::to_string(i) : "") + ".dmo";
+			const std::string meta = dst + ".mods.json";
+			if (GetFileAttributesA(dst.c_str()) != INVALID_FILE_ATTRIBUTES || GetFileAttributesA(meta.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
+			if (!MoveFileA(side.c_str(), meta.c_str())) break;
+			if (MoveFileA(path.c_str(), dst.c_str())) diskPath = dst;
+			else DeleteFileA(meta.c_str());
+			break;
+		}
+	}
+	DeleteFileA(path.c_str());
+	DeleteFileA(side.c_str());
+	RemoveDirectoryA(DiskOf(temp).c_str());
+	if (diskPath.empty()) LogW("match", "could not finalize the WAR CLANS replay");
+	return !diskPath.empty();
 }
 
 void SpectatorGameThreadTick()

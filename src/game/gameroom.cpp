@@ -2178,7 +2178,13 @@ void GameRoomToggleReady(const char *why)
 
 void GameRoomStart()
 {
-	Queue([] { Click(Button(g_dlg, 0x9006)); });
+	Queue([] {
+		// Membership can change after the button was pressed, before this action reaches the game thread.
+		if (bool (*blocked)() = g_countdown.startBlocked.load()) {
+			if (blocked()) return;
+		}
+		Click(Button(g_dlg, 0x9006));
+	});
 }
 
 void GameRoomCancel(uint64_t steamRoomEpoch)

@@ -14,6 +14,22 @@ int RoomNumberOfAddress(uint32_t ip)
 	return 0;
 }
 
+MatchSeatIds MatchSeatSteamIds(const MatchSeatNumbers &seats, const std::vector<SeatMember> &members, uint64_t ownId)
+{
+	MatchSeatIds ids;
+	if (!ownId || seats.local < 0 || seats.local >= 8) return ids;
+	if (std::none_of(members.begin(), members.end(), [&](const SeatMember &m) { return m.id == ownId; })) return ids;
+	ids.id[seats.local] = ownId;
+	for (int i = 0; i < 8; i++) {
+		const int number = seats.number[i];
+		if (i == seats.local || number <= 0 || std::count(seats.number, seats.number + 8, number) != 1) continue;
+		const auto it = std::find_if(members.begin(), members.end(), [&](const SeatMember &m) { return m.number == number; });
+		if (it == members.end() || !it->id || it->id == ownId) continue;
+		if (std::count_if(members.begin(), members.end(), [&](const SeatMember &m) { return m.number == number || m.id == it->id; }) == 1) ids.id[i] = it->id;
+	}
+	return ids;
+}
+
 uint64_t PickSeatSteamId(int number, const std::string &name, const std::vector<SeatMember> &members, uint64_t ownId, const std::vector<uint64_t> &taken,
 	const std::vector<uint64_t> &allowed)
 {

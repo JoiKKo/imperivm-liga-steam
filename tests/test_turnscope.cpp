@@ -39,6 +39,8 @@ void CheckAccess(int visibility, bool password)
 	excluded([](auto &r) { r.info.lan = true; });
 	excluded([](auto &r) { r.info.leagueTag = "ranked:123"; });
 	excluded([](auto &r) { r.info.leagueTag = "tournament:123"; });
+	excluded([](auto &r) { r.info.mode = "WAR CLANS 0 ж∑ΩŦж"; });
+	excluded([](auto &r) { r.info.mode = "WAR CLANS 1 Alpha Beta"; });
 	excluded([](auto &r) { r.info.dropAi = true; });
 	excluded([](auto &r) { r.info.saveName = "save"; });
 	excluded([](auto &r) { r.info.spectate = true; });

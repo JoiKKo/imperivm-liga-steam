@@ -9,9 +9,11 @@ Canal de actualizaciones de la edición Liga Steam de [Imperivm Resurrected](htt
 3. Extrae la nueva `winmm.dll` al lado de `gbr.exe`. Conserva `steam_api.dll`, los fondos, las partidas y tus ajustes. Si surge un problema, cierra el juego y recupera la copia de seguridad.
 4. Abre el juego y comprueba la versión de Liga Steam en el menú. Para jugar en Liga, todos debéis usar la misma DLL.
 
-Desde la versión 1.0.0, **Opciones → Sistema → Actualizaciones → Buscar ahora** consulta este canal solo cuando lo pides. Mientras sea privado, pulsa **Abrir GitHub** y usa una cuenta con acceso al repositorio. Un error 403 o 404 también puede indicar que la publicación aún no está disponible. Quien tenga acceso al repositorio podrá ver también el código.
+Desde la versión 1.0.0, **Opciones → Sistema → Actualizaciones → Buscar ahora** consulta este canal público cuando lo pides. Acepta la instalación en el menú principal y reinicia el juego. Si faltan fondos, deja que termine la descarga antes de reiniciar.
 
-Si el canal se hace público en el futuro, el juego podrá verificar los parches desde el menú antes de ofrecer su instalación. Comprueba la firma del manifiesto, la versión, la dirección, las notas, el tamaño y el SHA-256 del archivo. La copia manual de una DLL descargada desde el navegador o recibida por Discord queda fuera de esta comprobación.
+El actualizador verifica la firma del manifiesto, la versión, la dirección, las notas, el tamaño y el SHA-256 del archivo. La copia manual de una DLL descargada desde el navegador o recibida por Discord queda fuera de esta comprobación.
+
+En **Multijugador → Clanes** puedes probar una plantilla local por cuenta de Steam y PC. Consulta en la [guía de Liga Steam](docs/steam-league.md) quién puede unirse a una sala WAR CLANS y dónde se guarda su historial.
 
 ## Compilar
 

@@ -44,6 +44,8 @@ struct View {
 	StatsFilters stats;
 	std::vector<int> statsPlayers;
 	std::shared_ptr<const StatsSnapshot> statsData;
+	// Only the screen decorates names. The original players are also used when writing a save.
+	std::vector<StatsPlayerInfo> statsRoster;
 };
 
 constexpr int kMenuW = 460, kConfirmW = 560, kConfirmH = 220, kStatsW = 1040, kStatsH = 680;

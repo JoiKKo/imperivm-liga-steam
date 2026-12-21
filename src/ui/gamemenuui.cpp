@@ -6,17 +6,23 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "core/guard.h"
 #include "core/log.h"
 #include "game/gamemenu.h"
 #include "game/gamestats.h"
 #include "game/options.h"
+#include "net/warmedia.h"
+#include "ui/clans.h"
 #include "ui/fullscreen.h"
 #include "ui/gamemenuui_view.h"
+#include "ui/matchseats.h"
 #include "ui/modui.h"
 #include "ui/mpui.h"
 #include "ui/savesui.h"
+#include "ui/warcapture.h"
 #include "ui/widgets.h"
 
 using namespace ui;
@@ -64,6 +70,7 @@ struct State {
 	std::vector<Hit> hits;
 	bool mouseDown = false;
 	bool statsShown = false;
+	std::unique_ptr<WarCapture> pending;
 	DWORD lastRead = 0;
 };
 
@@ -110,11 +117,44 @@ Screen CurrentScreen(void *&dlg)
 	return kScreenNone;
 }
 
+void ReadRoster(View &v)
+{
+	v.statsData = GameStatsSnapshot();
+	if (!v.statsData) return;
+	const MatchSeatIds seats = ReadMatchSeats();
+	v.statsRoster = v.statsData->players;
+	for (StatsPlayerInfo &info : v.statsRoster) {
+		if (info.human) info.name = ClanDisplayName(seats.For(info.index), info.name);
+	}
+}
+
 void ReadStatistics(void *dlg, View &v)
 {
 	const int count = std::max(0, std::min(8, StatisticsPlayerCount(dlg)));
 	for (int row = 0; row < count; row++) v.statsPlayers.push_back(StatisticsPlayerIndex(dlg, row));
-	v.statsData = GameStatsSnapshot();
+	ReadRoster(v);
+}
+
+std::unique_ptr<WarCapture> FinalWarView(bool endMenu)
+{
+	static WarCaptureContext previous;
+	const WarCaptureContext context = WarFinalState(endMenu, previous);
+	if (!context.actor) return {};
+	auto capture = std::make_unique<WarCapture>();
+	capture->context = context;
+	if (!ReadWarOverview(capture->map)) return {};
+	std::vector<StatsLivePlayer> live;
+	uint32_t clock = 0;
+	if (GameStatsLive(live, clock)) {
+		for (const StatsLivePlayer &player : live) {
+			if (player.playable && capture->end.statsPlayers.size() < 8) capture->end.statsPlayers.push_back(player.info.index);
+		}
+	}
+	GameStatsSampleNow();
+	ReadRoster(capture->end);
+	capture->end.stats.view = kViewPlayers;
+	previous = context;
+	return capture;
 }
 
 StatsFilters OpeningFilters()
@@ -215,7 +255,10 @@ void GameMenuUiGameTick(bool rendererAvailable)
 	else if (screen == kScreenEnd) ReadEndMenu(dlg, fresh);
 	else if (screen == kScreenConfirm) fresh.question = ConfirmText();
 	else if (screen == kScreenStats) ReadStatistics(dlg, fresh);
+	std::unique_ptr<WarCapture> capture;
+	Guard("WAR CLANS final map", [&] { capture = FinalWarView(screen == kScreenEnd); });
 	std::lock_guard<std::mutex> lock(g_lock);
+	if (capture) g_s.pending = std::move(capture);
 	fresh.mouseX = g_s.view.mouseX;
 	fresh.mouseY = g_s.view.mouseY;
 	fresh.stats = opened ? opening : g_s.view.stats;
@@ -228,7 +271,7 @@ void GameMenuUiGameTick(bool rendererAvailable)
 bool GameMenuUiNeedsDraw()
 {
 	std::lock_guard<std::mutex> lock(g_lock);
-	return g_s.screen != kScreenNone;
+	return g_s.screen != kScreenNone || g_s.pending;
 }
 
 void GameMenuUiSyncStatisticsControls()
@@ -251,6 +294,7 @@ void GameMenuUiDraw(uint32_t *buf, int w, int h, void *coveredStats)
 	void *dlg = nullptr;
 	View view;
 	std::vector<Hit> previous;
+	std::unique_ptr<WarCapture> capture;
 	bool mouseDown = false;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
@@ -258,13 +302,17 @@ void GameMenuUiDraw(uint32_t *buf, int w, int h, void *coveredStats)
 		dlg = g_s.dlg;
 		view = g_s.view;
 		previous = g_s.hits;
+		capture = std::move(g_s.pending);
 		mouseDown = g_s.mouseDown;
 	}
+	if (capture) CaptureWarFinal(*capture);
 	if (screen == kScreenNone) return;
 	const int designW = screen == kScreenConfirm ? kConfirmW : screen == kScreenStats ? kStatsW : kMenuW;
 	const int designH = screen == kScreenConfirm ? kConfirmH : screen == kScreenStats ? kStatsH : MenuHeight(view);
 	PanelRender r(g_canvas, buf, w, h);
-	const bool began = screen == kScreenStats ? BeginStatisticsWindow(r, view) : BeginWindow(r, designW, designH, 16);
+	// The opaque end menu does not need the game pixels that BeginWindow copies under translucent panels.
+	const bool began = screen == kScreenEnd ? r.Begin(designW, designH, 16) :
+		screen == kScreenStats ? BeginStatisticsWindow(r, view) : BeginWindow(r, designW, designH, 16);
 	if (!began) {
 		std::lock_guard<std::mutex> lock(g_lock);
 		if (screen == kScreenStats && g_s.dlg == dlg && !g_s.hits.empty()) {

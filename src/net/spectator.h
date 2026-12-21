@@ -8,6 +8,8 @@
 
 void InstallSpectator(bool knownExe);
 void SpectatorGameThreadTick();
+// On the game thread, before the finished game's command stream is destroyed. Returns a local file in the active profile.
+bool SpectatorSaveWarReplay(uint64_t lobby, int64_t startedAtMs, std::string &diskPath);
 
 bool SpectatorWatching();
 bool SpectatorViewing();

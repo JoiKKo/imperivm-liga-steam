@@ -23,6 +23,7 @@
 #include "net/spectator.h"
 
 #include "ui/fullscreen.h"
+#include "ui/clans.h"
 #include "ui/hovertip.h"
 #include "ui/leaguemapthumb.h"
 #include "ui/leagueui.h"
@@ -485,16 +486,32 @@ void PlaceArrivals(const State &st, const RoomFacts &f, Arrival arriving[8])
 	}
 }
 
+// The native waiting room gives only a name for a seated guest. Never reuse the avatar's partial match for a clan.
+uint64_t RoomClanAccount(const State &st, const GameRoomSlot &slot, uint64_t who)
+{
+	if (!who || !st.room.id || st.lan || !slot.used || slot.type != 3) return 0;
+	if (slot.local) return who;
+	bool found = false;
+	for (const OnlineMember &member : st.room.members) {
+		if (!SamePlayerName(member.name, slot.name)) continue;
+		if (found || member.id != who || member.me) return 0;
+		found = true;
+	}
+	return found ? who : 0;
+}
+
 // The avatar, the patron's laurel and the name, with `sub` under the name in small type.
-void PaintWho(Painter &p, const State &st, int x, int cy, int w, uint64_t who, const std::string &name, const std::string &sub, COLORREF subColor, bool subCaps,
-	int profileArg = -1)
+void PaintWho(Painter &p, const State &st, int x, int cy, int w, uint64_t who, const std::string &original, const std::string &sub, COLORREF subColor, bool subCaps,
+	int slot = -1)
 {
 	const int mx = st.mouseX, my = st.mouseY;
 	const int ay = cy - kAvatar / 2;
+	const uint64_t account = slot < 0 ? who : RoomClanAccount(st, st.game.slots[slot], who);
+	const std::string name = ClanDisplayName(account, original);
 	// A player who wears a season's frame shows it here too, around a square picture.
 	const LeagueFrame frame = who ? PlayerFrameOf(who) : LeagueFrame();
-	if (frame.Shown()) PaintFramedAvatar(p, x, ay, kAvatar, who, name, frame);
-	else if (!PaintRoundAvatar(p, x, ay, kAvatar, who)) PaintMonogram(p, x, ay, kAvatar, Initials(name));
+	if (frame.Shown()) PaintFramedAvatar(p, x, ay, kAvatar, who, original, frame);
+	else if (!PaintRoundAvatar(p, x, ay, kAvatar, who)) PaintMonogram(p, x, ay, kAvatar, Initials(original));
 	int tx = x + kAvatar + 14;
 	const PatronInfo patron = who ? PatronOf(who) : PatronInfo();
 	const LeagueBadge badge = who ? PlayerBadgeOf(who) : LeagueBadge();
@@ -515,7 +532,8 @@ void PaintWho(Painter &p, const State &st, int x, int cy, int w, uint64_t who, c
 		p.Text(tx, nameY, textW, nameH, name, pal::text, fmt);
 	}
 	DrawBadgeAfterName(p, tx, nameY, textW, nameH, name, badge, mx, my, who);
-	if (who && profileArg >= 0) {
+	if (who && slot >= 0) {
+		const int profileArg = kProfileRoomSlot + slot;
 		p.AddHit(x, ay, kAvatar, kAvatar, kProfile, profileArg);
 		ProfileHotspot(p, st, tx, nameY, textW, nameH, name, profileArg);
 	}
@@ -732,7 +750,7 @@ void PaintSlotRow(Painter &p, const State &st, const TableCtx &t, int i, const A
 			p.TextCaps(nameRight - tagW, cy - 10, tagW, 20, tag, pal::redText, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, 2);
 			whoW -= tagW + 12;
 		}
-		PaintWho(p, st, c.player, cy, whoW, who, SlotLabel(s), std::string(), pal::redText, true, kProfileRoomSlot + i);
+		PaintWho(p, st, c.player, cy, whoW, who, SlotLabel(s), std::string(), pal::redText, true, i);
 	}
 	paintSeat();
 
@@ -890,7 +908,12 @@ void PaintRoomHeader(Painter &p, const State &st, const RoomFacts &f, const Room
 	auto add = [&](const std::string &part) {
 		if (!part.empty()) info += (info.empty() ? "" : "  \xC2\xB7  ") + part;
 	};
-	if (g.online) {
+	if (IsWarClans(st.room.info.mode)) {
+		add("WAR CLANS");
+		add(WarClansTags(st.room.info.mode));
+		add(Tr(WarClansAcademy(st.room.info.mode) ? "Academy allowed" : "No academy"));
+	}
+	else if (g.online) {
 		add(st.room.id ? st.room.info.host : f.hostSlot >= 0 ? g.slots[f.hostSlot].name : std::string());
 		add(Tr(st.room.id ? "Online on Steam" : "Local network"));
 	}
@@ -1422,6 +1445,8 @@ void PaintScreen(Painter &p, const State &st)
 	UseScreenFonts(p);
 	PaintHeader(p, st);
 	if (st.view == kViewRanked) PaintRanked(p, st);
+	else if (st.view == kViewClans) PaintClans(p, st);
+	else if (st.view == kViewWar) PaintWar(p, st);
 	else if (st.view == kViewCreate) PaintCreate(p, st);
 	else if (st.view == kViewTournaments) PaintTournaments(p, st);
 	else PaintList(p, st);

@@ -19,6 +19,7 @@
 #include "hooks/hookcount.h"
 #include "core/log.h"
 #include "net/vnet.h"
+#include "net/warroom.h"
 
 namespace {
 
@@ -292,6 +293,7 @@ void VnetSetPeers(int myK, const std::vector<std::pair<uint64_t, int>> &peers)
 {
 	std::lock_guard<std::mutex> lock(g_lock);
 	std::map<uint64_t, int> next(peers.begin(), peers.end());
+	WarRoomFilter(next);
 	if (myK != g_myK || next != g_peers) {
 		LogI("net", "virtual network: %s 127.77.%d.%d, %u peers", myK ? "active as" : "off", (myK >> 8) & 255, myK & 255,
 			static_cast<unsigned>(next.size()));

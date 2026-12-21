@@ -27,15 +27,21 @@
 #include "core/leagueteam.h"
 #include "core/log.h"
 #include "core/tournament.h"
+#include "core/warreport.h"
 #include "game/civs.h"
 #include "game/gamestats.h"
+#include "game/roomseat.h"
 #include "hooks/tweaks.h"
+#include "mods/modoptions.h"
 #include "net/leagueclient_internal.h"
 #include "net/leagueclient_tourney.h"
 #include "net/rejoin.h"
 #include "net/spectator.h"
 #include "net/steamnet.h"
 #include "net/steamleague.h"
+#include "net/warmedia.h"
+#include "net/warreports.h"
+#include "net/warroom.h"
 
 using namespace leagueclient_impl;
 
@@ -99,6 +105,11 @@ struct Match {
 	std::map<int, int> seatNumbers;
 	std::vector<SeatMember> roomMembers;
 	std::vector<uint64_t> ticketIds;
+	uint64_t warActor = 0;
+	std::string warTicket;
+	std::vector<uint64_t> warIds;
+	bool replaySaved = false;
+	DWORD lastReplayTry = 0;
 };
 
 struct Outbox {
@@ -314,16 +325,38 @@ std::string CivOf(int index)
 	return name && *name ? std::string(name) : std::to_string(race);
 }
 
-// The room number of the game settings' slot: TVXGameMultiSettings keeps each slot's address at +0xdc8.
-int SeatNumberAt(int slot)
+bool IsWar(const Match &m)
 {
-	__try {
-		const char *gs = *reinterpret_cast<const char *const *>(addr::kGameSettings);
-		return gs ? RoomNumberOfAddress(*reinterpret_cast<const uint32_t *>(gs + 0xdc8 + slot * 4)) : 0;
+	return m.info.war && m.info.roomTag.empty() && !m.dropRules;
+}
+
+void RememberMembers(Match &m, const OnlineRoom &room)
+{
+	if (room.id != m.info.lobby) return;
+	for (const OnlineMember &member : room.members) {
+		auto it = std::find_if(m.roomMembers.begin(), m.roomMembers.end(), [&](const SeatMember &x) { return x.id == member.id; });
+		if (it == m.roomMembers.end()) m.roomMembers.push_back({member.id, member.name, member.number});
+		else if (member.number) it->number = member.number;
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER) {
-		return 0;
+}
+
+// Steam publishes the host's shared start time asynchronously. Freeze the actual lobby now, before anyone can leave.
+void NoteWarStart(Match &m)
+{
+	if (!IsWar(m)) return;
+	if (!m.warActor) {
+		m.warActor = SteamOwnId();
+		if (!m.warActor) return;
+		RememberMembers(m, SteamCurrentRoom());
+		m.warTicket = WarRoomTicket(m.info.lobby);
+		if (!m.warTicket.empty()) {
+			for (const auto &member : m.info.members) m.warIds.push_back(member.first);
+		}
 	}
+	if (!m.info.startedAtMs && SteamCurrentRoom().id == m.info.lobby) m.info.startedAtMs = SteamGameStartedAtMs();
+	if (m.warTicket.empty() || !m.info.startedAtMs) return;
+	QueueWarReport(m.warActor, WarStartBody(m.info.lobby, m.info.startedAtMs, m.warActor, m.warTicket, m.warIds));
+	m.warTicket.clear();
 }
 
 // Under g_mx: the room's members and the seats' numbers as they are now, kept for the whole game (who drops leaves the room), and the
@@ -334,11 +367,7 @@ void NoteWhoIsWho(Match &m)
 		const int k = SeatNumberAt(i);
 		if (k && !m.seatNumbers.count(i)) m.seatNumbers[i] = k;
 	}
-	for (const OnlineMember &member : SteamCurrentRoom().members) {
-		auto it = std::find_if(m.roomMembers.begin(), m.roomMembers.end(), [&](const SeatMember &x) { return x.id == member.id; });
-		if (it == m.roomMembers.end()) m.roomMembers.push_back({member.id, member.name, member.number});
-		else if (member.number) it->number = member.number;
-	}
+	RememberMembers(m, SteamCurrentRoom());
 	LeagueMatchTicket ticket;
 	if (m.ranked && m.ticketIds.empty() && RankedTicketOf(m.rankedId, ticket)) {
 		for (const LeaguePlayerCard &p : ticket.players) {
@@ -407,7 +436,7 @@ void Poll(Match &m)
 			s.name = name;
 			// In a 2v2 an account once told is kept, whatever the name of a player the AI plays for turns into.
 			const uint64_t id = s.human ? SteamIdOf(m, s) : 0;
-			if (id || !m.dropRules) s.steamId = id;
+			if (id || (!m.dropRules && !IsWar(m))) s.steamId = id;
 		}
 		s.team = p.info.team;
 		const int before = s.state;
@@ -585,7 +614,8 @@ bool BuildReport(const Match &m, LeagueReport &r, std::string &why)
 			for (LeagueReportPlayer &p : r.players) p.team = LeagueSideOf(sides, p.steamId);
 		}
 	}
-	if (r.players.size() < 2) {
+	const bool practice = IsWar(m) && !unknown && m.info.members.size() == 1 && r.players.size() == 1;
+	if (r.players.size() < 2 && !practice) {
 		why = "fewer than two players with a Steam account";
 		return false;
 	}
@@ -615,15 +645,70 @@ bool BuildReport(const Match &m, LeagueReport &r, std::string &why)
 		}
 	}
 	if (outcome.localLeft) LogI("league", "this player left the game before it was decided");
+	if (IsWar(m)) QueueWarReport(m.warActor, WarReportBody(m.info.lobby, m.info.startedAtMs, m.warActor, r, m.decided));
 	return true;
 }
 
+}
+
+namespace {
+// Writing the engine stream can call VFS and game callbacks. Never keep the match lock during the write.
+WarCaptureContext CaptureWarEnd(bool menu, const WarCaptureContext *previous = nullptr)
+{
+	WarCaptureContext ctx;
+	bool save = false;
+	{
+		std::lock_guard<std::mutex> lock(g_mx);
+		Match &m = g_match;
+		if (!m.active || !IsWar(m) || m.desync || (!menu && (!m.decided || (!previous && m.replaySaved))) ||
+			!*reinterpret_cast<void **>(addr::kGame) ||
+			reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)()) return {};
+		if (previous && previous->actor == m.warActor && previous->lobby == m.info.lobby &&
+			previous->startedAt == m.info.startedAtMs) return {};
+		if (menu) {
+			NoteWarStart(m);
+			Poll(m);
+		}
+		if (!m.warActor || m.warActor != SteamOwnId() || !m.info.startedAtMs || SteamCurrentRoom().id != m.info.lobby) return {};
+		ctx = {m.warActor, m.info.lobby, m.info.startedAtMs};
+		const DWORD now = GetTickCount();
+		// A defeated player's menu can appear while their allies are still playing.
+		std::set<int> standing;
+		for (const auto &entry : m.seats) {
+			const Seat &seat = entry.second;
+			if (seat.state == 1 && !seat.left && !seat.surrendered) standing.insert(seat.team);
+		}
+		const bool surrendered = menu && !m.surrendered.empty() && standing.size() == 1;
+		if (m.desync || (!m.decided && !surrendered)) return {};
+		if (!m.replaySaved && (!m.lastReplayTry || now - m.lastReplayTry >= 2000)) {
+			m.lastReplayTry = now ? now : 1;
+			save = true;
+		}
+	}
+	if (save) {
+		std::string path;
+		if (SpectatorSaveWarReplay(ctx.lobby, ctx.startedAt, path)) {
+			{
+				std::lock_guard<std::mutex> lock(g_mx);
+				if (g_match.info.lobby == ctx.lobby && g_match.info.startedAtMs == ctx.startedAt) g_match.replaySaved = true;
+			}
+			SaveWarReplay(ctx, path, (ModRulesActive() & kRuleFreeAttach) != 0);
+		}
+	}
+	return ctx;
+}
+}
+
+WarCaptureContext WarFinalState(bool endMenu, const WarCaptureContext &previous)
+{
+	return CaptureWarEnd(endMenu, &previous);
 }
 
 namespace leagueclient_impl {
 
 void MatchTick()
 {
+	WarReportsTick();
 	bool ranked = false, over = false;
 	int64_t rankedId = 0;
 	{
@@ -635,9 +720,11 @@ void MatchTick()
 	PauseTick(ranked, rankedId, false, over);
 	TeamTick();
 	ReportIfDecided();
+	if (over) CaptureWarEnd(false);
 	std::lock_guard<std::mutex> lock(g_mx);
 	if (g_match.active && GetTickCount() - g_match.lastPoll >= kPollMs) {
 		g_match.lastPoll = GetTickCount();
+		NoteWarStart(g_match);
 		Poll(g_match);
 	}
 	if (SteamLeagueEnabled() || GetTickCount() - g_out.lastCheck < kSendCheckMs) return;
@@ -684,6 +771,7 @@ void LeagueMatchPlaying(const LeagueMatchInfo &info)
 		g_rankedNow = ranked;
 		g_teamNow = team;
 		g_dropNow = dropRules;
+		NoteWarStart(g_match);
 		LogI("league", "recording the online game%s (%s)", team ? (ranked ? ", a ranked 2v2" : ", a cup game of teams") : "", LeagueLinked() ? "it will be reported" : "the account is not linked, so it won't be reported");
 		NoteTaggedGame(g_match, kind);
 		return;
@@ -693,6 +781,7 @@ void LeagueMatchPlaying(const LeagueMatchInfo &info)
 	if (m.info.map.name.empty()) m.info.map = info.map;
 	if (m.info.contentKey.empty()) m.info.contentKey = info.contentKey;
 	if (m.info.roomTag.empty()) m.info.roomTag = info.roomTag;
+	if (info.war) m.info.war = true;
 	if (ranked && !m.ranked) {
 		m.ranked = true;
 		m.rankedId = matchId;
@@ -712,6 +801,7 @@ void LeagueMatchPlaying(const LeagueMatchInfo &info)
 		const bool known = std::any_of(m.info.members.begin(), m.info.members.end(), [&](const std::pair<uint64_t, std::string> &k) { return k.first == member.first; });
 		if (!known) m.info.members.push_back(member);
 	}
+	NoteWarStart(m);
 }
 
 namespace {
@@ -719,6 +809,8 @@ namespace {
 // Not under g_mx: the report goes to the outbox and the sender. The ranked queue learns its game was played.
 void QueueReport(const LeagueReport &report, bool ranked, int64_t rankedId, const GameRecordFacts &facts, bool factsRead)
 {
+	// A WAR practice against the AI is visible to its clan only.
+	if (report.players.size() < 2) return;
 	unsigned wins = 0;
 	for (const LeagueReportPlayer &p : report.players) wins += p.result == "win" ? 1 : 0;
 	LogI("league", "online game over after %u s (%s, %s), %u players, %u winners, %u checkpoints", report.durationMs / 1000, report.endedBy.c_str(),
@@ -758,6 +850,18 @@ void ReportIfDecided()
 		Match &m = g_match;
 		if (!m.active || !m.decided || m.reported || m.desync || !m.decidedTick || GetTickCount() - m.decidedTick < kDecidedSettleMs) return;
 		Poll(m);
+		if (IsWar(m)) {
+			NoteWarStart(m);
+			// The registry needs the shared key and the whole roster. Let the next poll fill any seat still unknown.
+			if (!m.info.startedAtMs || !m.warActor) return;
+			size_t humans = 0;
+			for (const auto &kv : m.seats) {
+				if (!kv.second.human) continue;
+				if (!kv.second.steamId) return;
+				++humans;
+			}
+			if (humans < m.info.members.size()) return;
+		}
 		std::string why;
 		ready = BuildReport(m, report, why);
 		// Not buildable yet (an account still unknown): the game's end tries again.
@@ -800,6 +904,7 @@ void LeagueMatchEnded()
 			return;
 		}
 		else {
+			NoteWarStart(g_match);
 			Poll(g_match);
 			ranked = g_match.ranked;
 			rankedId = g_match.rankedId;

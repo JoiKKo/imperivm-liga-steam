@@ -46,12 +46,17 @@ void ApplyOpenSection()
 	const int section = g_openSection.exchange(-1);
 	if (section == static_cast<int>(MpSection::Ranked)) DoAction(kRanked, 0);
 	else if (section == static_cast<int>(MpSection::Tournaments)) DoAction(kTourney, kTourneyShowArg);
+	else if (section == static_cast<int>(MpSection::Clans)) DoAction(kClans, 0);
 	else g_s.view = kViewList;
 }
 
 void DoAction(int action, int arg)
 {
 	if (g_s.roomExit.Pending()) return;
+	if (g_s.view == kViewCreate && g_s.war.loading) {
+		if (action != kBack && action != kListView) return;
+		g_s.war = {};
+	}
 	if (g_s.changingHost && action != kHostGame && !(g_s.room.transfer.retry && (action == kTransferRetry || action == kLeave))) return;
 	if (g_s.game.active && RankedRoomAction(action, arg)) {
 		ModUiToast("This is a ranked room: the league sets its options and its players.");
@@ -74,6 +79,29 @@ void DoAction(int action, int arg)
 		g_s.focus = kNoField;
 	}
 	switch (action) {
+	case kWarHistory:
+	case kWarDetail:
+	case kWarHistoryBack:
+	case kWarScreenshot:
+	case kWarMapZoom:
+	case kWarReplay:
+	case kWarOlder:
+	case kWarNewer:
+	case kWarLatest: WarHistoryAction(action, arg); break;
+	case kWarOpen:
+	case kWarRefresh:
+	case kWarAcademy:
+	case kWarApply:
+	case kWarOff: WarAction(action); break;
+	case kClans:
+	case kFieldClanTag:
+	case kFieldClanAccount:
+	case kClanSave:
+	case kClanMember:
+	case kClanAcademy:
+	case kClanRemove:
+	case kClanCopyId:
+	case kClanPick: ClanAction(action, arg); break;
 	case kRanked:
 		g_s.view = kViewRanked;
 		OfferLink();
@@ -109,11 +137,22 @@ void DoAction(int action, int arg)
 		break;
 	case kFieldRanked: FocusField(kRankedField); break;
 	case kCreate:
+		g_s.war = {};
+		g_s.warDraft = {};
 		if (g_s.nameInput.empty()) g_s.nameInput = Tr("Game of ") + g_s.player;
 		g_s.view = kViewCreate;
 		break;
 	case kListView: g_s.view = kViewList; break;
 	case kBack:
+		if (g_s.view == kViewClans && g_s.clans.history.open) {
+			WarHistoryAction(kWarHistoryBack, 0);
+			break;
+		}
+		if (g_s.view == kViewWar) {
+			g_s.warDraft = {};
+			g_s.view = kViewCreate;
+			break;
+		}
 		if (g_s.view == kViewRanked && g_s.ranked.disputeMatch) {
 			RankedAction(kRkDisputeCancel);
 			break;
@@ -397,6 +436,10 @@ void DoAction(int action, int arg)
 			g_s.createSave = arg - 1;
 		}
 		else if (g_s.dropKind == kDropVisibility) {
+			if (arg == 3 && g_s.war.enabled) {
+				ModUiToast("Switch off WAR CLANS before choosing a local network game.");
+				break;
+			}
 			g_s.createVisibility = std::max(0, std::min(3, arg));
 		}
 		else if (g_s.dropKind == kDropTourney) {
@@ -409,6 +452,7 @@ void DoAction(int action, int arg)
 			g_s.createPlayers = std::max(2, std::min(8, arg + 2));
 		}
 		else if (g_s.dropKind == kDropSpectators) {
+			if (IsWarClans(g_s.room.info.mode)) break;
 			// The list shows 300 s before Live; the stored index keeps Live at 4, as before 300 s came.
 			static const int kStoredOfRow[] = {0, 1, 2, 3, 5, 4};
 			g_s.createSpec = kStoredOfRow[std::max(0, std::min(5, arg))];
@@ -860,6 +904,11 @@ void DoAction(int action, int arg)
 		g_s.syncPhase = 0;
 		break;
 	case kCreateOk: {
+		if (g_s.view == kViewWar) break;
+		if (g_s.war.enabled && g_s.createVisibility == 3) {
+			ModUiToast("Switch off WAR CLANS before choosing a local network game.");
+			break;
+		}
 		// A room of the local network is a new game: a saved one goes through Steam.
 		if (g_s.createVisibility == 3) g_s.createSave = -1;
 		if (g_s.createSave >= 0 && g_s.createSave < static_cast<int>(g_s.saves.size())) {
@@ -937,7 +986,9 @@ void DoAction(int action, int arg)
 		g_s.savePlayersRead = false;
 		g_s.savePlayers.clear();
 		g_s.savePlaced.clear();
+		if (!PrepareWarRoom(s)) break;
 		SteamCreateLobby(s);
+		g_s.war = {};
 		g_s.roomLimit = g_s.hostSave.name.empty() ? g_s.createPlayers : 0;
 		g_s.autoHost = true;
 		g_s.view = kViewList;
@@ -982,6 +1033,8 @@ void OfferLink()
 std::string &FocusedText()
 {
 	switch (g_s.focus) {
+	case kClanTagField: return g_s.clans.tag;
+	case kClanAccountField: return g_s.clans.account;
 	case kChatField: return g_s.chatInput;
 	case kNameField: return g_s.nameInput;
 	case kJoinPassField: return g_s.joinPassInput;
@@ -1003,6 +1056,8 @@ std::string &FocusedText()
 
 int FieldOfAction(int action)
 {
+	if (action == kFieldClanTag) return kClanTagField;
+	if (action == kFieldClanAccount) return kClanAccountField;
 	return action == kChatFocus ? kChatField : action == kFieldName ? kNameField : action == kFieldPass ? kPassField
 		: action == kFieldJoinPass ? kJoinPassField : action == kFieldSearch ? kSearchField
 		: action == kFieldPickSearch ? kPickSearchField : action == kFieldRoomName ? kRoomNameField : action == kFieldTourney ? kTourneyField : action == kFieldCupName ? kCupNameField
@@ -1013,6 +1068,8 @@ int FieldOfAction(int action)
 
 int ActionOfField(int field)
 {
+	if (field == kClanTagField) return kFieldClanTag;
+	if (field == kClanAccountField) return kFieldClanAccount;
 	return field == kChatField ? kChatFocus : field == kNameField ? kFieldName : field == kPassField ? kFieldPass
 		: field == kJoinPassField ? kFieldJoinPass : field == kSearchField ? kFieldSearch
 		: field == kPickSearchField ? kFieldPickSearch : field == kRoomNameField ? kFieldRoomName : field == kTourneyField ? kFieldTourney : field == kCupNameField ? kFieldCupName
@@ -1084,6 +1141,7 @@ void FieldKey(UINT msg, WPARAM wp)
 		else if (g_s.focus == kChatField) DoAction(kChatSend, 0);
 		else if (g_s.focus == kJoinPassField) DoAction(kPassOk, 0);
 		else if (g_s.focus == kSetupNameField) DoAction(kSetupSave, 0);
+		else if (g_s.focus == kClanTagField) DoAction(kClanSave, 0);
 		else if (TourneyOwnsField(g_s.focus)) TourneyFieldEnter(g_s.focus);
 		else if (g_s.focus == kRankedField) RankedFieldEnter();
 		else if (g_s.focus == kRoomNameField) {
@@ -1135,6 +1193,8 @@ void OpenMpMenu(bool checkRecover)
 	g_s.saves = ListSaves();
 	g_s.createSave = -1;
 	g_s.createSpec = std::max(0, std::min(5, GameRoomLoadSetting("Spectators", g_s.createSpec)));
+	g_s.war = {};
+	g_s.warDraft = {};
 	if (checkRecover) CheckRecover();
 	g_s.ownKey = SteamOwnGameplayKey();
 	g_s.lastRefresh = 0;
