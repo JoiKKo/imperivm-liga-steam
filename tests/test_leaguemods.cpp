@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
-// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
 
 #include <string>
@@ -45,7 +45,7 @@ void ParseRule()
 	const LeagueModsRule b = LeagueParseModsRule(base.Get("mods"));
 	CHECK(b.set);
 	CHECK(b.BaseGame());
-	const Json list = Parse(R"({"mods":[{"gbId":728851,"fileId":1864904,"name":"Greek Civilization Mod - Resurrected","file":"greekmod_42.zip","version":"4.2"},
+	const Json list = Parse(R"({"mods":[{"gbId":728851,"fileId":1864904,"name":"Greek Civilization","file":"greekmod_42.zip","version":"4.2"},
 		{"gbId":"5","fileId":"6","name":"","version":""},{"gbId":7},"junk"]})");
 	const LeagueModsRule l = LeagueParseModsRule(list.Get("mods"));
 	CHECK(l.set);
@@ -54,10 +54,10 @@ void ParseRule()
 	CHECK_EQ(static_cast<unsigned long long>(l.mods[0].gbId), 728851ULL);
 	CHECK_EQ(static_cast<unsigned long long>(l.mods[0].fileId), 1864904ULL);
 	CHECK_EQ(l.mods[0].file, std::string("greekmod_42.zip"));
-	CHECK_EQ(LeagueModLabel(l.mods[0]), std::string("Greek Civilization Mod - Resurrected 4.2"));
+	CHECK_EQ(LeagueModLabel(l.mods[0]), std::string("Greek Civilization 4.2"));
 	CHECK_EQ(static_cast<unsigned long long>(l.mods[1].gbId), 5ULL);
 	CHECK_EQ(LeagueModLabel(l.mods[1]), std::string("GameBanana #5"));
-	CHECK_EQ(LeagueModsNames(l.mods), std::string("Greek Civilization Mod - Resurrected 4.2, GameBanana #5"));
+	CHECK_EQ(LeagueModsNames(l.mods), std::string("Greek Civilization 4.2, GameBanana #5"));
 	LeagueModRef named;
 	named.name = "Mod 2.0";
 	named.version = "2.0";

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
-// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "mods/campaignpacks.h"
 
 #include <cstdint>
@@ -17,8 +17,7 @@
 
 namespace {
 // The GameBanana pages (gamebanana.com/mods/743343 and 743344) and their files. A file id of 0 means not published yet: the card says so.
-// The sizes and MD5 are those of tools/build-campaign-packs.js for the converters of this version. Each file has one content pack, under
-// one of the ids; the others are those of earlier files, which came apart.
+// Keep the identifiers of earlier split packages so an update can replace them together.
 const std::vector<CampaignPack> &Packs()
 {
 	static const std::vector<CampaignPack> packs = {

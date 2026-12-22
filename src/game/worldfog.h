@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
-// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -21,7 +21,7 @@ struct WorldFogLayout {
 	}
 };
 
-// The 1.2.6 map samples pixel 0 and every eighth pixel, including a final sample clamped to the last pixel.
+// The map samples pixel 0 and every eighth pixel, including a final sample clamped to the last pixel.
 // At ground level keep the lattice fixed to the terrain while panning and leave room for the next camera move.
 inline WorldFogLayout WorldFogArea(const WorldCamSample &cam, bool overview, float z, const WorldFogLayout &previous)
 {
@@ -59,7 +59,7 @@ struct WorldFogGrid : WorldFogLayout {
 	std::vector<uint8_t> explored, seen;
 };
 
-// 1.2.6 uses a single separable 1-2-1 pass. Threshold the explored mask here, before bilinear sampling on the GPU.
+// Use a single separable 1-2-1 pass. Threshold the explored mask here, before bilinear sampling on the GPU.
 inline void WorldFogSoften(const std::vector<uint8_t> &raw, int cols, int rows, bool explored, std::vector<uint8_t> &out)
 {
 	std::vector<uint8_t> across(raw.size());

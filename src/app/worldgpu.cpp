@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
-// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
@@ -283,7 +283,7 @@ float4 PS(VOut i) : SV_Target {
 }
 )";
 
-// The two masks use the game's 1.2.6 grid filter before bilinear sampling. Never extend the last cell past the sampled ground.
+// The two masks use the game's grid filter before bilinear sampling. Never extend the last cell past the sampled ground.
 const char kFogHlsl[] = R"(
 cbuffer Fog : register(b0) { float4 cam; float4 grid; float4 mode; };
 Texture2D<float> explored : register(t0);
@@ -332,7 +332,7 @@ float4 PS(VOut i) : SV_Target {
 }
 )";
 
-// The 1.3.1 army mask combines a translucent tint inside the sprite with a thin edge and a faint outer shadow.
+// The army mask combines a translucent tint inside the sprite with a thin edge and a faint outer shadow.
 const char kArmyHlsl[] = R"(
 cbuffer Owned : register(b0) { float4 cam; float4 grid; float4 opts; float4 more; };
 Texture2D<float> explored : register(t0);
@@ -369,7 +369,7 @@ float4 PS(float4 pos : SV_Position) : SV_Target {
 }
 )";
 
-// The links of 1.2.6. A zero alpha marks a two-way cave. Distances are in the game's picture pixels. ndc.z is the clearance at either end,
+// A zero alpha marks a two-way cave. Distances are in the game's picture pixels. ndc.z is the clearance at either end,
 // look is the brightness, the picture scale, how far the dots have moved and how much of the link shows.
 const char kRouteHlsl[] = R"(
 cbuffer Sprites : register(b0) { float4 cam; float4 ndc; float4 look; };

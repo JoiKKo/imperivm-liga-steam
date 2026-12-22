@@ -1,10 +1,10 @@
-// Generates dll/src/hooks/builtin_data.cpp from the patches in dll/src/hooks/builtin/: the DLL's own changes to game files,
+// Generates src/hooks/builtin_data.cpp from the patches in src/hooks/builtin/: the DLL's own changes to game files,
 // applied like a mod's patches (patches\<path>) but before them, over whichever version of the file is loaded.
 // The path under builtin\ is the path the game opens (menuini\mainmenu.ini is menuini/mainmenu.ini).
 // A section starting with "@game-file-sha256 <hash> [<hash> ...]" applies to those exact file versions.
 // All sections for the same hash form one patch in source order. A file without headers applies to every version.
 //
-//   node dll/tools/gen-builtin.js
+//   node tools/gen-builtin.js
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..', 'src', 'hooks', 'builtin');
 const dst = path.join(__dirname, '..', 'src', 'hooks', 'builtin_data.cpp');
@@ -56,7 +56,10 @@ for (const rel of files) {
 }
 if (problems) process.exit(1);
 const previous = fs.existsSync(dst) ? fs.readFileSync(dst, 'utf8') : '';
-const header = (/^(\/\/ SPDX-License-Identifier: [^\n]*\n\/\/ Copyright \(C\) [^\n]*\n\/\/ Part of Imperivm Resurrected\.[^\n]*\n)/.exec(previous) || ['', ''])[1];
+const header = `// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 THIONG
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+`;
 const cpp = header + `#include "hooks/builtin_data.h"
 
 namespace {

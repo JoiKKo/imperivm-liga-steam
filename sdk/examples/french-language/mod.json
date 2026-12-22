@@ -8,7 +8,6 @@
   "version": "0.1",
   "category": "Translations",
   "tags": ["Language: French"],
-  "authors": ["Imperivm Resurrected"],
   "description": {
     "spanish": "Ejemplo del SDK: añade el francés como idioma. Solo traduce el menú principal y las opciones; el resto de textos sale en inglés. La ayuda, los consejos y las imágenes del menú se toman del español.",
     "english": "SDK example: adds French as a language. It only translates the main menu and the options; the rest of the texts show in English. Help, tips and menu images are taken from Spanish.",

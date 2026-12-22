@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
-// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "game/worldfog.h"
 
 #define NOMINMAX
@@ -110,7 +110,7 @@ bool ReadViewer(Viewer &v)
 		if (v.shaded && !v.exploration) return false;
 		memcpy(v.world, map + kMapBounds, sizeof(v.world));
 		if (v.world[2] < v.world[0] || v.world[3] < v.world[1]) return false;
-		// VisionRun reads the mask at +0x14. As in 1.2.6, use received sight (+0x18) and the player's own bit (+0xc) on a copy.
+		// VisionRun reads the mask at +0x14. Use received sight (+0x18) and the player's own bit (+0xc) on a copy.
 		const unsigned self = Field<unsigned>(player, 0xc);
 		v.mask = WorldFogViewerMask(game, v.index);
 		v.allies = v.mask != self;

@@ -1,6 +1,6 @@
 # Additional permission under GNU GPL version 3, section 7
 
-Imperivm Resurrected is licensed under the GNU General Public License, version 3 or (at your option) any later version.
+Imperivm Liga Steam is licensed under the GNU General Public License, version 3 or (at your option) any later version.
 As an additional permission under section 7: if you modify this program, or any covered work, by linking or combining it with the
 Steamworks API library `steam_api.dll` or its headers (the "Steamworks SDK", provided by Valve Corporation), the licensors of this
 program give you permission to convey the resulting work, and to load the redistributable libraries of the Steamworks SDK at run time.

@@ -1,4 +1,4 @@
-// Validates an Imperivm Resurrected mod without opening the game (SDK).
+// Validates an Imperivm Liga Steam mod without opening the game (SDK).
 
 const LEGACY_KEYS = {"nombre":"name","descripcion":"description","autores":"authors","redistribuible":"redistributable","licencia":"license","cargarDespuesDe":"loadAfter","cargarAntesDe":"loadBefore","etiquetas":"tags","categoria":"category","tipo":"kind","idioma":"language","codigo":"code","ordenes":"commands","fuentes":"sources","archivos":"files","carpeta":"folder","perfil":"profile","requiere":"requires","incompatibleCon":"incompatibleWith","icono":"icon","indice":"index","bioma":"biome","plantilla":"template","nombreInterno":"internalName","letra":"letter","aleatoria":"random","ia":"ai","iaPropia":"ownAi","clases":"classes","valores":"values","defecto":"default"};
 // Keys written with the Spanish names (before 0.31.51) still work: they are copied to the English ones before checking.

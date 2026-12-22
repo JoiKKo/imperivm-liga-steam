@@ -1,4 +1,4 @@
-// Creates a new item for the heroes: the items.xml patch and, optionally, the behavior that gives it to each hero (Imperivm Resurrected SDK).
+// Creates a new item for the heroes: the items.xml patch and, optionally, the behavior that gives it to each hero (Imperivm Liga Steam SDK).
 //
 //   node create-item.js <mod folder> <id> [options]
 //

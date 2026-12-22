@@ -1,4 +1,4 @@
-// Creates a new unit from one of the game's: its class, the order to recruit it and its texts (Imperivm Resurrected SDK).
+// Creates a new unit from one of the game's: its class, the order to recruit it and its texts (Imperivm Liga Steam SDK).
 //
 //   node create-unit.js <DATA folder of the extracted data.pak> <mod folder> <id> --base <game class> [options]
 //

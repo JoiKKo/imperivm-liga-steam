@@ -7,7 +7,6 @@
   },
   "version": "1.0",
   "category": "Gameplay & Balance",
-  "authors": ["Imperivm Resurrected"],
   "description": {
     "spanish": "Ejemplo del SDK: eventos y comportamientos de script que escriben en el registro. Cambia el equilibrio: los hastatus hacen el doble de daño y se curan 25 al matar a un soldado. No lo actives en una partida en serio. Cambia la jugabilidad: en multijugador todos tienen que llevarlo.",
     "english": "SDK example: script events and behaviors that write to the log. It changes the balance: hastati deal double damage and heal 25 when they kill a soldier. Don't enable it in a serious game. Changes gameplay: everyone must have it in multiplayer.",

@@ -7,9 +7,6 @@
   },
   "version": "1.0",
   "category": "Gameplay & Balance",
-  "authors": [
-    "Imperivm Resurrected"
-  ],
   "description": {
     "spanish": "Ejemplo del SDK: dos opciones de partida propias en la lista de reglas de la sala. Un interruptor, 'Héroes veloces' (+50 % de velocidad), y una lista, 'Velocidad de héroes' (Normal, Rápida, Muy rápida). Cambia la jugabilidad: en multijugador todos tienen que llevarlo.",
     "english": "SDK example: two custom game options in the room's rules list. A switch, 'Fast heroes' (+50% speed), and a list, 'Hero speed' (Normal, Fast, Very fast). Changes gameplay: everyone must have it in multiplayer.",

@@ -5,7 +5,7 @@
 #   Name   | return_type(parameter types)
 # A 'Type::Method' is called as  object.Method(...)  ('u.Damage()').  'L' marks latent functions
 # (they can make the script wait, like Sleep). The ids are internal; you don't need to use them.
-# The functions of the Imperivm Resurrected API (Mod_...) aren't here: see scripts.md.
+# The functions of the Imperivm Liga Steam API (Mod_...) aren't here: see scripts.md.
 # The ids and the internal names in the last column were deduced from the game's code; the signature is the part you can trust.
 
 ## CScriptEngine::RegisterBuiltins 00698580

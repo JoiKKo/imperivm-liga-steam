@@ -1,4 +1,4 @@
-// Reads Imperivm .rle files (with the pixels inside) and converts them to PNG, for debugging (Imperivm Resurrected SDK). Read-only.
+// Reads Imperivm .rle files (with the pixels inside) and converts them to PNG, for debugging (Imperivm Liga Steam SDK). Read-only.
 //
 //   node read-rle.js <file.rle | folder> [--output <folder>] [--frames] [--color RRGGBB] [--verify]
 //

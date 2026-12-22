@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
-// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
 
 #include <cstdarg>
@@ -74,8 +74,8 @@ struct Harness {
 void Format()
 {
 	Harness h;
-	h.W(kLogInfo, "steam", "online ready as %s", "THIONG");
-	CHECK_EQ(h.sink.text, "[03:02:59.597] I steam: online ready as THIONG\n");
+	h.W(kLogInfo, "steam", "online ready as %s", "Tester");
+	CHECK_EQ(h.sink.text, "[03:02:59.597] I steam: online ready as Tester\n");
 	h.W(kLogWarn, "rejoin", "no tick %d data", 118);
 	h.W(kLogError, "content", "pack %s is not loaded", "a");
 	const auto lines = h.Lines();
@@ -270,8 +270,8 @@ void Fatal()
 void Legacy()
 {
 	Harness h;
-	h.Legacy("Steam: online ready as %s", "THIONG");
-	CHECK(h.Has("I steam: online ready as THIONG\n"));
+	h.Legacy("Steam: online ready as %s", "Tester");
+	CHECK(h.Has("I steam: online ready as Tester\n"));
 	h.Legacy("Patch (%s): %s applied", "mods\\a", "x.xml");
 	CHECK(h.Has("I patch: (mods\\a) x.xml applied\n"));
 	h.Legacy("Game room: closed");

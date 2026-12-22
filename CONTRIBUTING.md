@@ -10,7 +10,7 @@ Open an issue and include:
 
 - the mod version (bottom right of the main menu);
 - what you did, what you expected and what happened;
-- the report the mod creates: click the heart at the bottom left of the main menu, then **Create report**. It makes a zip in `Logs\imperivm\reports\` with the logs of the last sessions, the system and the active content, with Steam IDs, IP addresses and your Windows user name replaced. Nothing is sent by the mod, so read it and attach it to the issue. If you cannot start the game, attach the files of `Logs\imperivm\` instead (`imperivm-mod.crashed.log` is the last session that ended badly);
+- a report from **Options → Create report** if available. Check the contents before sharing. If the game cannot start, review the latest files under `Logs\imperivm\` instead.
 - for online problems, whether you were host or guest and the version of the other player;
 - whether it also happens with the Original profile, if you were using content packs.
 
@@ -18,7 +18,7 @@ Do not attach files of the game.
 
 ## Proposing a change
 
-An issue is not required: we track them on [Discord](https://discord.gg/6kCatX3Zbc). For anything bigger than a small fix, talk it over there or in an issue first. It is cheaper to agree on the approach before the code is written than after.
+For larger changes you can discuss the approach in a [GitHub issue](https://github.com/JoiKKo/imperivm-liga-steam/issues) before opening a pull request.
 
 ## Building
 
@@ -89,4 +89,4 @@ The SDK is in English only and lives directly in `sdk/`: guides, `tools/`, `exam
 - Write the PR title and the commit messages in English as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope): summary`, in the imperative and lowercase after the type (`fix(net): keep the rejoin slot after a drop`). Add a body when the why is not obvious. `AGENTS.md` lists the types and scopes.
 - In the description say what changes and why, how you tried it, and what you did not try.
 
-Releases are made by the maintainer with the `Publish` workflow, whose signing key is in an environment that only they can approve, so a pull request does not change the version number.
+The maintainer signs and publishes updates using the [release instructions](README.md#publicar-una-actualización-de-liga-steam). Leave the version number unchanged in pull requests.

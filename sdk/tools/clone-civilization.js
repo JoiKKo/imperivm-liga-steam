@@ -1,4 +1,4 @@
-// Clones a game civilization as a new civilization in a mod (Imperivm Resurrected SDK).
+// Clones a game civilization as a new civilization in a mod (Imperivm Liga Steam SDK).
 //
 //   node clone-civilization.js <DATA folder of the extracted data.pak> <mod folder> <id> <letter> [base=Gaul] [index=10] [--all-orders]
 //

@@ -1,4 +1,4 @@
-// Imperivm's .pass format (a building's footprint: where you cannot walk) (Imperivm Resurrected SDK).
+// Imperivm's .pass format (a building's footprint: where you cannot walk) (Imperivm Liga Steam SDK).
 // Description: graphics.md.
 //
 //   20-byte header: "DIRG", u32 0x10 (one grid pixel = 16 map units), u32 1 (bits per cell),

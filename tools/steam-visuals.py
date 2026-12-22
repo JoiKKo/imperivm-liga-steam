@@ -25,8 +25,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     root = args.game / "imperivm-liga-steam"
-    if not root.exists():
-        root = args.game / "imperivm-resurrected"  # Installation predating the directory migration.
     files = sorted(p.relative_to(root) for p in (root / "brand/scenes").glob("*.jpg"))
     if len(files) != 21:
         raise ValueError("Expected 21 scene backgrounds")

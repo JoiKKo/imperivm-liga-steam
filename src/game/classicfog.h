@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
-// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include "game/worldfog.h"
 
 // The classic bitmap is RGB555. Use the same two masks as the animated
-// overview, but do the 1.2.6 interpolation and ordered dithering on the CPU.
+// overview, but interpolate and apply ordered dithering on the CPU.
 class ClassicFog {
 public:
 	void Prepare(const WorldFogGrid &grid)

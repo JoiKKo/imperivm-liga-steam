@@ -1,9 +1,8 @@
 # Credits
 
-## Contributors
+## Imperivm Liga Steam
 
-- **iiTzSenn** — https://github.com/iiTzSenn
-- **Villoh** — https://github.com/Villoh
+Maintained by **JoiKKo**. The source files retain their original copyright notices. See the [earlier contributor acknowledgements](https://github.com/JoiKKo/imperivm-liga-steam/blob/v1.0.8/CREDITS.md) for the inherited code.
 
 ## Built on
 
