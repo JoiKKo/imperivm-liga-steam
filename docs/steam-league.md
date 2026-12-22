@@ -47,6 +47,10 @@ El mod creó las dos clasificaciones en Steam para Imperivm (AppID 752580). La a
 
 Deja `CreateBoards=0` en la sección `[SteamLeague]` de `imperivm-mod.ini`. Si falta esa opción, el mod también deja desactivada la creación. El jugador solo necesita consultar las tablas y enviar sus resultados.
 
+En 1 contra 1 se empieza con 1000 de Gloria y cada partida cambia el saldo en un máximo de 32 puntos. La Liga descarta las puntuaciones que superan lo posible según las victorias y derrotas. Por ejemplo, con una victoria y ninguna derrota, el máximo es 1032. La clasificación completa, la portada y «Mi puesto» usan el mismo orden. Los amigos conservan su puesto global.
+
+La comprobación se repite al actualizar la tabla. Quien tenga una puntuación inválida puede consultar la clasificación y jugar en las demás modalidades. Cuando se corrija su puntuación en Steam, volverá a aparecer y podrá buscar partidas de 1 contra 1. Este filtro actúa en las copias actualizadas del mod y deja intactos los datos de Steam. Un resultado inventado que esté dentro de los límites todavía podría pasar el filtro.
+
 Queda por verificar el envío de puntuaciones al terminar partidas reales con varias cuentas. Esta edición requiere que Steam acepte las escrituras desde el cliente. Si Steam rechaza la consulta o falta una tabla, la búsqueda de esa modalidad queda bloqueada. Si falla el envío del resultado, el mod lo guarda y lo reintenta. Los registros de `Logs/imperivm` permiten distinguir errores de Steam y tablas ausentes.
 
 ## Conquista competitiva en la Liga

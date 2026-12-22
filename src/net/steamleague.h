@@ -7,6 +7,8 @@
 constexpr int64_t kSteamAcceptMs = 30000;
 constexpr int64_t kSteamRoomMs = 90000;
 constexpr int64_t kSteamReadyMs = 60000;
+constexpr int kSteamInitialGlory = 1000;
+constexpr int kSteamEloFactor = 32;
 
 // Selected when building the DLL. A missing Steam service must never switch a player to a different league.
 inline constexpr bool SteamLeagueEnabled()

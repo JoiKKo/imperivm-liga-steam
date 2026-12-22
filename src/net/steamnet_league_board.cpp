@@ -3,9 +3,11 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include <algorithm>
 #include <array>
+#include <climits>
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -19,6 +21,7 @@ using namespace steamnet_impl;
 using namespace steamleague_board;
 
 constexpr int kHubRows = 20;
+constexpr int kDuelBatch = 100;
 constexpr DWORD kTimeoutMs = 20000;
 
 struct Page {
@@ -33,6 +36,7 @@ struct Board {
 	DWORD refreshed = 0;
 	Page page;
 	SteamLeagueRow result;
+	std::vector<SteamLeagueRow> duels;
 };
 
 std::mutex g_boardLock;
@@ -78,6 +82,9 @@ struct Request {
 	Page page;
 	SteamLeagueRow mine;
 	std::vector<SteamLeagueRow> top;
+	int scanned = 0;
+	bool ownRejected = false;
+	std::unordered_set<uint64_t> seen;
 };
 Request g_request;
 
@@ -101,6 +108,10 @@ void Fail(const char *reason)
 	if (r.task == Task::Refresh) {
 		v.loading = v.loaded = false;
 		v.failed = true;
+		if (!r.team && v.pageLoading) {
+			v.pageLoading = false;
+			v.pageFailed = true;
+		}
 		b.refreshed = GetTickCount();
 	}
 	else if (r.task == Task::Upload) {
@@ -150,7 +161,8 @@ SteamAPICall_t StartCall(const Request &r, const Board &b)
 		return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries(stats, b.handle, k_ELeaderboardDataRequestGlobal,
 			r.page.offset + 1, r.page.offset + r.page.limit);
 	case Step::Top:
-		return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries(stats, b.handle, k_ELeaderboardDataRequestGlobal, 1, kHubRows);
+		return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries(stats, b.handle, k_ELeaderboardDataRequestGlobal,
+			r.scanned + 1, r.scanned + (r.team ? kHubRows : kDuelBatch));
 	case Step::Around:
 		return S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries(stats, b.handle, k_ELeaderboardDataRequestGlobalAroundUser,
 			-kHubRows / 2, kHubRows / 2 - 1);
@@ -167,10 +179,31 @@ void Start(Step step)
 	if (!r.call) Fail("Steam declined the request");
 }
 
+void DuelPage(Board &b, const std::vector<SteamLeagueRow> &rows)
+{
+	auto &v = b.view;
+	const Page &p = b.page;
+	v.pageTotal = static_cast<int>(rows.size());
+	int start = p.offset;
+	if (p.around && !p.friends && v.me.rank > 0) start = std::max(0, v.me.rank - 1 - p.limit / 2);
+	if (start >= v.pageTotal) start = std::max(0, v.pageTotal - 1) / p.limit * p.limit;
+	const int count = std::min(p.limit, v.pageTotal - start);
+	v.page.assign(rows.begin() + start, rows.begin() + start + count);
+	v.pageLoaded = true;
+	v.pageLoading = v.pageFailed = false;
+}
+
 void Begin(bool team, Task task)
 {
 	Request &r = g_request;
-	const Board &b = g_boards[team];
+	Board &b = g_boards[team];
+	if (!team && task == Task::Page) {
+		if (!b.view.loaded) {
+			task = Task::Refresh;
+			b.view.loading = true;
+		}
+		else if (!b.page.friends) return DuelPage(b, b.duels);
+	}
 	r.team = team;
 	r.task = task;
 	r.page = b.page;
@@ -181,7 +214,7 @@ void Begin(bool team, Task task)
 
 bool ReadRows(const LeaderboardScoresDownloaded_t &answer, std::vector<SteamLeagueRow> &rows)
 {
-	const Request &r = g_request;
+	Request &r = g_request;
 	if (answer.m_hSteamLeaderboard != g_boards[r.team].handle || answer.m_cEntryCount < 0 || answer.m_cEntryCount > 10000) return false;
 	bool ok = true;
 	// Consume every entry so the Steam handle is released even when a score has unusable details.
@@ -198,7 +231,8 @@ bool ReadRows(const LeaderboardScoresDownloaded_t &answer, std::vector<SteamLeag
 		row.score = entry.m_nScore;
 		row.rank = entry.m_nGlobalRank;
 		if (row.rank <= 0 || !Decode(row, details, entry.m_cDetails, r.team)) {
-			if (row.id == g_steam.me || r.step == Step::Own || r.step == Step::Verify) ok = false;
+			if (!r.team && row.id == g_steam.me && r.task != Task::Upload) r.ownRejected = true;
+			else if (row.id == g_steam.me || r.step == Step::Own || r.step == Step::Verify) ok = false;
 			continue;
 		}
 		row.name = Name(row.id);
@@ -221,13 +255,65 @@ void OnOwn(const std::vector<SteamLeagueRow> &rows)
 	else r.mine = rows[0];
 	if (r.task == Task::Refresh) return Start(Step::Top);
 
-	const Update action = Compare(r.mine, b.result);
+	const Update action = Compare(r.mine, b.result, r.team);
 	if (action == Update::Write && r.step == Step::Own) return Start(Step::Write);
 	if (action != Update::AlreadyApplied) return Fail("the score or match details do not agree");
 	v.uploading = false;
 	v.uploadedMatch = b.result.lastMatch;
+	if (!r.team) r.mine.rank = v.me.rank;
 	v.me = r.mine;
 	v.loading = true;
+	g_request = {};
+}
+
+// Steam ranks include discarded submissions. Use one validated ordering for the hub, pages and friends.
+void OnDuels(std::vector<SteamLeagueRow> &rows, int received, int total)
+{
+	Request &r = g_request;
+	Board &b = g_boards[0];
+	auto &v = b.view;
+	if (r.step == Step::ReadPage) {
+		if (r.page.serial == b.page.serial) {
+			for (const auto &row : rows) r.seen.insert(row.id);
+			std::vector<SteamLeagueRow> friends;
+			for (const auto &row : b.duels) {
+				if (r.seen.count(row.id)) friends.push_back(row);
+			}
+			DuelPage(b, friends);
+		}
+		g_request = {};
+		return;
+	}
+	for (auto &row : rows) {
+		if (!r.seen.insert(row.id).second) continue;
+		row.rank = static_cast<int>(r.top.size()) + 1;
+		if (row.id == g_steam.me) r.mine = row;
+		r.top.push_back(std::move(row));
+	}
+	// Advance by the number returned by Steam, including rejected rows.
+	r.scanned += received;
+	if (r.scanned < total) {
+		if (!received || r.scanned > INT_MAX - kDuelBatch) return Fail("incomplete Steam standings");
+		return Start(Step::Top);
+	}
+	if (r.mine.rank && !r.seen.count(r.mine.id)) return Fail("own entry disappeared during refresh");
+	b.duels = std::move(r.top);
+	v.total = static_cast<int>(b.duels.size());
+	v.ownRejected = r.ownRejected && !r.mine.rank;
+	v.me = std::move(r.mine);
+	v.top.assign(b.duels.begin(), b.duels.begin() + std::min(kHubRows, v.total));
+	const int start = std::max(0, v.me.rank - 1 - kHubRows / 2);
+	v.around.assign(b.duels.begin() + start, b.duels.begin() + start + std::min(kHubRows, v.total - start));
+	v.loading = v.failed = false;
+	v.loaded = true;
+	if (v.pageLoaded || v.pageLoading) {
+		if (b.page.friends) {
+			v.pageLoaded = false;
+			v.pageLoading = true;
+		}
+		else DuelPage(b, b.duels);
+	}
+	b.refreshed = GetTickCount();
 	g_request = {};
 }
 
@@ -241,6 +327,7 @@ void OnRows(const LeaderboardScoresDownloaded_t &answer)
 	if (r.step == Step::Own || r.step == Step::Verify) return OnOwn(rows);
 	const int total = S.SteamAPI_ISteamUserStats_GetLeaderboardEntryCount(r.stats, b.handle);
 	if (total < 0) return Fail("could not read leaderboard size");
+	if (!r.team) return OnDuels(rows, answer.m_cEntryCount, total);
 	if (r.step == Step::ReadPage) {
 		if (b.page.serial == r.page.serial) {
 			if (r.page.friends) {
@@ -320,11 +407,11 @@ void SteamLeagueBoardPage(bool team, int offset, int limit, bool aroundMe, bool 
 
 bool SteamLeagueBoardUpload(bool team, const SteamLeagueRow &result)
 {
-	if (!steamleague_board::Valid(result) || result.id != SteamOwnId()) return false;
+	if (!steamleague_board::Valid(result, team) || result.id != SteamOwnId()) return false;
 	std::lock_guard<std::mutex> lock(g_boardLock);
 	Board &b = g_boards[team];
 	SteamLeagueBoardView &v = b.view;
-	if (v.uploading) return false;
+	if (v.uploading || v.ownRejected) return false;
 	b.result = result;
 	v.uploadedMatch = 0;
 	v.uploading = true;

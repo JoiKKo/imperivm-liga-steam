@@ -233,7 +233,7 @@ void Load(const std::string &own, const std::string &name)
 			next.wins = q->GetInt("wins", -1);
 			next.losses = q->GetInt("losses", -1);
 			next.lastMatch = static_cast<int64_t>(steamqueue::Number(q->GetString("match")));
-			if (steamleague_board::Valid(next) && !r.games.arr.empty() && r.games.arr.front().GetString("id") == q->GetString("match")) {
+			if (steamleague_board::Valid(next, team) && !r.games.arr.empty() && r.games.arr.front().GetString("id") == q->GetString("match")) {
 				ReadLastGame(next, r.games.arr.front(), team);
 				r.pending = next;
 			}
@@ -285,8 +285,8 @@ bool Participant(const SteamLeagueRow &source, uint64_t id, bool team, std::arra
 LeagueLastMatch LastGame(const SteamLeagueBoardView &board, const SteamLeagueRow &row, std::array<uint64_t, 2> &rivals)
 {
 	if (row.lastGame.known) return row.lastGame;
-	if (!steamleague_board::Valid(row)) return {};
 	const bool team = LeagueQueueIsTeam(g.view.queue);
+	if (!steamleague_board::Valid(row, team)) return {};
 	const auto &record = g.records[team];
 	if (record.pending.lastMatch == row.lastMatch && record.pending.id == row.id) return {};
 	LeagueLastMatch game;
@@ -357,7 +357,8 @@ void RefreshViews()
 		const auto b = SteamLeagueBoardState(team);
 		auto &rank = team ? profile->me.ranked2v2 : profile->me.ranked;
 		rank.queue = team ? "2v2" : "1v1";
-		if (b.loaded && !b.failed && b.me.id == SteamOwnId()) {
+		const bool loaded = b.loaded && !b.failed && b.me.id == SteamOwnId();
+		if (loaded && !b.ownRejected) {
 			rank.present = rank.gloryKnown = true;
 			rank.season = 1;
 			rank.glory = b.me.score;
@@ -369,7 +370,8 @@ void RefreshViews()
 			rank.division = LeagueIndexDivision(index);
 		}
 		if (rank.queue != v.queue) continue;
-		profile->loaded = v.boardLoaded = rank.present;
+		profile->loaded = rank.present;
+		v.boardLoaded = loaded;
 		profile->loading = b.loading;
 		profile->failed = v.boardFailed = b.failed;
 		v.top = Board(b, b.top, b.total, 0);
@@ -378,6 +380,8 @@ void RefreshViews()
 		v.pageLoaded = b.pageLoaded && v.pageQuery.queue == v.queue;
 		int offset = v.pageQuery.offset;
 		if (!v.pageQuery.friends && !b.page.empty()) offset = b.page.front().rank - 1;
+		if (!team && v.pageQuery.friends && offset >= b.pageTotal && b.pageLoaded)
+			offset = LeagueBoardPageOf(b.pageTotal, std::clamp(v.pageQuery.limit, 1, 100));
 		v.page = Board(b, b.page, b.pageTotal, offset);
 		v.pageError = b.pageFailed ? "Steam leaderboard unavailable." : "";
 	}
@@ -431,11 +435,11 @@ void Upload(bool team)
 	const auto &next = record.pending;
 	if (!next.lastMatch) return;
 	const auto board = SteamLeagueBoardState(team);
-	if (board.uploading) return;
+	if (board.uploading || board.ownRejected) return;
 	const bool mine = board.me.id == next.id;
-	const bool applied = mine && (board.uploadedMatch == next.lastMatch ||
-		(board.loaded && steamleague_board::Compare(board.me, next) == steamleague_board::Update::AlreadyApplied));
-	const bool stale = mine && board.loaded && !board.loading && steamleague_board::Compare(board.me, next) == steamleague_board::Update::Reject;
+	const auto action = steamleague_board::Compare(board.me, next, team);
+	const bool applied = mine && (board.uploadedMatch == next.lastMatch || (board.loaded && action == steamleague_board::Update::AlreadyApplied));
+	const bool stale = mine && board.loaded && !board.loading && action == steamleague_board::Update::Reject;
 	if (!applied && !stale) {
 		if (TickMs() >= record.retryAt) {
 			if (board.uploadFailed) SteamLeagueBoardRefresh(team);
@@ -755,7 +759,8 @@ void LeagueQueueJoin()
 	}
 	const bool team = LeagueQueueIsTeam(v.queue);
 	const auto board = SteamLeagueBoardState(team);
-	if (g.own.empty() || g.own != OwnId() || !board.loaded || board.failed || board.me.id != SteamOwnId() || g.records[team].pending.lastMatch) {
+	if (g.own.empty() || g.own != OwnId() || !board.loaded || board.failed || board.ownRejected ||
+		board.me.id != SteamOwnId() || g.records[team].pending.lastMatch) {
 		v.notice = !SteamOwnId() ? "Steam is not available. Open Steam and try again." :
 			g.records[team].pending.lastMatch ? "Waiting to upload your score to Steam." : "Steam leaderboard unavailable.";
 		v.noticeBad = true;

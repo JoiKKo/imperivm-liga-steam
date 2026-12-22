@@ -137,6 +137,35 @@ void IncompleteOrMalformedDetailsDoNotInitializeAnAccount()
 	CHECK(!Decode(row, {1, 1, 0, 7, 0}, 5));
 }
 
+void DuelGloryMustBeReachable()
+{
+	SteamLeagueRow row{17, "Test", 1000000, 1, 0, 1, 100};
+	const Details legacy = Encode(row);
+	CHECK(!Decode(row, legacy, 5));
+	CHECK(!Valid(row));
+	CHECK(Decode(row, legacy, 5, true));
+	row.score = 1033;
+	CHECK(!Decode(row, legacy, 5));
+	row.score = 1032;
+	CHECK(Decode(row, legacy, 5));
+	row.score = 999;
+	CHECK(!Valid(row));
+	row.losses = 1;
+	row.score = 968;
+	CHECK(Valid(row));
+	row.score = 967;
+	CHECK(!Valid(row));
+	row.score = 0;
+	row.losses = 32;
+	CHECK(Valid(row));
+	row.losses = 10000001;
+	CHECK(!Valid(row));
+	const SteamLeagueRow previous{17, "Test", 1000, 2, 2, 1, 2};
+	const SteamLeagueRow jump{17, "Test", 1033, 3, 2, 1, 3};
+	CHECK(Valid(jump) && Compare(previous, jump) == Update::Reject);
+	CHECK(Compare(previous, jump, true) == Update::Write);
+}
+
 void ReplayAndConflicts()
 {
 	const SteamLeagueRow first{17};
@@ -185,7 +214,7 @@ constexpr SteamLeaderboard_t kBoard = 23;
 SteamAPICall_t g_call = 0;
 int g_uploads = 0;
 uint32 g_app = 0;
-SteamLeagueRow g_entry;
+std::vector<SteamLeagueRow> g_entries, g_download;
 
 void FakeSteam()
 {
@@ -194,34 +223,54 @@ void FakeSteam()
 	S.SteamAPI_SteamUtils_v011 = [] { return reinterpret_cast<ISteamUtils *>(&g_steam); };
 	S.SteamAPI_ISteamUtils_GetAppID = [](ISteamUtils *) { return g_app; };
 	S.SteamAPI_ISteamUserStats_FindLeaderboard = [](ISteamUserStats *, const char *) { return ++g_call; };
-	S.SteamAPI_ISteamUserStats_GetLeaderboardEntryCount = [](ISteamUserStats *, SteamLeaderboard_t) { return g_entry.id ? 1 : 0; };
+	S.SteamAPI_ISteamUserStats_GetLeaderboardEntryCount = [](ISteamUserStats *, SteamLeaderboard_t) { return static_cast<int>(g_entries.size()); };
 	S.SteamAPI_ISteamUserStats_GetLeaderboardSortMethod = [](ISteamUserStats *, SteamLeaderboard_t) {
 		return k_ELeaderboardSortMethodDescending;
 	};
 	S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntriesForUsers = [](ISteamUserStats *, SteamLeaderboard_t, CSteamID *users, int n) {
 		CHECK(n == 1 && users[0].ConvertToUint64() == kMe);
+		g_download.clear();
+		for (const auto &row : g_entries) if (row.id == kMe) g_download.push_back(row);
 		return ++g_call;
 	};
 	S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries = [](ISteamUserStats *, SteamLeaderboard_t,
-		ELeaderboardDataRequest, int, int) { return ++g_call; };
+		ELeaderboardDataRequest request, int first, int last) {
+		g_download.clear();
+		if (request == k_ELeaderboardDataRequestGlobalAroundUser) {
+			for (const auto &row : g_entries) {
+				if (row.id != kMe) continue;
+				first += row.rank;
+				last += row.rank;
+			}
+		}
+		for (const auto &row : g_entries) {
+			if (request == k_ELeaderboardDataRequestFriends) {
+				if (row.id == kMe || row.id == kMe + 1 || row.id == kMe + 3) g_download.push_back(row);
+			}
+			else if (row.rank >= first && row.rank <= last) g_download.push_back(row);
+		}
+		return ++g_call;
+	};
 	S.SteamAPI_ISteamUserStats_GetDownloadedLeaderboardEntry = [](ISteamUserStats *, SteamLeaderboardEntries_t, int i,
 		LeaderboardEntry_t *entry, int32 *out, int size) {
-		if (i != 0 || !g_entry.id || size < DetailCount(g_entry, false)) return false;
-		entry->m_steamIDUser = CSteamID(g_entry.id);
-		entry->m_nScore = g_entry.score;
-		entry->m_nGlobalRank = 1;
-		entry->m_cDetails = DetailCount(g_entry, false);
-		const Details details = Encode(g_entry);
+		if (i < 0 || i >= static_cast<int>(g_download.size())) return false;
+		const auto &row = g_download[i];
+		if (size < DetailCount(row, false)) return false;
+		entry->m_steamIDUser = CSteamID(row.id);
+		entry->m_nScore = row.score;
+		entry->m_nGlobalRank = row.rank;
+		entry->m_cDetails = DetailCount(row, false);
+		const Details details = Encode(row);
 		for (int j = 0; j < entry->m_cDetails; ++j) out[j] = details[j];
 		return true;
 	};
 	S.SteamAPI_ISteamUserStats_UploadLeaderboardScore = [](ISteamUserStats *, SteamLeaderboard_t board,
 		ELeaderboardUploadScoreMethod method, int32 score, const int32 *details, int n) {
 		CHECK(board == kBoard && method == k_ELeaderboardUploadScoreMethodForceUpdate && (n == 5 || n == 6 || n == kDuelCount));
-		g_entry = {kMe, "Me", score};
+		g_entries = {{kMe, "Me", score, 0, 0, 1}};
 		Details copy = {};
 		for (int i = 0; i < n; ++i) copy[i] = details[i];
-		CHECK(Decode(g_entry, copy, n));
+		CHECK(Decode(g_entries.front(), copy, n));
 		++g_uploads;
 		return ++g_call;
 	};
@@ -237,7 +286,7 @@ void Entries()
 {
 	LeaderboardScoresDownloaded_t answer = {};
 	answer.m_hSteamLeaderboard = kBoard;
-	answer.m_cEntryCount = g_entry.id ? 1 : 0;
+	answer.m_cEntryCount = static_cast<int>(g_download.size());
 	Complete(answer);
 }
 
@@ -296,9 +345,10 @@ void SimulateCallbacks()
 	SteamLeagueBoardTick();
 	Entries();
 	Entries();
-	SteamLeagueBoardPage(false, 0, 10, false);
+	// Friends still go through Steam, so the first reply can arrive after the second request.
+	SteamLeagueBoardPage(false, 0, 10, false, true);
 	SteamLeagueBoardTick();
-	SteamLeagueBoardPage(false, 0, 20, false);
+	SteamLeagueBoardPage(false, 0, 20, false, true);
 	Entries();
 	CHECK(SteamLeagueBoardState(false).pageLoading);
 	SteamLeagueBoardTick();
@@ -319,6 +369,107 @@ void SimulateCallbacks()
 	Entries();
 	CHECK(g_uploads == 2 && SteamLeagueBoardState(false).uploadedMatch == loss.lastMatch);
 }
+
+SteamLeagueBoardView Page(int offset, int limit, bool friends = false)
+{
+	SteamLeagueBoardPage(false, offset, limit, false, friends);
+	SteamLeagueBoardTick();
+	if (SteamLeagueBoardState(false).pageLoading) Entries();
+	const auto view = SteamLeagueBoardState(false);
+	CHECK(view.pageLoaded && !view.pageLoading && !view.pageFailed);
+	return view;
+}
+
+void ImpossibleLeaderDoesNotTakeAPlace()
+{
+	const int uploads = g_uploads;
+	g_entries = {
+		{kMe + 1, "Invalid", 1000000, 1, 0, 1, 101},
+		{kMe + 2, "Leader", 1048, 3, 0, 2, 102},
+		{kMe + 3, "Friend", 1031, 2, 0, 3, 103},
+		{kMe, "Me", 986, 1, 2, 4, 104},
+	};
+	SteamLeagueBoardRefresh(false, true);
+	SteamLeagueBoardTick();
+	Entries();
+	Entries();
+	const auto view = SteamLeagueBoardState(false);
+	CHECK(view.loaded && !view.loading && !view.failed && view.total == 3);
+	CHECK(view.me.id == kMe && view.me.rank == 3 && view.me.score == 986);
+	for (const auto *rows : {&view.top, &view.around}) {
+		CHECK(rows->size() == 3);
+		for (size_t i = 0; i < rows->size() && i < 3; ++i) {
+			const auto &row = (*rows)[i];
+			CHECK(row.rank == static_cast<int>(i + 1));
+			CHECK(row.id == g_entries[i + 1].id && row.score == g_entries[i + 1].score);
+		}
+	}
+
+	const auto first = Page(0, 2);
+	CHECK(first.pageTotal == 3 && first.page.size() == 2 && first.page[0].id == kMe + 2 && first.page[0].rank == 1);
+	CHECK(first.page.size() == 2 && first.page[1].id == kMe + 3 && first.page[1].rank == 2);
+	const auto last = Page(2, 2);
+	CHECK(last.pageTotal == 3 && last.page.size() == 1 && last.page[0].id == kMe && last.page[0].rank == 3);
+
+	const auto friends = Page(0, 1, true);
+	CHECK(friends.total == 3 && friends.pageTotal == 2);
+	CHECK(friends.page.size() == 1 && friends.page[0].id == kMe + 3 && friends.page[0].rank == 2);
+	const auto mine = Page(1, 1, true);
+	CHECK(mine.pageTotal == 2 && mine.page.size() == 1 && mine.page[0].id == kMe && mine.page[0].rank == 3);
+	CHECK(g_uploads == uploads && g_entries.size() == 4 && g_entries.front().score == 1000000);
+	const auto shorter = Page(3, 3);
+	CHECK(shorter.page.size() == 3 && shorter.page[0].rank == 1);
+
+	// A correction for the same Steam account must take effect on the next refresh.
+	g_entries = {
+		{kMe + 2, "Leader", 1048, 3, 0, 1, 102},
+		{kMe + 3, "Friend", 1031, 2, 0, 2, 103},
+		{kMe + 1, "Invalid", 1016, 1, 0, 3, 101},
+		{kMe, "Me", 986, 1, 2, 4, 104},
+	};
+	SteamLeagueBoardRefresh(false, true);
+	SteamLeagueBoardTick();
+	Entries();
+	Entries();
+	const auto corrected = Page(0, 4);
+	CHECK(corrected.total == 4 && corrected.me.rank == 4 && corrected.page.size() == 4);
+	CHECK(corrected.page.size() == 4 && corrected.page[2].id == kMe + 1 && corrected.page[2].rank == 3);
+	CHECK(g_uploads == uploads);
+
+	g_entries = {{kMe, "Me", 1000000, 1, 0, 1, 105}, {kMe + 2, "Leader", 1048, 3, 0, 2, 102}};
+	SteamLeagueBoardRefresh(false, true);
+	SteamLeagueBoardTick();
+	Entries();
+	Entries();
+	const auto readOnly = SteamLeagueBoardState(false);
+	CHECK(readOnly.loaded && readOnly.ownRejected && !readOnly.me.rank && readOnly.me.id == kMe);
+	CHECK(readOnly.top.size() == 1 && readOnly.top[0].rank == 1 && readOnly.top[0].id == kMe + 2);
+	CHECK(!SteamLeagueBoardUpload(false, g_entries.front()) && g_uploads == uploads);
+}
+
+void GlobalRanksSpanSteamRequests()
+{
+	const int uploads = g_uploads;
+	g_entries = {{kMe + 1, "Invalid", 1000000, 1, 0, 1, 101}};
+	for (int rank = 2; rank <= 101; ++rank) {
+		g_entries.push_back({kMe + rank, "Player", 1016, 1, 0, rank, 100 + rank});
+	}
+	g_entries.push_back({kMe, "Me", 984, 0, 1, 102, 202});
+	SteamLeagueBoardRefresh(false, true);
+	SteamLeagueBoardTick();
+	Entries();
+	Entries();
+	Entries();
+	const auto view = SteamLeagueBoardState(false);
+	CHECK(view.loaded && !view.loading && !view.failed && view.total == 101);
+	CHECK(view.me.id == kMe && view.me.rank == 101 && !view.ownRejected);
+	CHECK(!view.around.empty() && view.around.back().id == kMe && view.around.back().rank == 101);
+	const auto tail = Page(98, 3);
+	CHECK(tail.pageTotal == 101 && tail.page.size() == 3);
+	CHECK(tail.page.size() == 3 && tail.page[0].rank == 99 && tail.page[1].rank == 100 && tail.page[2].rank == 101);
+	CHECK(tail.page.size() == 3 && tail.page[0].id == kMe + 100 && tail.page[1].id == kMe + 101 && tail.page[2].id == kMe);
+	CHECK(g_uploads == uploads);
+}
 }
 #endif
 
@@ -329,9 +480,12 @@ int main()
 	LastMatchKeepsCivilizationsInPlayerOrder();
 	InvalidSummaryNeverInvalidatesTheScore();
 	IncompleteOrMalformedDetailsDoNotInitializeAnAccount();
+	DuelGloryMustBeReachable();
 	ReplayAndConflicts();
 #ifdef IMPERIVM_TEST_STEAM_BOARD
 	SimulateCallbacks();
+	ImpossibleLeaderDoesNotTakeAPlace();
+	GlobalRanksSpanSteamRequests();
 #endif
 	return test::Summary("steamleague_board");
 }

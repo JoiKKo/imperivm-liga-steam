@@ -148,7 +148,7 @@ LeagueRankedResult Score(const LeagueMatchTicket &t, const LeagueReport &r, cons
 	}
 	const double diff = (rivals - allies) / (team ? 2.0 : 1.0);
 	const double expected = 1.0 / (1.0 + std::pow(10.0, std::clamp(diff / 400.0, -10.0, 10.0)));
-	const int change = static_cast<int>(std::lround(32.0 * ((myResult > 0 ? 1.0 : 0.0) - expected)));
+	const int change = static_cast<int>(std::lround(kSteamEloFactor * ((myResult > 0 ? 1.0 : 0.0) - expected)));
 	LeagueRankedResult result;
 	result.present = true;
 	result.gloryBefore = me->glory;
