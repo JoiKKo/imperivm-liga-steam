@@ -37,7 +37,7 @@ bool ModUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp);
 bool ModUiHandleCornerMessage(UINT msg, WPARAM wp, LPARAM lp);
 
 bool ModUiNeedsDraw();
-void ModUiDraw(uint32_t *buf, int w, int h);
+RECT ModUiDraw(uint32_t *buf, int w, int h);
 
 void ModUiDrawHoverCard(uint32_t *buf, int w, int h, const std::string &text, COLORREF accent, int atX, int centerY,
 	const std::vector<ControlKey> &keys = {});

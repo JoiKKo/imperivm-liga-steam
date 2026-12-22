@@ -37,6 +37,7 @@ enum FrameFlags : uint8_t {
 	// Part of the statistics: the game was drawing continuously.
 	kFrameCounted = 1,
 	kFrameHitch = 2,
+	kSourceChange = 4,
 };
 
 struct FrameRecord {
@@ -44,6 +45,7 @@ struct FrameRecord {
 	double t = 0;
 	float ms = 0;
 	uint8_t flags = 0;
+	bool world = false;
 };
 
 enum class ScreenState { kIdle, kActive, kStalled };
@@ -54,6 +56,11 @@ public:
 	// An image of the game arrived at `nowMs`. `continuous` says that the game is expected to draw all the time (a running match):
 	// then a slow frame is always a hitch, never an idle screen. False when the image belongs to the frame before (kCoalesceMs).
 	bool AddFrame(double nowMs, bool continuous);
+	// Only successful DXGI presents select the source. GDI traffic cannot end a stalled run of world presents.
+	bool AddPresent(double nowMs, bool world, bool continuous);
+	bool World() const { return world_; }
+	double SourceSinceMs() const { return sourceSince_; }
+	bool Wrapped() const { return wrapped_; }
 	ScreenState State(double nowMs, bool continuous) const;
 	float MedianMs() const;
 	float HitchThresholdMs() const;
@@ -67,6 +74,7 @@ public:
 	void Reset();
 
 private:
+	bool Sample(double nowMs, bool continuous);
 	void Push(const FrameRecord &r);
 	void PushMedian(float ms);
 	void ClearMedian();
@@ -75,6 +83,8 @@ private:
 	std::vector<FrameRecord> ring_;
 	size_t head_ = 0, count_ = 0;
 	double last_ = -1;
+	double sourceSince_ = -1;
+	bool world_ = false, wrapped_ = false;
 	float recent_[kMedianFrames] = {};
 	int recentCount_ = 0, recentPos_ = 0;
 	float median_ = 0;
@@ -150,7 +160,7 @@ private:
 
 // The capture's file: `header` and a summary in lines that start with '#', then one line per frame, with '.' decimals.
 std::string CaptureCsv(const std::vector<FrameRecord> &frames, const std::vector<PerfEvent> &events, double fromMs, double toMs,
-	const FrameSummary &s, const std::string &header);
+	const FrameSummary &s, const std::string &header, bool initialWorld = false);
 // The summary of a capture in one line for the log.
 std::string SummaryLine(const FrameSummary &s);
 

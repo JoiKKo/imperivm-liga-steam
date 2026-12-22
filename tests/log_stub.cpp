@@ -6,6 +6,7 @@
 void LogInit() {}
 void LogShutdown() {}
 void Log(const char *, ...) {}
+bool LogEnabled(LogLevel, const char *) { return false; }
 void LogAt(LogLevel, const char *, const char *, ...) {}
 void LogD(const char *, const char *, ...) {}
 void LogI(const char *, const char *, ...) {}

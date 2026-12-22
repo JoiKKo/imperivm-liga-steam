@@ -33,8 +33,11 @@ bool ModUiNeedsDraw()
 	return g_s.open || (!toast.text.empty() && static_cast<int>(toast.until - GetTickCount()) > 0) || DlStatus().active || g_menuCorner || SpectatorViewing() || SpectatorControls(spState) || CheatsPanelAvailable();
 }
 
-void ModUiDraw(uint32_t *buf, int w, int h)
+RECT ModUiDraw(uint32_t *buf, int w, int h)
 {
+	const RECT screen = {0, 0, w, h};
+	RECT area = {};
+	const auto include = [&](const RECT &r) { UnionRect(&area, &area, &r); };
 	{
 		std::lock_guard<std::mutex> lock(g_rich.mx);
 		g_rich.rectValid = false;
@@ -87,6 +90,7 @@ void ModUiDraw(uint32_t *buf, int w, int h)
 	}
 	const float s = FitScale(w, h, kDesignW, kDesignH, 24);
 	if (st.open) {
+		area = screen;
 		int confirmW = kConfirmW, confirmH = kConfirmH;
 		ConfirmSize(st, confirmW, confirmH);
 		PanelRender r(g_canvas, buf, w, h);
@@ -118,7 +122,7 @@ void ModUiDraw(uint32_t *buf, int w, int h)
 		Card card;
 		card.text = st.toast;
 		card.accent = st.toastErr ? pal::bad : pal::redText;
-		DrawCard(g_toastCanvas, buf, w, h, card, s, alpha);
+		include(DrawCard(g_toastCanvas, buf, w, h, card, s, alpha));
 	}
 	bool menuCorner = false;
 	{
@@ -126,19 +130,21 @@ void ModUiDraw(uint32_t *buf, int w, int h)
 		menuCorner = g_menuCorner;
 	}
 	if (UpdaterNotifyOnly() && !st.open && OptionsUiNeedsDraw() && !ControlsUiNeedsDraw()) {
+		area = screen;
 		const bool inGame = *reinterpret_cast<void **>(addr::kGame) != nullptr;
 		UpdateUiDrawPanel(buf, w, h, inGame ? UpdateSurface::MatchOptions : UpdateSurface::Options);
 	}
 	else if (menuCorner) {
 		UpdaterMenuReached();
+		area = screen;
 		DrawVersionCorner(buf, w, h);
 		UpdateUiDrawCorner(buf, w, h, MenuCornerRect(w, h));
 		UpdateUiDrawPanel(buf, w, h, UpdateSurface::MainMenu);
 	}
 	{
-		DrawSpectatorBar(buf, w, h, s, static_cast<int>(12 * s));
-		DrawWatchersBadge(buf, w, h);
-		DrawCheatsPanel(buf, w, h, s);
+		if (DrawSpectatorBar(buf, w, h, s, static_cast<int>(12 * s))) area = screen;
+		include(DrawWatchersBadge(buf, w, h));
+		include(DrawCheatsPanel(buf, w, h, s));
 	}
 	const DownloadStatus dl = DlStatus();
 	RECT closeBox = {};
@@ -158,10 +164,12 @@ void ModUiDraw(uint32_t *buf, int w, int h)
 		card.corner = true;
 		card.fixedW = 400;
 		const RECT r = DrawCard(g_card.canvas, buf, w, h, card, s, 240);
+		include(r);
 		closeBox = {r.right - static_cast<LONG>(30 * s), r.top, r.right, r.top + static_cast<LONG>(30 * s)};
 		cardShown = r.right > r.left;
 	}
 	std::lock_guard<std::mutex> lock(g_lock);
 	g_card.close = closeBox;
 	g_card.shown = cardShown;
+	return area;
 }

@@ -77,16 +77,16 @@ const std::vector<std::vector<ShapePoint>> &EyeShape()
 
 
 namespace modui_impl {
-void DrawSpectatorBar(uint32_t *buf, int W, int H, float s, int topY)
+bool DrawSpectatorBar(uint32_t *buf, int W, int H, float s, int topY)
 {
-	if (SpectatorCovering()) return;
+	if (SpectatorCovering()) return false;
 	SpectatorState st;
 	if (!SpectatorControls(st)) {
 		std::lock_guard<std::mutex> lock(g_lock);
 		g_spec.barShown = false;
 		g_spec.drag = false;
 		g_spec.move = false;
-		return;
+		return false;
 	}
 	POINT mouse;
 	bool drag;
@@ -354,20 +354,21 @@ void DrawSpectatorBar(uint32_t *buf, int W, int H, float s, int topY)
 	g_spec.winW = W;
 	g_spec.winH = H;
 	g_spec.barShown = true;
+	return true;
 }
 
-void DrawWatchersBadge(uint32_t *buf, int W, int H)
+RECT DrawWatchersBadge(uint32_t *buf, int W, int H)
 {
 	const int watchers = SteamRoomWatchers();
-	if (watchers <= 0 || !*reinterpret_cast<void **>(addr::kGame)) return;
+	if (watchers <= 0 || !*reinterpret_cast<void **>(addr::kGame)) return {};
 	SpectatorState watching;
-	if (SpectatorControls(watching)) return;
+	if (SpectatorControls(watching)) return {};
 	static HFONT font = CreateFontW(-kBadgeFontPx, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
 		CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
 	const COLORREF panel = pal::panel, frame = pal::hairline, ink = pal::body;
 	wchar_t text[16];
 	swprintf_s(text, L"%d", watchers);
-	if (!g_spec.text.Ensure(400, 64)) return;
+	if (!g_spec.text.Ensure(400, 64)) return {};
 	SelectObject(g_spec.text.dc, font);
 	SIZE size = {};
 	GetTextExtentPoint32W(g_spec.text.dc, text, static_cast<int>(wcslen(text)), &size);
@@ -378,5 +379,6 @@ void DrawWatchersBadge(uint32_t *buf, int W, int H)
 	const float eyeH = eyeW * 0.5172f;
 	FillShape(buf, W, H, EyeShape(), x + pad, y + (h - eyeH) / 2, eyeW, ink, 1.0f);
 	DrawLabel(buf, W, H, text, x + pad + eyeW + gap, y, textW + 2, h, DT_LEFT, ink, 1.0f, font);
+	return {static_cast<LONG>(x) - 2, static_cast<LONG>(y) - 2, static_cast<LONG>(x + w) + 2, static_cast<LONG>(y + h) + 2};
 }
 }

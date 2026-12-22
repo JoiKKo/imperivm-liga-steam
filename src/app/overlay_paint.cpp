@@ -353,7 +353,7 @@ std::vector<Part> CompactParts(const View &v, const Fonts &f)
 	std::vector<Part> parts;
 	if (v.set.perf) {
 		if (v.drawing && v.frames.nowFps > 0) {
-			parts.push_back({Dec(v.frames.nowFps, 0) + L" FPS", FpsColor(v.frames.nowFps), f.value});
+			parts.push_back({Dec(v.frames.nowFps, 0) + L" " + (v.world ? TrW(L"FPS DXGI") : TrW(L"FPS GDI")), FpsColor(v.frames.nowFps), f.value});
 			parts.push_back({Dec(v.frames.nowMs, 1) + L" ms", pal::body, f.text});
 			if (v.set.showLows && v.frames.frames >= 100) parts.push_back({TrW(L"1% low ") + Dec(v.frames.low1Fps, 0), FpsColor(v.frames.low1Fps), f.text});
 			if (v.frames.hitches) parts.push_back({std::to_wstring(v.frames.hitches) + L" " + TrW(L"hitches"), pal::bad, f.text});
@@ -527,7 +527,7 @@ void PaintPanel(ui::Canvas &cv, const View &v, std::vector<Hit> &hits)
 			std::vector<Tile> tiles;
 			const bool numbers = v.drawing && v.frames.nowFps > 0;
 			const bool lows = v.frames.frames >= 100;
-			tiles.push_back({numbers ? Dec(v.frames.nowFps, 0) : L"–", L"FPS", numbers ? FpsColor(v.frames.nowFps) : pal::disabled});
+			tiles.push_back({numbers ? Dec(v.frames.nowFps, 0) : L"–", v.world ? TrW(L"FPS DXGI") : TrW(L"FPS GDI"), numbers ? FpsColor(v.frames.nowFps) : pal::disabled});
 			tiles.push_back({numbers ? Dec(v.frames.nowMs, 1) : L"–", L"ms", numbers ? pal::text : pal::disabled});
 			if (v.set.showLows) {
 				tiles.push_back({lows ? Dec(v.frames.low1Fps, 0) : L"–", TrW(L"1% low"), lows ? FpsColor(v.frames.low1Fps) : pal::disabled});

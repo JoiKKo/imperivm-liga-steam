@@ -24,6 +24,7 @@
 #include "game/gamelayout.h"
 #include "game/healthbars.h"
 #include "game/povfog.h"
+#include "game/worldcam.h"
 #include "game/worldsprites.h"
 #include "game/worldwildlife.h"
 
@@ -1452,7 +1453,7 @@ struct Stored {
 	int16_t backX = 0, backY = 0;
 };
 std::unordered_map<const char *, Stored> g_stored;
-std::vector<const char *> g_visibleUnits;
+std::vector<const char *> g_visibleUnits, g_nextVisibleUnits;
 
 // An object further than this from where it was a scene before did not walk there: it is drawn at its new place at once.
 const int kMostMove = 200;
@@ -2245,7 +2246,7 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 	};
 	if (!game || !map || !Quietly(read)) return nullptr;
 	const uint64_t serial = ++g_serial;
-	WorldSpritesBeginFrame(game);
+	WorldSpritesBeginFrame(game, !fog.cam.overview && std::max(fog.cam.z, WorldCamTarget()) > 1.001f);
 	g_walk.clear();
 	if (!Quietly([&] { return WalkCells(c, g_walk, kMostObjects); })) {
 		g_report.faults++;
@@ -2253,7 +2254,7 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 	}
 	const float margin = kSceneMargin;
 	const float around[4] = {view[0] - margin, view[1] - margin, view[2] + margin, view[3] + margin};
-	const bool check = serial % kCheckEvery == 0;
+	const bool check = serial % kCheckEvery == 0 && LogEnabled(kLogDebug, "game");
 	const int walked = static_cast<int>(g_walk.size()), parts = (walked + kObjectsAPart - 1) / kObjectsAPart;
 	// The last one is for those left for this thread.
 	if (g_parts.size() < static_cast<size_t>(parts) + 1) g_parts.resize(static_cast<size_t>(parts) + 1);
@@ -2262,7 +2263,8 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 		if (r <= 0) part.objs.pop_back();
 		if (r < 0) part.faults++;
 	};
-	for (Part &part : g_parts) {
+	for (int i = 0; i <= parts; i++) {
+		Part &part = g_parts[i];
 		part.objs.clear();
 		part.later.clear();
 		part.layers.clear();
@@ -2288,7 +2290,8 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 		}
 	}
 	g_objs.clear();
-	for (Part &part : g_parts) {
+	for (int i = 0; i <= parts; i++) {
+		Part &part = g_parts[i];
 		g_report.faults += part.faults;
 		for (Obj &o : part.objs) g_objs.push_back(&o);
 	}
@@ -2344,7 +2347,6 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 	// `alone`: in the game's thread, which may look for the object an effect follows.
 	const auto look = [&](Obj &o, const ClassKind *kind, Layer *room, std::vector<Layer> &out, Looked &l, bool alone) {
 		l.look = Look::kNothing;
-		if (o.held || !o.nearby || (o.visualHidden && !(o.neutral && (o.flags & kFlagUnit)))) return;
 		if (!kind || (o.follows && !alone)) {
 			l.look = Look::kLater;
 			return;
@@ -2366,13 +2368,18 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 	g_workers.Run(lookParts, [&](int i) {
 		Layer room[kMaxLayers];
 		for (int k = i * kObjectsAPart, end = std::min(count, k + kObjectsAPart); k < end; k++) {
-			const auto known = g_classKinds.find(g_objs[k]->cls);
-			g_looked[k].part = i;
-			look(*g_objs[k], known != g_classKinds.end() ? &known->second : nullptr, room, g_parts[i].layers, g_looked[k], false);
+			Obj &o = *g_objs[k];
+			Looked &l = g_looked[k];
+			if (o.held || !o.nearby || (o.visualHidden && !(o.neutral && (o.flags & kFlagUnit)))) {
+				l.look = Look::kNothing;
+				continue;
+			}
+			const auto known = g_classKinds.find(o.cls);
+			l.part = i;
+			look(o, known != g_classKinds.end() ? &known->second : nullptr, room, g_parts[i].layers, l, false);
 		}
 	});
-	std::vector<const char *> visibleUnits;
-	visibleUnits.reserve(g_visibleUnits.size());
+	g_nextVisibleUnits.clear();
 	Layer laterRoom[kMaxLayers];
 	std::vector<Layer> &laterLayers = g_parts[parts].layers;
 	const auto push = [&](uint64_t key, const WorldSprite &s) {
@@ -2405,7 +2412,7 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 			if (r == 0) whole = false;
 			if (r > 0 && whole) push(layers[i].key, s);
 		}
-		if (c.vision && !o.shared && (o.flags & (kFlagUnit | kFlagHero))) visibleUnits.push_back(o.ptr);
+		if (c.vision && !o.shared && (o.flags & (kFlagUnit | kFlagHero))) g_nextVisibleUnits.push_back(o.ptr);
 		Stored &stored = g_stored[o.ptr];
 		if (stored.seen + 1 != serial) stored.layers.clear();
 		int backX = stored.px - f.px, backY = stored.py - f.py;
@@ -2485,6 +2492,7 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 					if (g_items[i].kind != kSpriteIndexed) continue;
 					WorldSprite s = g_items[i];
 					s.color = tint;
+					scene->armyBounds.Include(s);
 					scene->armies.push_back(s);
 				}
 			}
@@ -2499,7 +2507,7 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 			break;
 		}
 	}
-	g_visibleUnits.swap(visibleUnits);
+	g_visibleUnits.swap(g_nextVisibleUnits);
 	if (serial % 64 == 0) {
 		for (auto it = g_stored.begin(); it != g_stored.end();) {
 			if (it->second.seen + kKeepScenes < serial) it = g_stored.erase(it);
@@ -2586,6 +2594,7 @@ void WorldObjectsForget()
 	g_classic = {};
 	g_stored.clear();
 	g_visibleUnits.clear();
+	g_nextVisibleUnits.clear();
 	g_footprints.clear();
 	g_outlines.clear();
 	g_outlinesAt = 0;

@@ -126,7 +126,7 @@ struct NearSlot {
 };
 struct Near {
 	uint64_t build = 0;
-	std::vector<int> slotOf;
+	std::vector<int> slotOf, missing;
 	NearSlot slots[kWorldNearSlots];
 	int drawn = 0;
 	int64_t ticks = 0;
@@ -656,9 +656,33 @@ int Pick(float cx, float cy)
 // g_pixels shrunk to the scale: a texel is the mean of the pixels of its square that were drawn, and land when at least half were.
 void Shrink(int s, WorldTerrainTile &tile)
 {
+	if (s == 1) {
+		for (int y = 0; y < tile.h; y++) {
+			const uint16_t *src = &g_pixels[static_cast<size_t>(y) * kTileW];
+			uint16_t *dst = &tile.texels[static_cast<size_t>(y) * tile.w];
+			for (int x = 0; x < tile.w; x++) {
+				const uint16_t p = src[x];
+				if (p != kUnwritten && (p & 0x8000)) g_build.topBit++;
+				dst[x] = p == kUnwritten ? 0 : static_cast<uint16_t>(p | 0x8000);
+			}
+		}
+		return;
+	}
 	const int n = s * s;
 	for (int j = 0; j < tile.h; j++) {
 		for (int i = 0; i < tile.w; i++) {
+			if (s == 2) {
+				const uint16_t *p = &g_pixels[static_cast<size_t>(j * 2) * kTileW + i * 2];
+				const unsigned a = p[0], b = p[1], c = p[kTileW], d = p[kTileW + 1];
+				// For four written texels the divisor is fixed. Keep the general path at edges and for unexpected high bits.
+				if (!((a | b | c | d) & 0x8000)) {
+					const auto mean = [&](int shift) {
+						return (((a >> shift) & 31) + ((b >> shift) & 31) + ((c >> shift) & 31) + ((d >> shift) & 31) + 2) / 4;
+					};
+					tile.texels[static_cast<size_t>(j) * tile.w + i] = static_cast<uint16_t>(0x8000 | (mean(10) << 10) | (mean(5) << 5) | mean(0));
+					continue;
+				}
+			}
 			unsigned r = 0, g = 0, b = 0;
 			int k = 0;
 			for (int dy = 0; dy < s; dy++) {
@@ -770,8 +794,9 @@ bool DrawNear(int index, const void *terrain, int slot, uint64_t serial)
 	piece.serial = serial;
 	piece.build = b.id;
 	piece.slot = slot;
-	piece.texels.resize(g_pixels.size());
-	for (size_t i = 0; i < g_pixels.size(); i++) piece.texels[i] = g_pixels[i] == kUnwritten ? 0 : static_cast<uint16_t>(g_pixels[i] | 0x8000);
+	piece.x = bx;
+	piece.y = by;
+	piece.SetPixels(g_pixels, kUnwritten);
 	if (!DrawWater(terrain, bx, by, rect, kWaterNearScale, piece.water)) return false;
 	std::lock_guard<std::mutex> lock(g_lock);
 	g_nearQueue.push_back(std::move(piece));
@@ -809,16 +834,21 @@ bool WorldTerrainNear(const float view[4], uint64_t serial, double budgetMs, std
 	const int r1 = std::min(b.rows - 1, static_cast<int>(std::floor((view[3] - b.originY) / kTileH)));
 	if (c0 > c1 || r0 > r1) return true;
 	// What is there is drawn from this scene on: it is not thrown out for the strips still missing.
-	std::vector<int> missing;
+	auto &missing = g_near.missing;
+	missing.clear();
+	int available = kWorldNearSlots;
 	for (int r = r0; r <= r1; r++) {
 		for (int c = c0; c <= c1; c++) {
 			const int index = r * b.cols + c;
 			const int slot = g_near.slotOf[index];
-			if (slot >= 0) g_near.slots[slot].used = serial;
+			if (slot >= 0) {
+				g_near.slots[slot].used = serial;
+				available--;
+			}
 			else missing.push_back(index);
 		}
 	}
-	if (!missing.empty() && NoLandHooks() == 1) {
+	if (available > 0 && !missing.empty() && NoLandHooks() == 1) {
 		const float cx = (view[0] + view[2]) * 0.5f, cy = (view[1] + view[3]) * 0.5f;
 		std::sort(missing.begin(), missing.end(), [&](int a, int z) {
 			const auto d = [&](int i) {

@@ -3719,6 +3719,8 @@ extern const TrRow kTrRows[] = {
 	{"Desync mark", "Desincronización", "Desincronizzazione"},
 	{"Rejoin mark", "Reconexión", "Rientro"},
 	{"Capture mark", "Grabación", "Registrazione"},
+	{"FPS DXGI", "FPS DXGI", "FPS DXGI"},
+	{"FPS GDI", "FPS GDI", "FPS GDI"},
 	{"1% low ", "1% mín. ", "1% min. "},
 	{"hitches", "tirones", "scatti"},
 	{"1% low", "1% mín.", "1% min."},

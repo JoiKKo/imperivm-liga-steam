@@ -136,6 +136,11 @@ void Log(const char *fmt, ...)
 		if (level >= kLogError) g_sink.Flush();          \
 	}
 
+bool LogEnabled(LogLevel level, const char *channel)
+{
+	return g_core && g_core->Enabled(level, channel);
+}
+
 void LogAt(LogLevel level, const char *channel, const char *fmt, ...)
 {
 	if (!g_core) return;

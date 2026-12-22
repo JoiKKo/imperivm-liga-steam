@@ -13,8 +13,87 @@
 #include "game/worldfog.h"
 #include "game/worldmarkers.h"
 #include "game/worldobjects.h"
+#include "game/worldterrain.h"
 #include "game/worldwildlife.h"
 #include "game/worldzoom.h"
+
+static void CheckTerrainCoverage()
+{
+	WorldNearCoverage coverage;
+	WorldNearPiece piece;
+	piece.build = 7;
+	constexpr uint16_t unwritten = 0xffff;
+	std::vector<uint16_t> pixels(kWorldNearW * kWorldNearH, 0x1234);
+	piece.SetPixels(pixels, unwritten);
+	CHECK(piece.opaque && piece.texels[0] == 0x9234);
+	std::vector<WorldLandStrip> strips;
+	for (int y = -1; y < 1; y++) {
+		for (int x = -2; x < 2; x++) {
+			piece.slot = static_cast<int>(strips.size());
+			piece.x = x * kWorldNearW;
+			piece.y = y * kWorldNearH;
+			strips.push_back({static_cast<float>(piece.x), static_cast<float>(piece.y), kWorldNearW, kWorldNearH, static_cast<float>(piece.slot)});
+			coverage.Uploaded(piece);
+		}
+	}
+	const float cam[] = {0.512f, 128, 512, 0.512f};
+	const auto covers = [&] { return coverage.Covers(cam, 0, 0, 256, 1024); };
+	CHECK(!covers());
+	coverage.SetFrame(7, strips, strips.size());
+	CHECK(covers());
+	// Live pan, a changed zoom and the two pixels reserved for projection and snapping.
+	const float moved[] = {0.512f, 132, 512, 0.512f}, zoomed[] = {0.512f, 128, 512, 0.5f};
+	CHECK(!coverage.Covers(moved, 0, 0, 256, 1024));
+	CHECK(!coverage.Covers(zoomed, 0, 0, 256, 1024));
+	CHECK(!coverage.Covers(cam, 0, 0, 258, 1024));
+	CHECK(!coverage.Covers(cam, 0, 0, 256, 1035));
+	CHECK(!coverage.Covers(cam, 0, 0, 0, 0));
+	const float snapped[] = {1, 0, 0, 1};
+	CHECK(coverage.Covers(snapped, 0, 0, 254, 1022));
+	CHECK(!coverage.Covers(snapped, 0, 0, 255, 1022));
+
+	for (size_t i = 0; i < strips.size(); i++) {
+		auto partial = strips;
+		partial.erase(partial.begin() + i);
+		coverage.SetFrame(7, partial, partial.size());
+		CHECK(!covers());
+	}
+	auto duplicate = strips;
+	duplicate[2] = duplicate[1];
+	coverage.SetFrame(7, duplicate, duplicate.size());
+	CHECK(!covers());
+	coverage.SetFrame(7, strips, 0);
+	CHECK(!covers());
+	coverage.SetFrame(7, strips, strips.size() - 1);
+	CHECK(!covers());
+	coverage.SetFrame(8, strips, strips.size());
+	CHECK(!covers());
+	coverage.SetFrame(7, strips, strips.size());
+	CHECK(covers());
+
+	// The same slot can be reused for another tile, or have even a single transparent texel.
+	piece.x += kWorldNearW;
+	coverage.Uploaded(piece);
+	CHECK(!covers());
+	coverage.SetFrame(7, strips, strips.size());
+	CHECK(!covers());
+	piece.x -= kWorldNearW;
+	pixels.back() = unwritten;
+	piece.SetPixels(pixels, unwritten);
+	CHECK(!piece.opaque && !piece.texels.back());
+	coverage.Uploaded(piece);
+	coverage.SetFrame(7, strips, strips.size());
+	CHECK(!covers());
+	pixels.back() = 0;
+	piece.SetPixels(pixels, unwritten);
+	CHECK(piece.opaque && piece.texels.back() == 0x8000);
+	coverage.Uploaded(piece);
+	coverage.SetFrame(7, strips, strips.size());
+	CHECK(covers());
+	coverage = {};
+	coverage.SetFrame(7, strips, strips.size());
+	CHECK(!covers());
+}
 
 static void CheckWildlife()
 {
@@ -106,6 +185,49 @@ static void CheckArmyColors()
 	CHECK(WorldArmyColor(0xff00ff00u, 0) == 0xff00ff00u);
 	CHECK(WorldArmyColor(0xff008000u, 0xffffffffu) == 0xffffffffu);
 	CHECK(WorldArmyColor(0xff008000u, 0xff7bff5au) == 0xff7bff5au);
+}
+
+static void CheckArmyBounds()
+{
+	WorldSprite a, b;
+	a.x = 850;
+	a.y = 760;
+	a.w = 17;
+	a.h = 42;
+	a.backX = -16;
+	a.backY = 13;
+	b.x = 1200;
+	b.y = 530;
+	b.w = 48;
+	b.h = 29;
+	b.backX = 12;
+	b.backY = -7;
+	WorldArmyBounds bounds;
+	bounds.Include(a);
+	bounds.Include(b);
+	CHECK(bounds.left == 834 && bounds.top == 523 && bounds.right == 1260 && bounds.bottom == 815);
+	for (float scale : {0.5f, 1.0f, 1.75f, 3.0f}) {
+		const float radius = 1.1f * std::max(scale, 0.75f);
+		const float cam[] = {0.125f * scale, -106.25f, 22.75f, 0.1f * scale};
+		const auto clip = bounds.OnScreen(cam, radius);
+		CHECK(clip.right - clip.left < 200 && clip.bottom - clip.top < 120);
+		for (const auto &s : {a, b}) {
+			for (float back : {0.0f, 0.25f, 0.5f, 1.0f}) {
+				for (bool crisp : {false, true}) {
+					const auto axis = [&](float x, float w, int shift, float zoom, float offset, int first, int end) {
+						const float moved = shift * back;
+						const float origin = x + (crisp ? std::floor(moved + 0.5f) : moved);
+						const float lo = origin * zoom + offset, hi = (origin + w) * zoom + offset;
+						const float reach = 1.9f * radius + 1;
+						CHECK(first <= (crisp ? std::floor(lo + 0.5f) : lo - 0.5f) - reach);
+						CHECK(end >= (crisp ? std::floor(hi + 0.5f) : hi + 0.5f) + reach);
+					};
+					axis(s.x, s.w, s.backX, cam[0], cam[1], clip.left, clip.right);
+					axis(s.y, s.h, s.backY, cam[3], cam[2], clip.top, clip.bottom);
+				}
+			}
+		}
+	}
 }
 
 static void CheckTradeRoutes()
@@ -344,6 +466,60 @@ static void CheckClassicFog()
 	CHECK(dst.back() == 0x7fff);
 }
 
+static void CheckFogUploads()
+{
+	std::vector<uint8_t> soft, across;
+	for (bool overview : {false, true}) {
+		for (bool explored : {false, true}) {
+			for (int rows : {1, 2, 17}) {
+				const int cols = rows == 1 ? 1 : 13;
+				WorldFogGrid grid;
+				grid.cols = cols;
+				grid.rows = rows;
+				grid.overview = overview;
+				grid.seen.resize(cols * rows);
+				for (size_t i = 0; i < grid.seen.size(); i++) grid.seen[i] = i % 3 ? 255 : 0;
+				grid.explored = grid.seen;
+				const auto whole = [&](const WorldFogGrid *old) {
+					const auto band = WorldFogChangedRows(grid, old, explored);
+					CHECK(band.first == 0 && band.end == rows);
+				};
+				whole(nullptr);
+				WorldFogGrid old = grid;
+				old.x0 += 1;
+				whole(&old);
+				old = grid;
+				old.overview = !overview;
+				whole(&old);
+				old = grid;
+				auto &mask = explored ? grid.explored : grid.seen;
+				const auto full = [&] {
+					if (!overview) return mask;
+					std::vector<uint8_t> out;
+					WorldFogSoften(mask, cols, rows, explored, out);
+					return out;
+				};
+				auto pixels = full();
+				for (int y = 0; y < rows; y++) {
+					mask[y * cols + (y % 2 ? cols - 1 : 0)] ^= 255;
+					CHECK(WorldFogChangedRows(grid, &old, !explored).end == 0);
+					const auto band = WorldFogChangedRows(grid, &old, explored);
+					CHECK(band.first == std::max(0, y - (overview ? 1 : 0)));
+					CHECK(band.end == std::min(rows, y + (overview ? 2 : 1)));
+					if (overview) WorldFogSoften(mask, cols, rows, explored, soft, across, band);
+					const auto &source = overview ? soft : mask;
+					std::copy(source.begin() + band.first * cols, source.begin() + band.end * cols, pixels.begin() + band.first * cols);
+					CHECK(pixels == full());
+					old = grid;
+				}
+				mask.front() ^= 255;
+				if (rows > 1) mask.back() ^= 255;
+				whole(&old);
+			}
+		}
+	}
+}
+
 static void CheckFog()
 {
 	CheckUnitSight();
@@ -351,6 +527,7 @@ static void CheckFog()
 	CheckOverviewSight();
 	CheckScrollingFog();
 	CheckClassicFog();
+	CheckFogUploads();
 	std::vector<uint8_t> soft;
 	for (bool explored : {false, true}) {
 		WorldFogSoften({0}, 1, 1, explored, soft);
@@ -441,10 +618,12 @@ static void CheckCaveRoutes()
 
 int main()
 {
+	CheckTerrainCoverage();
 	CheckWildlife();
 	CheckMapWildlife();
 	CheckWildlifeFog();
 	CheckArmyColors();
+	CheckArmyBounds();
 	CheckTradeRoutes();
 	CheckHunger();
 	CheckCaveRoutes();

@@ -1721,7 +1721,6 @@ RECT ControlsDrawBarKeys(uint32_t *buf, int w, int h, const wchar_t *face)
 	}
 	if (keys.empty()) return painted;
 	g_barDrawn = true;
-	for (const BarKey &k : keys) UnionRect(&painted, &painted, &k.r);
 	static HDC dc = nullptr;
 	static HBITMAP bmp = nullptr;
 	static uint32_t *bits = nullptr;
@@ -1870,6 +1869,8 @@ RECT ControlsDrawBarKeys(uint32_t *buf, int w, int h, const wchar_t *face)
 			}
 		}
 		const int ox = k.r.left + (bw - plate.w) / 2, oy = k.r.bottom - plate.h;
+		const RECT labelBounds = {ox, oy, ox + plate.w, oy + plate.h};
+		UnionRect(&painted, &painted, &labelBounds);
 		for (int y = 0; y < plate.h; y++) {
 			const int ty = oy + y;
 			if (ty < 0 || ty >= h) continue;

@@ -35,6 +35,83 @@ static void Sets()
 	CHECK(!t.Any());
 }
 
+static void Uploads()
+{
+	FrameTiles tiles;
+	for (int height : {768, 1080, 1353}) {
+		tiles.Fit(1366, height);
+		tiles.AddAll();
+		int boxes = 0;
+		tiles.Runs([&](int l, int t, int r, int b) {
+			CHECK(l == 0 && t == 0 && r == 1366 && b == height);
+			boxes++;
+		}, true);
+		CHECK(boxes == 1);
+	}
+	tiles.Fit(210, 220);
+	tiles.Add(0, 0, 64, 128);
+	tiles.Add(200, 0, 210, 128);
+	tiles.Add(200, 210, 210, 220);
+	int boxes = 0, pixels = 0;
+	tiles.Runs([&](int l, int t, int r, int b) {
+		boxes++;
+		pixels += (r - l) * (b - t);
+	}, true);
+	CHECK(boxes == 3 && pixels == Count(tiles));
+}
+
+static void Blits()
+{
+	const int w = 151, h = 143, pitch = 154;
+	const uint16_t key = 0x8421;
+	std::vector<uint32_t> lut(65536);
+	for (int i = 0; i < 65536; i++) lut[i] = i == key ? 0u : (0xff000000u | i);
+	std::vector<uint32_t> frame(w * h, 7), expected(frame), clean(frame);
+	std::vector<uint16_t> dib(pitch * h, key);
+	FrameTiles written, clear, changed;
+	written.Fit(w, h);
+	changed.Fit(w, h);
+	const auto draw = [&](int l, int t, int r, int b, bool flip) {
+		const int step = flip ? -pitch : pitch;
+		const uint16_t *src = &dib[(flip ? h - 1 - t : t) * pitch + l];
+		written.Blit(frame, clear, src, step, l, t, r, b, lut.data(), key);
+		for (int y = t; y < b; y++) {
+			for (int x = l; x < r; x++) expected[y * w + x] = lut[src[(y - t) * step + x - l]];
+		}
+	};
+	const auto sync = [&] {
+		CopyChangedTiles(clean, frame, written, changed);
+		written.Clear();
+		changed.Clear();
+		return clean == expected && frame == expected;
+	};
+	draw(0, 0, w, h, false);
+	draw(0, 0, w, h, true);
+	CHECK(Count(written) == w * h);
+	CHECK(sync());
+	draw(0, 0, w, h, true);
+	CHECK(!written.Any());
+	dib[(h - 1) * pitch + w - 1] = 9;
+	draw(w - 1, h - 1, w, h, false);
+	CHECK(Count(written) == (w - 128) * (h - 128));
+	CHECK(sync());
+	dib[(h - 1) * pitch + w - 1] = key;
+	draw(0, 0, w, h, false);
+	CHECK(sync());
+
+	std::mt19937 rnd(19);
+	bool same = true;
+	for (int i = 0; i < 1200; i++) {
+		if (i % 7 == 0) std::fill(dib.begin(), dib.end(), key);
+		for (int j = 0; j < 5; j++) dib[rnd() % dib.size()] = static_cast<uint16_t>(rnd());
+		const int l = rnd() % w, t = rnd() % h;
+		if (i % 3) draw(l, t, l + 1 + rnd() % (w - l), t + 1 + rnd() % (h - t), i % 2 != 0);
+		else draw(0, 0, w, h, i % 2 != 0);
+		if (i % 4 == 3) same = sync() && same;
+	}
+	CHECK(same);
+}
+
 static void OnlyWhatDiffers()
 {
 	std::vector<uint32_t> to(200 * 130, 7), from(to);
@@ -89,7 +166,9 @@ static void AsWholeImages()
 		}
 		// Not every picture reaches the card.
 		if (!upTo(4)) continue;
-		CopyTiles(card, local, upload);
+		upload.Runs([&](int l, int t, int r, int b) {
+			for (int y = t; y < b; y++) std::copy(local.begin() + y * w + l, local.begin() + y * w + r, card.begin() + y * w + l);
+		}, true);
 		upload.Clear();
 		same = same && card == whole;
 	}
@@ -99,6 +178,8 @@ static void AsWholeImages()
 int main()
 {
 	Sets();
+	Uploads();
+	Blits();
 	OnlyWhatDiffers();
 	AsWholeImages();
 	return test::Summary("frametiles");

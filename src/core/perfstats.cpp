@@ -18,6 +18,8 @@ FrameTracker::FrameTracker(size_t capacity) : ring_(capacity ? capacity : 1) {}
 void FrameTracker::Reset()
 {
 	head_ = count_ = 0;
+	world_ = wrapped_ = false;
+	sourceSince_ = -1;
 	last_ = -1;
 	ClearMedian();
 	active_ = false;
@@ -31,6 +33,7 @@ void FrameTracker::Push(const FrameRecord &r)
 	ring_[head_] = r;
 	head_ = (head_ + 1) % ring_.size();
 	if (count_ < ring_.size()) count_++;
+	else wrapped_ = true;
 }
 
 void FrameTracker::PushMedian(float ms)
@@ -85,14 +88,34 @@ void FrameTracker::ResolvePending(float nextMs, bool continuous)
 
 bool FrameTracker::AddFrame(double nowMs, bool continuous)
 {
+	return !world_ && nowMs >= sourceSince_ && Sample(nowMs, continuous);
+}
+
+bool FrameTracker::AddPresent(double nowMs, bool world, bool continuous)
+{
+	if (world != world_) {
+		world_ = world;
+		sourceSince_ = nowMs;
+		last_ = -1;
+		active_ = pending_ = false;
+		run_ = 0;
+		ClearMedian();
+		Push({nowMs, 0, kSourceChange, world});
+	}
+	return world && Sample(nowMs, continuous);
+}
+
+bool FrameTracker::Sample(double nowMs, bool continuous)
+{
 	if (last_ < 0) {
 		last_ = nowMs;
 		return true;
 	}
 	const double gap = nowMs - last_;
-	if (gap < kCoalesceMs) return false;
+	if (gap < 0 || (!world_ && gap < kCoalesceMs)) return false;
 	last_ = nowMs;
 	FrameRecord r;
+	r.world = world_;
 	r.t = nowMs;
 	r.ms = static_cast<float>(gap);
 	if (r.ms >= kSuspendMs || (!continuous && r.ms >= kIdleGapMs)) {
@@ -124,6 +147,8 @@ bool FrameTracker::AddFrame(double nowMs, bool continuous)
 		return true;
 	}
 	if (recentCount_ >= kWarmupFrames && r.ms > HitchThresholdMs()) {
+		// Its duration counts even if the capture or the current source ends before we can classify the hitch.
+		if (continuous) r.flags = kFrameCounted;
 		Push(r);
 		if (continuous) {
 			pending_ = true;
@@ -143,7 +168,10 @@ bool FrameTracker::AddFrame(double nowMs, bool continuous)
 
 ScreenState FrameTracker::State(double nowMs, bool continuous) const
 {
-	if (last_ < 0) return continuous ? ScreenState::kStalled : ScreenState::kIdle;
+	if (last_ < 0) {
+		if (!continuous || (sourceSince_ >= 0 && nowMs - sourceSince_ <= kStallAfterMs)) return ScreenState::kIdle;
+		return ScreenState::kStalled;
+	}
 	const double since = nowMs - last_;
 	if (continuous) return since > kStallAfterMs ? ScreenState::kStalled : ScreenState::kActive;
 	if (!active_) return ScreenState::kIdle;
@@ -225,7 +253,7 @@ void BuildColumns(const std::vector<FrameRecord> &frames, const std::vector<Perf
 	auto clamp = [&](double c) { return std::max(0, std::min(columns - 1, static_cast<int>(c))); };
 	auto column = [&](double t) { return clamp(std::ceil((t - fromMs) / span) - 1); };
 	for (const FrameRecord &r : frames) {
-		if (r.t <= fromMs || r.t - r.ms > toMs) continue;
+		if ((r.flags & kSourceChange) || r.t <= fromMs || r.t - r.ms > toMs) continue;
 		const int last = column(r.t), first = std::min(last, clamp(std::floor((std::max(fromMs, r.t - r.ms) - fromMs) / span)));
 		for (int c = first; c <= last; c++) {
 			GraphColumn &g = out[c];
@@ -304,7 +332,7 @@ std::string SummaryLine(const FrameSummary &s)
 }
 
 std::string CaptureCsv(const std::vector<FrameRecord> &frames, const std::vector<PerfEvent> &events, double fromMs, double toMs,
-	const FrameSummary &s, const std::string &header)
+	const FrameSummary &s, const std::string &header, bool initialWorld)
 {
 	std::string out;
 	out.reserve(64 * (frames.size() + 16));
@@ -316,6 +344,15 @@ std::string CaptureCsv(const std::vector<FrameRecord> &frames, const std::vector
 		start = end + 1;
 	}
 	char line[160];
+	out += "# GDI = SetDIBitsToDevice (coalesced), DXGI = successful world Present calls (not monitor scanout)\n";
+	out += initialWorld ? "# source at 0.0000 s: DXGI\n" : "# source at 0.0000 s: GDI\n";
+	bool world = initialWorld;
+	for (const FrameRecord &r : frames) {
+		if (r.t <= fromMs || r.t > toMs || (!(r.flags & kSourceChange) && r.world == world)) continue;
+		world = r.world;
+		sprintf_s(line, "# source at %.4f s: %s\n", (r.t - fromMs) / 1000.0, r.world ? "DXGI" : "GDI");
+		out += line;
+	}
 	sprintf_s(line, "# seconds %.1f, hitch: a frame over max(%.0fx median, median + %.0f ms) followed by one at the usual pace\n",
 		(toMs - fromMs) / 1000.0, kHitchRatio, kHitchExtraMs);
 	out += line;
@@ -329,7 +366,8 @@ std::string CaptureCsv(const std::vector<FrameRecord> &frames, const std::vector
 			sprintf_s(line, "%.4f,,,,%s\n", (events[e].t - fromMs) / 1000.0, EventName(events[e].kind));
 			out += line;
 		}
-		sprintf_s(line, "%.4f,%.3f,%d,%d,\n", (r.t - fromMs) / 1000.0, r.ms, (r.flags & kFrameCounted) ? 1 : 0, (r.flags & kFrameHitch) ? 1 : 0);
+		if (r.flags & kSourceChange) sprintf_s(line, "%.4f,,,,%s\n", (r.t - fromMs) / 1000.0, r.world ? "DXGI" : "GDI");
+		else sprintf_s(line, "%.4f,%.3f,%d,%d,\n", (r.t - fromMs) / 1000.0, r.ms, (r.flags & kFrameCounted) ? 1 : 0, (r.flags & kFrameHitch) ? 1 : 0);
 		out += line;
 	}
 	for (; e < events.size(); e++) {

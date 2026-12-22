@@ -18,21 +18,30 @@ public:
 	// Of a set of the same size.
 	void Add(const FrameTiles &other);
 	void AddAll();
+	// Blit a clipped DIB into the frame and mark the tiles written. Only this call may change the frame while clear is reused.
+	// src starts at the top left of the rectangle, with a signed pitch in pixels.
+	void Blit(std::vector<uint32_t> &frame, FrameTiles &clear, const uint16_t *src, int pitch, int left, int top, int right, int bottom,
+		const uint32_t *lut, uint16_t key);
 	void Clear();
 	bool Any() const;
 	int Width() const { return w_; }
 	int Height() const { return h_; }
 
-	// each(left, top, right, bottom) for every run of tiles side by side.
-	template <class F> void Runs(F &&each) const
+	// CopyChangedTiles needs individual rows. For uploads, identical rows share one box.
+	template <class F> void Runs(F &&each, bool joinRows = false) const
 	{
+		if (!cols_) return;
 		for (int r = 0; r < rows_; r++) {
 			const uint8_t *row = &on_[static_cast<size_t>(r) * cols_];
+			const int top = r * kSide;
+			if (joinRows) {
+				while (r + 1 < rows_ && std::equal(row, row + cols_, &on_[static_cast<size_t>(r + 1) * cols_])) r++;
+			}
 			for (int c = 0; c < cols_; c++) {
 				if (!row[c]) continue;
 				const int first = c;
 				while (c < cols_ && row[c]) c++;
-				each(first * kSide, r * kSide, (std::min)(c * kSide, w_), (std::min)((r + 1) * kSide, h_));
+				each(first * kSide, top, (std::min)(c * kSide, w_), (std::min)((r + 1) * kSide, h_));
 			}
 		}
 	}

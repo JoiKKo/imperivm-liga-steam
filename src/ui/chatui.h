@@ -12,7 +12,8 @@ void ChatUiInstall();
 void ChatUiGameTick();
 bool ChatUiNeedsDraw();
 bool ChatUiTyping();
-void ChatUiDraw(uint32_t *buf, int w, int h);
+// The area to restore on the next frame, including fading lines and marks on the map.
+RECT ChatUiDraw(uint32_t *buf, int w, int h);
 bool ChatUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp);
 // The chat goes back to its place above the command bar.
 void ChatUiResetPosition();

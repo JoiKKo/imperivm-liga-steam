@@ -945,16 +945,19 @@ bool ChatUiNeedsDraw()
 }
 
 // Over each mark, who made it, in their colour.
-void DrawMarkLabels(uint32_t *buf, int w, int h, const MatchSeatIds &seats)
+RECT DrawMarkLabels(uint32_t *buf, int w, int h, const MatchSeatIds &seats)
 {
+	RECT area = {};
 	for (const ChatMarkLabel &l : ChatMarkLabels()) {
 		// Over the mark's icon, which stands on its point.
 		const std::string name = ClanDisplayName(seats.For(l.sender), l.name);
-		PaintMarkName(buf, w, h, l.x, l.y - static_cast<int>(30 * std::max(0.85f, std::min(1.3f, h / 880.0f))), name, ColorOf(l.rgb));
+		const RECT label = PaintMarkName(buf, w, h, l.x, l.y - static_cast<int>(30 * Scale(w, h)), name, ColorOf(l.rgb));
+		UnionRect(&area, &area, &label);
 	}
+	return area;
 }
 
-void ChatUiDraw(uint32_t *buf, int w, int h)
+RECT ChatUiDraw(uint32_t *buf, int w, int h)
 {
 	MatchSeatIds seats;
 	View v;
@@ -963,7 +966,7 @@ void ChatUiDraw(uint32_t *buf, int w, int h)
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
 		const State &s = g_s;
-		if (!s.match.onScreen) return;
+		if (!s.match.onScreen) return {};
 		seats = s.seats;
 		g_frameW = w;
 		g_frameH = h;
@@ -1027,19 +1030,24 @@ void ChatUiDraw(uint32_t *buf, int w, int h)
 		v.ownRgb = s.match.localRgb;
 		g_s.drawn = at;
 	}
-	DrawMarkLabels(buf, w, h, seats);
+	RECT area = DrawMarkLabels(buf, w, h, seats);
 	v.mouseX = g_mouseX;
 	v.mouseY = g_mouseY;
 	if (v.typing || !v.lines.empty()) {
 		Painted painted;
-		PaintChat(buf, w, h, v, painted);
+		const RECT chat = PaintChat(buf, w, h, v, painted);
+		UnionRect(&area, &area, &chat);
 		std::lock_guard<std::mutex> lock(g_lock);
 		if (g_s.open == v.typing) {
 			g_s.painted = std::move(painted);
 			g_s.scroll = std::min(g_s.scroll, g_s.painted.maxScroll);
 		}
 	}
-	if (menu) PaintPingMenu(buf, w, h, menuView);
+	if (menu) {
+		const RECT ping = PaintPingMenu(buf, w, h, menuView);
+		UnionRect(&area, &area, &ping);
+	}
+	return area;
 }
 
 void ChatUiResetPosition()

@@ -53,7 +53,7 @@ struct View {
 	float s = 1;
 	Screen screen = Screen::kMenu;
 	// The game draws continuously: the frame numbers mean something.
-	bool drawing = false;
+	bool drawing = false, world = false;
 	perf::FrameSummary frames;
 	float hitchLineMs = 0;
 	std::vector<perf::GraphColumn> columns;

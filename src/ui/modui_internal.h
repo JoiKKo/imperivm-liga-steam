@@ -430,8 +430,8 @@ struct RectF {
 	bool Has(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
 };
 
-void DrawSpectatorBar(uint32_t *buf, int W, int H, float s, int topY);
-void DrawWatchersBadge(uint32_t *buf, int W, int H);
+bool DrawSpectatorBar(uint32_t *buf, int W, int H, float s, int topY);
+RECT DrawWatchersBadge(uint32_t *buf, int W, int H);
 struct CheatBtn {
 	int verb;
 	int amount;
@@ -480,7 +480,7 @@ void ChSetFocus(int verb);
 void ChClearFocus();
 void ChActivate(int v, int amount, bool fromKey);
 bool ChHandleKey(UINT msg, WPARAM wp, LPARAM lp);
-void DrawCheatsPanel(uint32_t *frame, int frameW, int H, float s);
+RECT DrawCheatsPanel(uint32_t *frame, int frameW, int H, float s);
 RECT MenuCornerRect(int w, int h);
 void DrawVersionCorner(uint32_t *buf, int w, int h);
 

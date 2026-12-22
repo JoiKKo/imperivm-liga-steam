@@ -209,6 +209,60 @@ static void Coalesce()
 	CHECK(s.hitches == 0);
 }
 
+static void FrameSources()
+{
+	FrameTracker f;
+	CHECK(f.AddFrame(1, true));
+	CHECK(f.AddFrame(17, true));
+	CHECK(f.AddPresent(50, true, true));
+	CHECK(f.World() && f.MedianMs() == 0);
+	CHECK(f.AddPresent(50.5, true, true));
+	CHECK(!f.AddFrame(80, true));
+	CHECK(f.AddPresent(126.5, true, true));
+	CHECK(f.State(2220, true) == ScreenState::kStalled);
+	CHECK(!f.AddFrame(2221, true));
+	CHECK(f.State(2221, true) == ScreenState::kStalled);
+	CHECK(f.AddPresent(2226.5, true, true));
+	CHECK(!f.AddPresent(2230, false, true));
+	CHECK(!f.World() && f.MedianMs() == 0);
+	CHECK(!f.AddFrame(2229, true));
+	CHECK(f.AddFrame(2250, true));
+	CHECK(!f.AddFrame(2251, true));
+	CHECK(!f.AddPresent(2260, false, true));
+	CHECK(f.AddFrame(2270, true));
+	std::vector<FrameRecord> frames;
+	f.CopySince(f.SourceSinceMs(), frames);
+	CHECK(frames.size() == 1 && frames[0].ms == 20 && !frames[0].world);
+	f.CopySince(0, frames);
+	CHECK(frames.size() == 7);
+	CHECK(frames[2].world && frames[2].ms == 0.5f);
+	CHECK(frames[3].ms == 76 && frames[4].ms == 2100);
+	const auto summary = All(f);
+	CHECK(summary.frames == 5 && summary.maxMs == 2100);
+	const auto csv = CaptureCsv(frames, {{60, kEventRejoin}}, 0, 2270, summary, "sample");
+	CHECK(csv.find("# source at 0.0000 s: GDI") != std::string::npos);
+	CHECK(csv.find("# source at 0.0500 s: DXGI") != std::string::npos);
+	CHECK(csv.find("# source at 2.2300 s: GDI") != std::string::npos);
+	CHECK(csv.find("0.0600,,,,rejoin") != std::string::npos);
+	CHECK(CaptureCsv({}, {}, 0, 50, {}, "sample", true).find("# source at 0.0000 s: DXGI") != std::string::npos);
+	f.Reset();
+	CHECK(!f.World() && !f.Wrapped() && f.Size() == 0);
+}
+
+static void WorldHitch()
+{
+	FrameTracker f;
+	for (int i = 0; i <= 20; i++) f.AddPresent(16.0 * i, true, true);
+	f.AddPresent(396, true, true);
+	CHECK(All(f).maxMs == 76);
+	f.AddPresent(412, true, true);
+	CHECK(All(f).hitches == 1);
+	f.AddPresent(488, true, true);
+	f.AddPresent(490, false, true);
+	f.AddFrame(520, true);
+	CHECK(All(f).frames == 23 && All(f).hitches == 1);
+}
+
 static void Window()
 {
 	FrameTracker f;
@@ -300,6 +354,8 @@ int main()
 	WarmUp();
 	LongFreezes();
 	Coalesce();
+	FrameSources();
+	WorldHitch();
 	Window();
 	Columns();
 	Cpu();
