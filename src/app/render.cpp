@@ -30,6 +30,7 @@
 #include "game/bigmap.h"
 #include "game/formdir.h"
 #include "game/gamemenu.h"
+#include "game/respawnsites.h"
 #include "ui/modui.h"
 #include "ui/conquestui.h"
 #include "ui/mpui.h"
@@ -62,6 +63,7 @@
 #include "game/worldzoom.h"
 #include "app/render.h"
 #include "app/worldgpu.h"
+#include "app/worldlabels.h"
 #include "core/keypixel.h"
 #include "hooks/tweaks.h"
 
@@ -77,8 +79,12 @@ typedef int(WINAPI *SetDIBitsToDevice_t)(HDC, int, int, DWORD, DWORD, int, int, 
 	const VOID *, const BITMAPINFO *, UINT);
 SetDIBitsToDevice_t g_origSetDIBitsToDevice = nullptr;
 
+struct FrameOverlays {
+	SpectatorPovPicture pov;
+	ClassicTimers timers;
+};
 std::mutex g_frameLock;
-SpectatorPovPicture g_framePov;
+FrameOverlays g_frameOverlays;
 void *g_frameCoveredStats = nullptr;
 std::vector<uint32_t> g_frame;
 int g_frameW = 0, g_frameH = 0;
@@ -613,7 +619,7 @@ void NotePaintedAll(int fw, int fh)
 }
 
 // The image as the game left it, then what goes on the game's own picture. After SyncCleanLocked and outside the lock.
-void FreshImage(std::vector<uint32_t> &image, const SpectatorPovPicture &pov)
+void FreshImage(std::vector<uint32_t> &image, const FrameOverlays &overlays)
 {
 	const bool other = g_painted.Width() != g_cleanW || g_painted.Height() != g_cleanH;
 	g_painted.Fit(g_cleanW, g_cleanH);
@@ -629,22 +635,26 @@ void FreshImage(std::vector<uint32_t> &image, const SpectatorPovPicture &pov)
 	}
 	g_changed.Clear();
 	g_painted.Clear();
+	DrawClassicTimers(image.data(), g_cleanW, g_cleanH, overlays.timers, [](int left, int top, int right, int bottom) {
+		NotePainted({left, top, right, bottom});
+	});
 	NotePainted(ControlsDrawBarKeys(image.data(), g_cleanW, g_cleanH, GameOverlayFace()));
+	const auto &pov = overlays.pov;
 	if (pov.width == g_cleanW && pov.height == g_cleanH) NotePaintedAll(g_cleanW, g_cleanH);
 	SpectatorPovDraw(image.data(), g_cleanW, g_cleanH, pov);
 }
 
 void CopyGameFrame(std::vector<uint32_t> &image, int &fw, int &fh)
 {
-	SpectatorPovPicture pov;
+	FrameOverlays overlays;
 	{
 		std::lock_guard<std::mutex> lock(g_frameLock);
 		fw = g_frameW;
 		fh = g_frameH;
 		SyncCleanLocked();
-		pov = g_framePov;
+		overlays = g_frameOverlays;
 	}
-	FreshImage(image, pov);
+	FreshImage(image, overlays);
 }
 
 // A video frame, the game's image when it changed or a video just ended, or the same image again when the letters of the
@@ -660,14 +670,14 @@ bool TakeNewFrame(bool video, bool wasVideo, std::vector<uint32_t> &image, int &
 		return true;
 	}
 	bool taken = false;
-	SpectatorPovPicture pov;
+	FrameOverlays overlays;
 	{
 		std::lock_guard<std::mutex> lock(g_frameLock);
 		if (g_frameDirty || wasVideo) {
 			fw = g_frameW;
 			fh = g_frameH;
 			SyncCleanLocked();
-			pov = g_framePov;
+			overlays = g_frameOverlays;
 			g_frameDirty = false;
 			taken = true;
 		}
@@ -678,13 +688,13 @@ bool TakeNewFrame(bool video, bool wasVideo, std::vector<uint32_t> &image, int &
 			fw = g_frameW;
 			fh = g_frameH;
 			SyncCleanLocked();
-			pov = g_framePov;
+			overlays = g_frameOverlays;
 			taken = true;
 		}
 	}
 	if (taken) {
 		// Outside the lock: only the changed part was copied under it, and the game thread doesn't wait for the whole image.
-		FreshImage(image, pov);
+		FreshImage(image, overlays);
 	}
 	return taken;
 }
@@ -1051,7 +1061,9 @@ int WINAPI HookSetDIBitsToDevice(HDC hdc, int xDest, int yDest, DWORD w, DWORD h
 	DisplayAttachWindow(hwnd);
 	int cw = 0, ch = 0;
 	DisplayGetLogicalSize(hwnd, cw, ch);
-	SpectatorPovPicture pov = SpectatorPovPrepare(cw, ch);
+	FrameOverlays overlays;
+	overlays.pov = SpectatorPovPrepare(cw, ch);
+	ReadClassicTimers(overlays.timers, cw, ch);
 	{
 		std::lock_guard<std::mutex> lock(g_frameLock);
 		if (cw > 0 && ch > 0 && (cw != g_frameW || ch != g_frameH)) {
@@ -1059,6 +1071,7 @@ int WINAPI HookSetDIBitsToDevice(HDC hdc, int xDest, int yDest, DWORD w, DWORD h
 			g_frameH = ch;
 			g_frame.assign(static_cast<size_t>(cw) * ch, 0xff000000u);
 			g_frameCoveredStats = nullptr;
+			g_frameOverlays = {};
 			g_transparent.Fit(cw, ch);
 			g_frameChanged.Fit(cw, ch);
 			g_frameChanged.AddAll();
@@ -1067,7 +1080,7 @@ int WINAPI HookSetDIBitsToDevice(HDC hdc, int xDest, int yDest, DWORD w, DWORD h
 		if (!frozen) {
 			const RECT changed = BlitToFrame(bmi, bits, xDest, yDest, static_cast<int>(w), static_cast<int>(h), xSrc, ySrc);
 			g_frameCoveredStats = g_statsRepaint.Observe(coveredStats, changed, g_frameW, g_frameH);
-			g_framePov = std::move(pov);
+			g_frameOverlays = std::move(overlays);
 		}
 		g_frameDirty = true;
 	}

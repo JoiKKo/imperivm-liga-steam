@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// Short texts (the respawn timers of the continuous zoom) lettered for the card: white figures in a black rim of a pixel, each in a cell
+// Short texts (the respawn timers of both maps): white figures in a black rim of a pixel, each in a cell
 // of a picture of premultiplied BGRA. Render thread only.
 struct WorldLabels {
 	std::vector<uint32_t> pixels;
@@ -20,3 +20,7 @@ struct WorldLabels {
 
 // `px`: the letters' height in the picture. False when Windows could not draw them.
 bool WorldLabelsMake(const std::vector<std::string> &texts, int px, WorldLabels &out);
+
+struct ClassicTimers;
+// Render thread only. The map bounds are inclusive, the rectangles reported for restoring the frame are half-open.
+void DrawClassicTimers(uint32_t *pixels, int width, int height, const ClassicTimers &map, void (*painted)(int left, int top, int right, int bottom));

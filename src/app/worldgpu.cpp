@@ -1967,7 +1967,7 @@ bool MakeLabels(const std::vector<WorldTimer> &timers, int px)
 // Each timer over its site, as tall on screen at any z as the names of the chat's marks, on whole pixels of the back buffer.
 void DrawTimers(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCamSample &cam, const std::vector<WorldTimer> &timers)
 {
-	if (timers.empty() || cam.z >= kWorldMarksFromZ) return;
+	if (timers.empty() || !WorldTimersVisible(cam.z, cam.overview)) return;
 	const float size = 15 * std::clamp(t.fh / 880.0f, 0.85f, 1.3f);
 	if (!MakeLabels(timers, std::max(8, static_cast<int>(size * t.scale + 0.5f)))) return;
 	float at[4];

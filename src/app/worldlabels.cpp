@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "game/respawnsites.h"
 #include "ui/uikit.h"
 
 namespace {
@@ -98,4 +99,73 @@ bool WorldLabelsMake(const std::vector<std::string> &texts, int px, WorldLabels 
 		}
 	}
 	return true;
+}
+
+namespace {
+struct ClassicAtlas {
+	int px = 0;
+	std::vector<ClassicTimers::Label> labels;
+	WorldLabels image;
+
+	bool Prepare(const ClassicTimers &map, int size)
+	{
+		const auto sameText = [](const ClassicTimers::Label &a, const ClassicTimers::Label &b) {
+			return a.seconds == b.seconds && a.approximate == b.approximate;
+		};
+		if (size == px && std::equal(labels.begin(), labels.end(), map.labels.begin(), map.labels.end(), sameText)) return true;
+		std::vector<std::string> texts;
+		texts.reserve(map.labels.size());
+		for (const auto &label : map.labels) {
+			char text[16];
+			RespawnTimeText(label.seconds, label.approximate, text);
+			texts.emplace_back(text);
+		}
+		px = 0;
+		if (!WorldLabelsMake(texts, size, image)) return false;
+		labels = map.labels;
+		px = size;
+		return true;
+	}
+};
+
+void BlendCell(uint32_t *dst, int stride, const WorldLabels &atlas, const WorldLabels::Cell &cell)
+{
+	for (int y = 0; y < atlas.cellH; ++y) {
+		const uint32_t *src = atlas.pixels.data() + static_cast<size_t>(cell.y + y) * atlas.w + cell.x;
+		uint32_t *row = dst + static_cast<size_t>(y) * stride;
+		for (int x = 0; x < cell.w; ++x) {
+			const unsigned through = 255 - (src[x] >> 24);
+			if (through == 255) continue;
+			uint32_t color = src[x] | 0xff000000u;
+			for (int shift = 0; shift < 24; shift += 8)
+				color += ((((row[x] >> shift) & 255) * through + 127) / 255) << shift;
+			row[x] = color;
+		}
+	}
+}
+}
+
+void DrawClassicTimers(uint32_t *pixels, int width, int height, const ClassicTimers &map, void (*painted)(int, int, int, int))
+{
+	if (!pixels || !painted || width <= 0 || height <= 0 || map.labels.empty()) return;
+	const int left = std::max(0, map.left), right = std::min(width - 1, map.right);
+	const int top = std::max(0, map.top), bottom = std::min(height - 1, map.bottom);
+	if (right < left || bottom < top) return;
+	static ClassicAtlas cache;
+	const int px = static_cast<int>(15 * std::clamp(height / 880.0f, 0.85f, 1.3f) + 0.5f);
+	if (!cache.Prepare(map, px)) return;
+	const WorldLabels &atlas = cache.image;
+	const int h = atlas.cellH;
+	if (h > bottom - top + 1) return;
+	for (size_t i = 0; i < map.labels.size() && i < atlas.cells.size(); ++i) {
+		const auto &label = map.labels[i];
+		if (!label.seconds || label.x < left || label.x > right || label.y < top || label.y > bottom) continue;
+		const auto &cell = atlas.cells[i];
+		if (cell.w > right - left + 1) continue;
+		const int x = std::clamp(label.x - cell.w / 2, left, right - cell.w + 1);
+		const int above = label.y - 8 - h;
+		const int y = above >= top ? above : std::min(label.y + 8, bottom - h + 1);
+		BlendCell(pixels + static_cast<size_t>(y) * width + x, width, atlas, cell);
+		painted(x, y, x + cell.w, y + h);
+	}
 }

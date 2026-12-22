@@ -31,8 +31,9 @@
 // Ctrl + wheel zooms on the point under the cursor. The middle button drags the camera. The whole map shortcut switches between the
 // overview and the previous view. Clicking terrain or troops goes there. Click a structure to select it and double click to go there.
 
-// The supply routes and the respawn timers show below this z, whole a tenth further down.
+// The supply routes fade in below this z. A small map can fit the overview above it.
 constexpr float kWorldMarksFromZ = 0.78f;
+constexpr bool WorldTimersVisible(float z, bool overview) { return overview || z < kWorldMarksFromZ; }
 // Overview markers and the finer outlines on individual sprites fade out as the camera approaches the ground.
 constexpr float kWorldMarkersFromZ = 0.36f, kWorldMarkersWholeZ = 0.2f, kWorldArmiesFromZ = 0.28f, kWorldArmiesWholeZ = 0.18f;
 

@@ -8,7 +8,7 @@
 #include <vector>
 
 // Respawn timers: the sites of the map where items come back (poison mushrooms, healing water, the loot of the ruins) show
-// the time left until their item is back when the camera is far (game/worldzoom.h), once the player's troops have seen them. Based on the learning
+// the time left on both strategic maps and when zoomed out, once the player's troops have seen them. Based on the learning
 // mode of a community build (game/resourcealerts there). Only what the player's own troops saw counts: a site emptied under the
 // fog shows no time, as nobody saw when. In multiplayer the room's rule decides whether the timers are allowed (kRuleNoTimers).
 
@@ -92,6 +92,11 @@ inline unsigned RespawnSecondsUntil(unsigned due, unsigned clock)
 	return ms / 1000 + (ms % 1000 != 0);
 }
 
+inline unsigned RespawnRemaining(const RespawnMark &mark, unsigned clock)
+{
+	return mark.stocked ? 0 : RespawnSecondsUntil(mark.due, clock);
+}
+
 // "4:05", or "~9:58" for an approximate time.
 inline void RespawnTimeText(unsigned seconds, bool approximate, char (&out)[16])
 {
@@ -109,6 +114,35 @@ inline bool RespawnProjectAxis(int value, int begin, int end, int left, int righ
 	return true;
 }
 
+// The native overview stretches its bitmap to an inclusive rectangle in the game's image.
+struct ClassicTimers {
+	int left = 0, top = 0, right = 0, bottom = 0;
+	struct Label {
+		int x = 0, y = 0;
+		unsigned seconds = 0;
+		bool approximate = false;
+	};
+	std::vector<Label> labels;
+
+	template<class Project>
+	void Place(const std::vector<RespawnMark> &marks, unsigned clock, int bitmapW, int bitmapH, Project project)
+	{
+		labels.clear();
+		if (bitmapW < 2 || bitmapH < 2 || right <= left || bottom <= top) return;
+		for (const auto &mark : marks) {
+			const unsigned seconds = RespawnRemaining(mark, clock);
+			if (!seconds) continue;
+			int pixel[2] = {}, x, y;
+			if (!project(mark, pixel) ||
+				!RespawnProjectAxis(pixel[0], 0, bitmapW - 1, left, right, x) ||
+				!RespawnProjectAxis(pixel[1], 0, bitmapH - 1, top, bottom, y)) continue;
+			labels.push_back({x, y, seconds, mark.approximate});
+		}
+	}
+};
+
+// Game thread only. The presenter receives a copy with the corresponding image.
+void ReadClassicTimers(ClassicTimers &out, int width, int height);
 void InstallRespawnSites(bool knownExe);
 // On the game thread, once per frame: samples the sites twice a second and says which items are back.
 void RespawnSitesGameTick();
