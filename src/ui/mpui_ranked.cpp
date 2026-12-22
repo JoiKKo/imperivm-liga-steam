@@ -34,6 +34,7 @@
 #include "net/rejoin.h"
 #include "net/patrons.h"
 #include "net/steamleague.h"
+#include "net/steamleague_hub.h"
 #include "net/steamnet.h"
 #include "ui/leaguemapthumb.h"
 #include "ui/leaguemodsprep.h"
@@ -1095,6 +1096,31 @@ void RankedAction(int arg)
 	}
 }
 
+namespace {
+
+bool Browsing(const State &st)
+{
+	return SteamLeagueEnabled() && st.open && !st.startingCover && !st.inOnlineGame && !st.connecting &&
+		((!st.game.active && !st.room.id) || (RoomAway(st) && !st.lan));
+}
+
+}
+
+bool RoomsChatShown(const State &st)
+{
+	return st.view == kViewList && st.filter != 8 && Browsing(st);
+}
+
+bool HubChatVisible(const State &st)
+{
+	const RankedScreen &r = st.ranked;
+	const bool league = st.view == kViewRanked && Browsing(st) && r.sub == kRankedHub && r.view.linked;
+	return (league || RoomsChatShown(st)) && !r.resultOpen && !r.ceremonyOpen &&
+		!r.contentOpen && !r.inviteOpen && !r.disputeMatch && !st.searching && !st.dropOpen && !st.changingHost &&
+		!st.passPrompt && !st.recoverAsk && !st.syncConfirm && !st.syncPhase && !st.linkOffer && !st.joinCheck.id &&
+		!RejoinClientActive() && !RejoinClientFailed();
+}
+
 void RankedFrame()
 {
 	RankedScreen &r = g_s.ranked;
@@ -1153,6 +1179,7 @@ void RankedFrame()
 		r.resultCues |= due;
 	}
 	if (r.resultOpen) g_s.view = kViewRanked;
+	if (g_s.focus == kHubChatField && !HubChatVisible(g_s)) FocusField(kNoField);
 	if (!SteamLeagueEnabled()) RankedSeasonsFrame();
 }
 
@@ -1218,6 +1245,11 @@ void RankedGameThreadTick()
 	const DWORD now = GetTickCount();
 	if (now - g_auto.lastRead < 200) return;
 	g_auto.lastRead = now;
+	// This tick continues after the menu closes. The queue keeps its own presence while the player searches elsewhere.
+	if (SteamLeagueEnabled()) {
+		const bool browsing = Browsing(g_s) && !InGame();
+		SteamHubWatch(browsing && g_s.view == kViewRanked, browsing && RoomsChatShown(g_s));
+	}
 	const LeagueRankedView v = LeagueRankedState();
 	// The screen keeps the room up to date only while it is open.
 	const bool matchLive = v.phase == LeagueRankedPhase::Ready || v.phase == LeagueRankedPhase::Playing;

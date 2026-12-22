@@ -659,7 +659,12 @@ void PaintList(Painter &p, const State &st)
 	// Over the room's card, the main action: making a room.
 	p.Button(l.w - m - l.detailW, toolY, l.detailW, kToolH, "Create a room", kCreate, 0, mx, my, !RoomAway(st), true);
 
-	const int tx = m, tw = l.tableW, ty = l.bodyY, th = l.bodyH, headH = 44, rowH = l.roomy ? 52 : 46;
+	// Only the table gives up height to chat. The selected room and its Join/Watch buttons keep their full column.
+	const int tx = m, tw = l.tableW, ty = l.bodyY, headH = 44, rowH = l.roomy ? 52 : 46;
+	const bool roomsChat = RoomsChatShown(st);
+	const int chatGap = roomsChat ? (l.roomy ? 24 : 16) : 0;
+	const int chatH = roomsChat ? std::clamp(l.bodyH * 2 / 5, 168, 320) : 0;
+	const int th = l.bodyH - chatGap - chatH;
 	PaintGlassCard(p, tx, ty, tw, th);
 	static const char *const kCols[] = {"Room", "Host", "Players", "Map", "Content"};
 	const float unit = static_cast<float>(tw) / kColumnBaseW;
@@ -855,6 +860,7 @@ void PaintList(Painter &p, const State &st)
 		else p.Text(tx, rowsTop + 24, tw, 28, line, pal::caption, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 	}
 	PaintLobbyDetail(p, st, vis, l);
+	if (roomsChat) PaintHubChat(p, st, SteamHubState(SteamHubChannel::Rooms), tx, ty + th + chatGap, tw, chatH);
 }
 
 void PaintRanked(Painter &p, const State &st)
@@ -1391,12 +1397,16 @@ std::string ChatTime(int minute)
 namespace mpui_impl {
 void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 {
+	PaintChatLog(p, st, x, y, w, h, st.room.chat, st.room.id, st.room.chatSerial);
+}
+
+void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h, const std::vector<OnlineChatLine> &chat, uint64_t channel, uint32_t serial)
+{
 	std::lock_guard<std::mutex> lock(g_chat.mx);
-	const std::vector<OnlineChatLine> &chat = st.room.chat;
-	if (st.room.id != g_chat.room) {
-		g_chat.room = st.room.id;
-		g_chat.scroll = g_chat.lastTotal = g_chat.unread = 0;
-		g_chat.serial = st.room.chatSerial;
+	if (channel != g_chat.room || serial < g_chat.serial || chat.empty()) {
+		g_chat.room = channel;
+		g_chat.scroll = g_chat.wheelRest = g_chat.lastTotal = g_chat.unread = 0;
+		g_chat.serial = serial;
 	}
 	g_chat.rect = p.R(x, y, w, h);
 	OffsetRect(&g_chat.rect, p.ox, p.oy);
@@ -1459,8 +1469,8 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 	}
 	total += 2;
 	if (g_chat.scroll > 0 && total > g_chat.lastTotal) g_chat.scroll += total - g_chat.lastTotal;
-	if (g_chat.scroll > 0 && st.room.chatSerial > g_chat.serial) g_chat.unread += static_cast<int>(st.room.chatSerial - g_chat.serial);
-	g_chat.serial = st.room.chatSerial;
+	if (g_chat.scroll > 0 && serial > g_chat.serial) g_chat.unread += static_cast<int>(serial - g_chat.serial);
+	g_chat.serial = serial;
 	g_chat.lastTotal = total;
 	const int maxScroll = std::max(0, total - h);
 	g_chat.scroll = std::max(0, std::min(g_chat.scroll, maxScroll));
@@ -1534,7 +1544,7 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 			if (badge.Shown()) ChatNameBadge(p, laurelX, nameY, nameW - LeagueBadgeRoom(badge) - 12, nameH, it.name, badge, me ? pal::redText : pal::text, st.mouseX, st.mouseY);
 		}
 		p.Font(3);
-		SetGestureLook(ChatColorOf(st, l), static_cast<int>(GetTickCount() - l.at));
+		SetGestureLook(channel == st.room.id ? ChatColorOf(st, l) : 0xc4161c, static_cast<int>(GetTickCount() - l.at));
 		int lineY = py;
 		for (size_t k = 0; k < it.lines.size(); k++) {
 			const int shift = k == 0 ? it.indent : 0;

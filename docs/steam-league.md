@@ -1,6 +1,16 @@
-# Liga de Steam y Zoom Ctrl
+# Liga Steam
 
-Esta compilación de prueba usa exclusivamente Steam para las funciones online de la Liga. Los ordenadores de los participantes simulan la partida. Steam facilita las salas, el transporte entre usuarios y la clasificación. La red de Steam puede elegir una ruta directa o retransmitida.
+La Liga usa Steam para las salas, el chat y la clasificación. Los ordenadores de los participantes simulan la partida. La red de Steam puede elegir una ruta directa o retransmitida.
+
+## Actividad y chat
+
+En **Multijugador → Liga** se muestra la actividad de quienes usan una versión compatible con el chat. **En la Liga** incluye a cada persona una sola vez mientras tenga abierta la sección o busque partida. **Buscando** suma los jugadores de 1v1 y 2v2. Los contadores incluyen tu propia búsqueda y cuentan personas, incluso en 2v2. El emparejamiento sigue comprobando la compilación, el contenido y el nivel de los jugadores.
+
+Cuando cancelas una búsqueda y mantienes abierta la Liga, sigues contando como conectado. Al encontrar partida sales del canal y de la cola. Si sales de la sección mientras buscas, sigues en la cola y puedes volver para leer el chat. Steam puede tardar unos segundos en reflejar un cambio. Un guion indica que el recuento todavía no está disponible.
+
+El chat es común para las dos modalidades. Pulsa **Intro** para escribir y vuelve a pulsarlo para enviar. Puedes copiar un mensaje con clic derecho y pegarlo con **Ctrl+V**. Los demás participantes ven tu nombre de Steam y tu mensaje. El mod conserva en memoria los últimos 60 mensajes recibidos mientras estás en el canal. No se descargan mensajes anteriores a tu llegada.
+
+En **Multijugador → Salas** hay otro chat para organizar partidas antes de entrar. Los dos canales son públicos y usan una conexión compartida de Steam. El mod muestra los mensajes de cada canal en su sección. No compartas contraseñas ni datos privados en ellos. Abrir Salas sin buscar partida en la Liga no te suma a sus contadores.
 
 ## Clanes en Steam
 

@@ -34,6 +34,7 @@
 #include "game/mappreview.h"
 #include "net/leagueclient.h"
 #include "net/mpsave.h"
+#include "net/steamleague_hub.h"
 #include "net/steamnet.h"
 
 namespace mpui_impl {
@@ -84,6 +85,7 @@ enum Action {
 	kWarHistory, kWarDetail, kWarHistoryBack, kWarOlder, kWarNewer, kWarLatest,
 	kWarScreenshot, kWarReplay, kWarMapZoom,
 	kClanTab, kClanAccept, kClanLeave, kWarOpponent,
+	kHubChatFocus, kHubChatSend,
 };
 
 typedef int(__cdecl *HostGame_t)(int, unsigned, int);
@@ -123,7 +125,7 @@ extern JoinFlowState g_flow;
 enum View { kViewList, kViewRanked, kViewCreate, kViewTournaments, kViewClans, kViewWar };
 
 enum Field { kNoField, kChatField, kNameField, kPassField, kJoinPassField, kSearchField, kPickSearchField, kRoomNameField, kTourneyField, kCupNameField, kCupDescriptionField, kCupCodeField, kRankedField,
-	kTeamNameField, kTeamSearchField, kCupTimeField, kSetupNameField, kClanTagField, kClanAccountField };
+	kTeamNameField, kTeamSearchField, kCupTimeField, kSetupNameField, kClanTagField, kClanAccountField, kHubChatField };
 
 enum { kPredTeam, kPredRace, kPredAi, kPredReady, kPredOptSel, kPredOptVal, kPredColor };
 
@@ -213,6 +215,7 @@ const int kRankedBoardRows = 30;
 
 struct RankedScreen {
 	int sub = kRankedHub;
+	std::string chatInput;
 	// "How it works": its tab, the ranks (0) or the rules (1).
 	int guideTab = 0;
 	// The summary's middle card shows the mastery of the civilizations instead of the recent games.
@@ -369,7 +372,7 @@ struct State {
 	// The room selected in the list: `selected` is its row, which follows it when rooms fill, start or go away.
 	uint64_t selectedId = 0;
 	int focus = kNoField;
-	std::string chatInput, nameInput, passInput, joinPassInput, searchInput;
+	std::string chatInput, roomsChatInput, nameInput, passInput, joinPassInput, searchInput;
 	bool passShow = false;
 	ListState opt;
 	ListGeom optGeom;
@@ -614,6 +617,7 @@ struct ChatPaneState {
 	};
 	std::vector<Message> messages;
 	int scroll = 0;
+	int wheelRest = 0;
 	int lastTotal = 0;
 	int unread = 0;
 	uint32_t serial = 0;
@@ -853,6 +857,12 @@ extern RECT g_dropAnchor;
 void Combo(Painter &p, const State &st, int x, int y, int w, int h, const std::string &text, int kind, int index, bool enabled);
 void PaintDropList(Painter &p, const State &st);
 void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h);
+void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h, const std::vector<OnlineChatLine> &chat, uint64_t channel, uint32_t serial);
+// Keep scroll positions and copy targets separate from each other and from a real Steam room ID.
+inline uint64_t HubChatLogId(const State &st) { return st.view == kViewList ? UINT64_MAX - 1 : UINT64_MAX; }
+bool RoomsChatShown(const State &st);
+bool HubChatVisible(const State &st);
+void PaintHubChat(Painter &p, const State &st, const SteamHubView &hub, int x, int y, int w, int h);
 // The panel of emojis and gestures is open over a room that shows its chat.
 bool EmojiPanelShown(const State &st);
 // Where the chat's field and its buttons were painted in this frame, in design units.

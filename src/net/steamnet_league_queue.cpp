@@ -143,6 +143,7 @@ void SearchList()
 			g_search.loading = false;
 		}
 	}
+	++g_lobbySearchEpoch;
 	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter(g_steam.mm, "irq", q.key.c_str(), k_ELobbyComparisonEqual);
 	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter(g_steam.mm, k_ELobbyDistanceFilterWorldwide);
 	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListResultCountFilter(g_steam.mm, 100);
@@ -508,10 +509,15 @@ void SteamQueueReady(bool ready)
 
 bool SteamQueueRoomMatches(uint64_t lobby)
 {
-	if (!Data(lobby, "irq").empty()) return false;
+	if (!Data(lobby, "irq").empty() || !Data(lobby, kHubKey).empty()) return false;
 	if (q.view.phase != Phase::Ready || q.view.room != lobby) return true;
 	return Data(lobby, "irm") == LeagueRankedRoomTag(q.view.matchId) &&
 		S.SteamAPI_ISteamMatchmaking_GetLobbyOwner(g_steam.mm, lobby) == q.owner;
+}
+
+bool steamnet_impl::SteamQueueListing()
+{
+	return listCall != 0;
 }
 
 bool SteamQueueOwnsLobby(uint64_t lobby)

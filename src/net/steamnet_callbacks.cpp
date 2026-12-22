@@ -293,7 +293,7 @@ void OnCallback(int id, const void *data)
 	case LobbyDataUpdate_t::k_iCallback: {
 		auto *r = static_cast<const LobbyDataUpdate_t *>(data);
 		const uint64 lobby = r->m_ulSteamIDLobby;
-		if (SteamLeagueEnabled() && SteamQueueOwnsLobby(lobby)) return;
+		if (SteamLeagueEnabled() && (SteamQueueOwnsLobby(lobby) || SteamHubOwnsLobby(lobby))) return;
 		if (g_pendingJoin.id && lobby == g_pendingJoin.id && r->m_ulSteamIDMember == lobby) ResolvePendingJoin();
 		if (r->m_bSuccess && r->m_ulSteamIDMember == lobby && lobby != g_lobby && lobby != g_spectate.lobby &&
 			((std::find(g_search.friendLobbies.begin(), g_search.friendLobbies.end(), lobby) != g_search.friendLobbies.end() && Data(lobby, "vis") != "2") ||
@@ -312,7 +312,7 @@ void OnCallback(int id, const void *data)
 	}
 	case LobbyChatUpdate_t::k_iCallback: {
 		auto *r = static_cast<const LobbyChatUpdate_t *>(data);
-		if (SteamLeagueEnabled() && SteamQueueOwnsLobby(r->m_ulSteamIDLobby)) return;
+		if (SteamLeagueEnabled() && (SteamQueueOwnsLobby(r->m_ulSteamIDLobby) || SteamHubOwnsLobby(r->m_ulSteamIDLobby))) return;
 		const unsigned leftFlags = k_EChatMemberStateChangeLeft | k_EChatMemberStateChangeDisconnected | k_EChatMemberStateChangeKicked |
 			k_EChatMemberStateChangeBanned;
 		if (r->m_ulSteamIDLobby == g_lobby && (r->m_rgfChatMemberStateChange & leftFlags)) {
@@ -331,6 +331,10 @@ void OnCallback(int id, const void *data)
 	}
 	case LobbyChatMsg_t::k_iCallback: {
 		auto *r = static_cast<const LobbyChatMsg_t *>(data);
+		if (SteamLeagueEnabled() && SteamHubOwnsLobby(r->m_ulSteamIDLobby)) {
+			SteamHubMessage(*r);
+			return;
+		}
 		if (r->m_ulSteamIDLobby != g_lobby) return;
 		CSteamID user;
 		char text[1024] = {};
@@ -379,7 +383,10 @@ void OnCallback(int id, const void *data)
 		break;
 	}
 	case SteamServersDisconnected_t::k_iCallback:
-		if (SteamLeagueEnabled()) SteamQueueDisconnected();
+		if (SteamLeagueEnabled()) {
+			SteamQueueDisconnected();
+			SteamHubDisconnected();
+		}
 		LogW("steam", "this computer lost the connection to the Steam servers (result %d)",
 			static_cast<int>(static_cast<const SteamServersDisconnected_t *>(data)->m_eResult));
 		break;
@@ -387,6 +394,7 @@ void OnCallback(int id, const void *data)
 		DisplaySetSteamOverlay(static_cast<const GameOverlayActivated_t *>(data)->m_bActive != 0);
 		break;
 	case SteamServersConnected_t::k_iCallback:
+		if (SteamLeagueEnabled()) SteamHubConnected();
 		LogI("steam", "this computer is connected to the Steam servers");
 		break;
 	case SteamServerConnectFailure_t::k_iCallback: {
@@ -430,7 +438,8 @@ void DispatchCallbacks()
 				done->m_cubParam, done->m_iCallback, &failed) && !failed;
 			const void *payload = ok ? result.data() : nullptr;
 			const bool consumed = SteamLeagueEnabled() &&
-				(SteamQueueCallback(done->m_hAsyncCall, done->m_iCallback, payload, done->m_cubParam) ||
+				(SteamHubCallback(done->m_hAsyncCall, done->m_iCallback, payload, done->m_cubParam) ||
+					SteamQueueCallback(done->m_hAsyncCall, done->m_iCallback, payload, done->m_cubParam) ||
 					SteamLeagueBoardCallback(done->m_hAsyncCall, done->m_iCallback, payload, done->m_cubParam));
 			if (ok && !consumed) OnCallback(done->m_iCallback, result.data());
 		}

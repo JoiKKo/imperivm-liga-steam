@@ -190,6 +190,16 @@ struct LeaveState {
 };
 extern LeaveState g_leave;
 void RequestLobbySearch();
+// Steam keeps only the last lobby list. A browser or queue request always supersedes hub discovery.
+inline uint64_t g_lobbySearchEpoch = 0;
+inline constexpr char kHubKey[] = "ls_hub";
+bool SteamQueueListing();
+void SteamHubTick();
+bool SteamHubCallback(uint64_t call, int callback, const void *data, unsigned bytes);
+bool SteamHubOwnsLobby(uint64_t id);
+void SteamHubMessage(const LobbyChatMsg_t &msg);
+void SteamHubDisconnected();
+void SteamHubConnected();
 void Leave();
 void RefuseForContent(uint64 lobby, const OnlineLobby &info, RoomContent content);
 void RememberLobby(uint64 lobby);
