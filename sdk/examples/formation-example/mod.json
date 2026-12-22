@@ -7,7 +7,6 @@
   },
   "version": "1.0",
   "category": "Gameplay & Balance",
-  "authors": ["Imperivm Resurrected"],
   "description": {
     "spanish": "Ejemplo del SDK: una formación nueva para los héroes, la Cuña (+3 de daño y +1 de armadura a su ejército parado, con la caballería delante). Aparece junto a las formaciones del juego. Cambia la jugabilidad: en multijugador todos tienen que llevarlo.",
     "english": "SDK example: a new formation for heroes, the Wedge (+3 damage and +1 armor for its army while standing, with the cavalry in front). It shows up next to the game's formations. Changes gameplay: everyone must have it in multiplayer.",

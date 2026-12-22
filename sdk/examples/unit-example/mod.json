@@ -7,7 +7,6 @@
   },
   "version": "1.0",
   "category": "Units & Heroes",
-  "authors": ["Imperivm Resurrected"],
   "description": {
     "spanish": "Ejemplo del SDK: el Veterano romano, una unidad nueva que se recluta en el cuartel de Roma republicana (tecla V). Tiene sus estadísticas, su retrato y su botón propios. Cambia la jugabilidad: en multijugador todos tienen que llevarlo.",
     "english": "SDK example: the Roman Veteran, a new unit recruited at the Republican Rome barracks (key V). It has its own stats, portrait and button. Changes gameplay: everyone must have it in multiplayer.",

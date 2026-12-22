@@ -1,4 +1,4 @@
-// Creates a custom game option (a switch or a list of values in the lobby's RULES) for a mod (Imperivm Resurrected SDK).
+// Creates a custom game option (a switch or a list of values in the lobby's RULES) for a mod (Imperivm Liga Steam SDK).
 //
 //   node create-option.js <mod folder> <id> --name "Text" [--description "Text"] [--name-es "Texto"] [--description-es "Texto"]
 //        [--name-it "Testo"] [--description-it "Testo"] [--values "Normal,Fast,Very fast"] [--values-es "Normal,Rápida,Muy rápida"]

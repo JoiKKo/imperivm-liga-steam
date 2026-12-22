@@ -1,4 +1,4 @@
-// Creates a new outpost from one of the game's and makes it appear spread across the random maps (Imperivm Resurrected SDK).
+// Creates a new outpost from one of the game's and makes it appear spread across the random maps (Imperivm Liga Steam SDK).
 //
 //   node create-outpost.js <DATA folder of the extracted data.pak> <mod folder> <id> [base=IOutpost] [name]
 //

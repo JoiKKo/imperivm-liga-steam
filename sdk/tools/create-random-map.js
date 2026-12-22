@@ -1,4 +1,4 @@
-// Creates a new random map type for the "Map type" dropdown in the lobby (Imperivm Resurrected SDK).
+// Creates a new random map type for the "Map type" dropdown in the lobby (Imperivm Liga Steam SDK).
 //
 //   node create-random-map.js <mod folder> <Name> <drawing.png> [other.png ...] [options]
 //     --players N       maximum players on a large map (8 by default); on a medium one, 6 or fewer

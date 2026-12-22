@@ -1,4 +1,4 @@
-// Creates city and village templates of your own for a mod civilization (Imperivm Resurrected SDK).
+// Creates city and village templates of your own for a mod civilization (Imperivm Liga Steam SDK).
 //
 //   node create-template.js <game folder> <mod folder> <Prefix> [--base Gaul] [--width N] [--no-villages]
 //

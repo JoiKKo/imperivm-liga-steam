@@ -1,4 +1,4 @@
-// Imperivm's .rle format (IMGRLE / RLE2), with the pixels INSIDE the file (Imperivm Resurrected SDK).
+// Imperivm's .rle format (IMGRLE / RLE2), with the pixels INSIDE the file (Imperivm Liga Steam SDK).
 // Dependency-free reader and writer. Format description: graphics.md.
 //
 //   const rle = require('./lib/rle');

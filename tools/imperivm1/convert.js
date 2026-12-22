@@ -1,4 +1,4 @@
-// Converts the campaign of Imperivm I ("Celtic Kings Adventure") into two mods of Imperivm Resurrected for Great Battles
+// Converts the campaign of Imperivm I ("Celtic Kings Adventure") into two content packs for Great Battles
 // of Rome HD:
 //   <id>         the adventure alone (mod.json, adventures\"<name>.bfhp" and "<name>.bmp", the 440x360 preview, and the
 //                report): a mod of maps only loads without restarting the game, so a new conversion does too.
@@ -126,7 +126,7 @@ function modJsons(opts) {
 		italian: ' Convertito dalla tua copia di Imperivm I: per uso personale, non condividerlo.',
 	};
 	const describe = (texts) => Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, v + own[k]]));
-	const common = { version: '1.0', authors: ['Imperivm Resurrected converter'], redistributable: false };
+	const common = { version: '1.0', authors: ['Campaign converter'], redistributable: false };
 	return {
 		adventure: {
 			id: opts.modId,

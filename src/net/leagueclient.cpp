@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
-// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
@@ -502,7 +502,7 @@ std::string LeagueApiBase()
 		std::string wanted = GetConfig().leagueUrl;
 		while (!wanted.empty() && (wanted.back() == '/' || wanted.back() == ' ')) wanted.pop_back();
 		if (!wanted.empty() && LeagueUrlIsDefault(base) && !LeagueUrlIsDefault(wanted)) {
-			LogW("league", "the configured server \"%s\" is not allowed (https, or http only to this computer); using the public one", wanted.c_str());
+			LogW("league", "the configured server \"%s\" is not allowed (https, or http only to this computer), league HTTP requests disabled", wanted.c_str());
 		}
 		else if (!LeagueUrlIsDefault(base)) LogI("league", "server: %s", base.c_str());
 	});

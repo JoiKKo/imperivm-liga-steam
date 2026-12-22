@@ -1,5 +1,5 @@
 // Generates the .ent.xml (the "entity": which images a unit or building has and how they animate) from the .rle files that
-// convert-sprite.js produced (Imperivm Resurrected SDK). Reads the .rle headers to set rows and columns correctly.
+// convert-sprite.js produced (Imperivm Liga Steam SDK). Reads the .rle headers to set rows and columns correctly.
 //
 //   UNIT
 //   node create-entity.js unit <folder with the .rle files> --name MiSoldado [--feet 75,100] [--config animaciones.json] [--allow-incomplete]

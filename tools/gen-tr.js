@@ -1,6 +1,6 @@
-// Generates dll/src/i18n/tr_data.cpp (the UI translation table) from dll/src/i18n/translations.json.
+// Generates src/i18n/tr_data.cpp (the UI translation table) from src/i18n/translations.json.
 //
-//   node dll/tools/gen-tr.js
+//   node tools/gen-tr.js
 //
 // translations.json is a list of {"en": "...", "es": "...", "it": "..."}. "en" is the text used in the code (the key of Tr()).
 // "=" in es/it means "the same as en". The format markers (%d, %s...) of every translation must be the same, and in the same
@@ -30,7 +30,10 @@ for (const r of rows) {
 	out.push(`\t{${esc(r.en)}, ${esc(es)}, ${esc(it)}},`);
 }
 const previous = fs.existsSync(dst) ? fs.readFileSync(dst, 'utf8') : '';
-const header = (/^(\/\/ SPDX-License-Identifier: [^\n]*\n\/\/ Copyright \(C\) [^\n]*\n\/\/ Part of Imperivm Resurrected\.[^\n]*\n)/.exec(previous) || ['', ''])[1];
+const header = `// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 THIONG
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+`;
 const cpp = header + `struct TrRow {
 	const char *en, *es, *it;
 };

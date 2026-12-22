@@ -28,6 +28,6 @@ SOFTWARE.
 
 **Guides** (the `.md` files in this folder): Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0), <https://creativecommons.org/licenses/by-sa/4.0/deed.en>.
 
-**The mod.** Imperivm Resurrected (the game's `winmm.dll`) is a separate project under its own license, GPL-3.0-or-later; that license does not apply to this SDK.
+**The mod.** Imperivm Liga Steam (the game's `winmm.dll`) is a separate project under its own license, GPL-3.0-or-later; that license does not apply to this SDK.
 
 **Imperivm and its files.** Imperivm III: Great Battles of Rome HD and all its data, images and sounds belong to their authors and owners. This SDK doesn't include or redistribute them. `extract-data.js` extracts copies of the files from your own copy of the game, so you can look at them or build on them. Publish only what you change or add, not the game's content.

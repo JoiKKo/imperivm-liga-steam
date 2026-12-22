@@ -1,4 +1,4 @@
-// Converts your drawings (PNG) to the game's .rle format, with the pixels inside (Imperivm Resurrected SDK).
+// Converts your drawings (PNG) to the game's .rle format, with the pixels inside (Imperivm Liga Steam SDK).
 // The game only reads .rle and no drawing program exports it: this tool is the bridge. It draws nothing.
 //
 //   node convert-sprite.js <input> --output <folder> [options]

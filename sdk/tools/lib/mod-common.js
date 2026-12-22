@@ -1,4 +1,4 @@
-// Common pieces of create-ability.js, create-formation.js and create-option.js (Imperivm Resurrected SDK).
+// Common pieces of create-ability.js, create-formation.js and create-option.js (Imperivm Liga Steam SDK).
 //
 //   - Plan: gathers all the files to be written and writes them all at once at the end. If something fails midway, it undoes what was written:
 //     the mod folder never ends up with half-written files.

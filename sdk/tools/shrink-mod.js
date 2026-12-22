@@ -1,5 +1,5 @@
 // Converts an "old-style" mod (whole .pak packages and copies of game files, installed by copying it over the game) into an
-// Imperivm Resurrected mod that only carries what it changes or adds. What is identical to the game stays out: every player
+// Imperivm Liga Steam mod that only carries what it changes or adds. What is identical to the game stays out: every player
 // already has it.
 //
 //   node shrink-mod.js <old mod> <game folder> <output folder> [options]

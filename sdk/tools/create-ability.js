@@ -1,4 +1,4 @@
-// Creates the files for a new troop ability: the order (button and hotkey), the class method and a skeleton script (Imperivm Resurrected SDK).
+// Creates the files for a new troop ability: the order (button and hotkey), the class method and a skeleton script (Imperivm Liga Steam SDK).
 //
 //   node create-ability.js <DATA folder of the extracted data.pak> <mod folder> <id> --class <class> --key <letter>
 //        [--energy-cost N] [--name "Text"] [--name-es "Texto"] [--description "Text"] [--description-es "Texto"] [--button <path>]

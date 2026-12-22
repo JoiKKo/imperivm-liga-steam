@@ -7,7 +7,6 @@
   },
   "version": "1.0",
   "category": "Units & Heroes",
-  "authors": ["Imperivm Resurrected"],
   "description": {
     "spanish": "Ejemplo del SDK: una habilidad nueva, 'Respiro' (tecla Y), para todos los soldados de infantería cuerpo a cuerpo: gasta 5 de energía y cura 60 de vida. Cambia la jugabilidad: en multijugador todos tienen que llevarlo.",
     "english": "SDK example: a new ability, 'Respiro' (key Y), for all melee infantry: it costs 5 energy and heals 60 health. Changes gameplay: everyone must have it in multiplayer.",

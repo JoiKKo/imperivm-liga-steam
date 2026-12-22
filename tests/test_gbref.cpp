@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
-// Part of Imperivm Resurrected. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+// Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
 
 #include <string>
@@ -114,7 +114,7 @@ void AuthorsFromTheCredits()
 {
 	Json shared, own, none, empty;
 	CHECK(Json::Parse(R"({"_aCredits":[{"_sGroupName":"Original Authors","_aAuthors":[{"_sRole":"Creator","_sName":"Jochi"}]},
-		{"_sGroupName":"Special Thanks","_aAuthors":[{"_sName":"THIONG"}]}]})", shared));
+		{"_sGroupName":"Special Thanks","_aAuthors":[{"_sName":"Reviewer"}]}]})", shared));
 	CHECK(GbCreditedAuthors(shared) == std::vector<std::string>({"Jochi"}));
 	CHECK(Json::Parse(R"({"_aCredits":[{"_sGroupName":"Key Authors","_aAuthors":[]},{"_sGroupName":"Key Authors","_aAuthors":[{"_sName":"Ferónidas"},
 		{"_sName":"Ga33o"},{"_sName":"Ferónidas"}]}]})", own));
@@ -122,7 +122,7 @@ void AuthorsFromTheCredits()
 	// The credits of several submissions in one request come in their own shape.
 	Json several;
 	CHECK(Json::Parse(R"({"_idRow":1,"_aCredits":{"Key Authors":[],"Original Authors":[["Guigoras","",0,""],["Ga33o","Maps",6233474,""],["Guigoras","",0,""]],
-		"Special Thanks":[["Villoh","",0,""]]}})", several));
+		"Special Thanks":[["Guest","",0,""]]}})", several));
 	CHECK(GbCreditedAuthors(several) == std::vector<std::string>({"Guigoras", "Ga33o"}));
 	CHECK(Json::Parse(R"({"_aCredits":{"Key Authors":[],"Contributors":[]}})", several));
 	CHECK(GbCreditedAuthors(several).empty());

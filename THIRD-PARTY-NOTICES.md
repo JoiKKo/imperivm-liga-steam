@@ -1,6 +1,6 @@
 # Third-party notices
 
-Imperivm Resurrected includes or is based on the following. Each one keeps its own license, compatible with the GPLv3.
+Imperivm Liga Steam includes or is based on the following. Each one keeps its own license, compatible with the GPLv3.
 
 ## MinHook — folder `third_party/minhook`
 BSD 2-Clause. https://github.com/TsudaKageyu/minhook

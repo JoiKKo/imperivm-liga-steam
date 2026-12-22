@@ -27,7 +27,7 @@ function walk(dir, rel, out) {
   return out;
 }
 
-const LICENSE_HEADER = /^\/\/ SPDX-License-Identifier: [^\n]*\n\/\/ Copyright \(C\) [^\n]*\n\/\/ Part of Imperivm Resurrected\.[^\n]*\n/;
+const LICENSE_HEADER = /^\/\/ SPDX-License-Identifier: [^\n]*\n\/\/ Copyright \(C\) [^\n]*\n\/\/ Part of Imperivm Liga Steam\.[^\n]*\n/;
 
 const allFiles = walk(SRC, '', []);
 const seenBase = new Map();

@@ -1,4 +1,4 @@
-// Creates the files for a new formation for the heroes: the formation, its two buttons and the script patch (Imperivm Resurrected SDK).
+// Creates the files for a new formation for the heroes: the formation, its two buttons and the script patch (Imperivm Liga Steam SDK).
 //
 //   node create-formation.js <DATA folder of the extracted data.pak> <mod folder> <Name>
 //        [--damage N] [--armor N] [--pierce-defense N] [--slash-defense N] [--range N] [--level N]
