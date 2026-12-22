@@ -670,6 +670,24 @@ void Watched()
 	WorldCamRestore(0, 0, 0.001f, now);
 	CHECK(WorldCamView(now, x, y, zoom) && zoom == 100 && x == 8000 && y == 4000);
 	CHECK(WorldCamShown(now, shown) && shown[1] == 0 && shown[3] == 7999);
+	CHECK(WorldCamView(now, x, y, zoom, WorldCamScale::Follow) && zoom == kWorldCamOverviewZoom);
+	for (float local : {0.08f, 0.108f, 0.6f, 0.999f}) {
+		const float map = WorldCamFollowTarget(zoom, 1, local);
+		CHECK(map == local);
+		CHECK(WorldCamFollowTarget(0, map, local) == 1);
+		CHECK(WorldCamFollowTarget(1000, map, local) == 1);
+		float last = map;
+		for (int z = 500; z <= 1000; ++z) {
+			const float ground = WorldCamFollowTarget(z, last, local);
+			CHECK(!WorldCamWholeMap(ground, local) && ground >= last);
+			last = ground;
+		}
+	}
+	WorldCamRestore(8000, 4000, 0.5f, now);
+	CHECK(WorldCamView(now, x, y, zoom, WorldCamScale::Follow) && zoom == 500);
+	CHECK(WorldCamFollowTarget(0, 1.25f, kMin) == 1.25f);
+	WorldCamStart(800, 450, kW, kH, 8000, 4000, 0.6f, 4, kBounds, now, 0.6f);
+	CHECK(WorldCamView(now, x, y, zoom, WorldCamScale::Follow) && zoom == kWorldCamOverviewZoom);
 }
 }
 

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
+#include "net/spectatorcamera.h"
 #include "net/spectatorpov.h"
 #include "net/sharemsg.h"
 
@@ -13,8 +14,40 @@ static bool Decode(const std::string &wire, PlayerPovFrame &f)
 	return ReadFrame(wire, p, f) && p == wire.size();
 }
 
+static void CameraPlayback()
+{
+	std::vector<CamSample> views;
+	int x = 0, y = 0, z = 0;
+	CHECK(!CameraAt(views, 0, x, y, z));
+	// Zoom and match times from a real map-ground-map sequence. A spectator can seek back across either cut.
+	StoreCamera(views, {3046700, 8000, 4000, 0, 84}, 3);
+	StoreCamera(views, {3049040, 8000, 4000, 0, kWorldCamOverviewZoom}, 3);
+	StoreCamera(views, {3047980, 2400, 1400, 0, 1000}, 3);
+	CHECK(!CameraAt(views, 3046699, x, y, z));
+	for (uint32_t t = 3046700; t <= 3049040; ++t) {
+		CHECK(CameraAt(views, t, x, y, z));
+		if (t < 3047980 || t >= 3049040) CHECK(x == 8000 && y == 4000 && z == kWorldCamOverviewZoom);
+		else CHECK(x == 2400 && y == 1400 && z == 1000);
+	}
+	CHECK(CameraAt(views, 3047979, x, y, z) && z == kWorldCamOverviewZoom);
+
+	views.clear();
+	StoreCamera(views, {1000, 100, 200, 0, 1000}, 3);
+	StoreCamera(views, {1500, 8000, 4000, 0, kWorldCamOverviewZoom}, 3);
+	StoreCamera(views, {2000, 500, 300, 0, 2000}, 3);
+	StoreCamera(views, {1500, 300, 250, 0, 1000}, 3);
+	CHECK(views.size() == 3);
+	CHECK(CameraAt(views, 1250, x, y, z) && x == 200 && y == 225 && z == 1000);
+	CHECK(CameraAt(views, 1750, x, y, z) && x == 400 && y == 275 && z == 1414);
+	StoreCamera(views, {2000, 450, 450, 0, 0}, 3);
+	CHECK(CameraAt(views, 2000, x, y, z) && x == 450 && y == 450 && z == 0);
+	StoreCamera(views, {5000, 900, 600, 0, 1000}, 4);
+	CHECK(CameraAt(views, 4900, x, y, z) && x == 450 && y == 450 && z == 0);
+}
+
 int main()
 {
+	CameraPlayback();
 	CHECK(SpectatorSenderAllowed(kSpPov, false, true));
 	CHECK(!SpectatorSenderAllowed(kSpPov, true, false));
 	CHECK(SpectatorSenderAllowed(kSpHello, true, false));

@@ -1127,9 +1127,12 @@ bool WorldZoomFollowView(int x, int y, int zoom)
 	if (!g_cam.on || ViewLocked()) return false;
 	Ours ours;
 	g_cam.visit = {};
-	WorldCamRestore(static_cast<float>(x), static_cast<float>(y), zoom > 0 ? zoom / 1000.0f : WorldCamTarget(), WorldCamNow());
+	const float current = WorldCamTarget();
+	const float target = WorldCamFollowTarget(zoom, current, g_cam.zMin);
+	const bool changeMode = WorldCamWholeMap(current, g_cam.zMin) != WorldCamWholeMap(target, g_cam.zMin);
+	WorldCamRestore(static_cast<float>(x), static_cast<float>(y), target, WorldCamNow());
 	g_cam.external = false;
-	Capture(true);
+	Capture(true, changeMode ? target : 0);
 	return true;
 }
 

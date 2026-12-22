@@ -133,8 +133,8 @@ WorldMouseAction WorldZoomMousePoint(int &msg, int sx, int sy, short local[2], b
 bool WorldZoomItemPoint(int sx, int sy, int point[2]);
 // Game thread: what the camera shows of the map, in projected pixels (inclusive, within the map's bounds). False while it is off.
 bool WorldZoomFootprint(int rect[4]);
-// Game thread: the camera at once on the projected point (x, y), at `zoom` thousandths (0: as it is), for a spectator who follows a
-// player's view. False while it is off.
+// Game thread: follow a player's projected centre and zoom in thousandths (0: native ground view, 1: fit the whole map).
+// False while the camera is off or locked.
 bool WorldZoomFollowView(int x, int y, int zoom);
 // Game thread: the big map was asked for; true when the camera took it (it goes out to the whole map).
 bool WorldZoomTakeBigMap();

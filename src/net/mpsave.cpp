@@ -220,7 +220,7 @@ int g_camX[16], g_camY[16];
 bool g_camValid[16] = {};
 std::string g_pendingCams;
 
-bool LocalCamera(int &player, int &x, int &y)
+bool LocalCamera(int &player, int &x, int &y, int *followZoom = nullptr)
 {
 	char *game = *reinterpret_cast<char **>(addr::kGame);
 	char *view = *reinterpret_cast<char **>(addr::kVisibleMgr);
@@ -230,7 +230,11 @@ bool LocalCamera(int &player, int &x, int &y)
 	player = static_cast<int>((local - (game + 0x12cc)) / 800);
 	if (player < 0 || player >= 16) return false;
 	int zoom = 0;
-	if (WorldCamView(WorldCamNow(), x, y, zoom)) return true;
+	if (WorldCamView(WorldCamNow(), x, y, zoom, WorldCamScale::Follow)) {
+		if (followZoom) *followZoom = zoom;
+		return true;
+	}
+	if (followZoom) *followZoom = 0;
 	x = (*reinterpret_cast<int *>(view + 0x618) + *reinterpret_cast<int *>(view + 0x620)) / 2;
 	y = (*reinterpret_cast<int *>(view + 0x61c) + *reinterpret_cast<int *>(view + 0x624)) / 2;
 	return true;
@@ -526,9 +530,9 @@ void MpSaveSetPlayerCamera(int player, int x, int y)
 	g_camValid[player] = true;
 }
 
-bool MpSaveLocalCamera(int &player, int &x, int &y)
+bool MpSaveLocalCamera(int &player, int &x, int &y, int *followZoom)
 {
-	return LocalCamera(player, x, y);
+	return LocalCamera(player, x, y, followZoom);
 }
 
 void MpSaveSetPendingCameras(const std::string &text)

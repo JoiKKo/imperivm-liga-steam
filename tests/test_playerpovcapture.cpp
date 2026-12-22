@@ -7,6 +7,28 @@
 int main()
 {
 	using namespace povcapture;
+	alignas(void *) char object[0x158] = {};
+	const char player = 1, opponent = 2;
+	At<const char *>(object, 0x70) = &player;
+	At<int>(object, 0xc0) = 100;
+	At<uint16_t>(object, 0x154) = 0xffff;
+	CHECK(!MarkSelectedUnit(nullptr, &player));
+	At<unsigned>(object, 0x2c) = 0x800000; // Fortress.
+	CHECK(!MarkSelectedUnit(object, &player));
+	At<unsigned>(object, 0x2c) = 0x400001; // Soldier.
+	CHECK(MarkSelectedUnit(object, &player));
+	CHECK(!MarkSelectedUnit(object, &opponent));
+	At<uint16_t>(object, 0x154) = 12; // In the garrison.
+	CHECK(!MarkSelectedUnit(object, &player));
+	At<uint16_t>(object, 0x154) = 0xffff;
+	At<unsigned>(object, 0x2c) |= 0x1000000; // Hero.
+	CHECK(MarkSelectedUnit(object, &player));
+	At<unsigned>(object, 0x2c) |= 0x200000; // Hidden.
+	CHECK(!MarkSelectedUnit(object, &player));
+	At<unsigned>(object, 0x2c) = 0x400001;
+	At<int>(object, 0xc0) = 0;
+	CHECK(!MarkSelectedUnit(object, &player));
+
 	const Rect fraction{0, 0, 65535, 65535};
 	const Rect source{0, 0, 2559, 1439}, viewer{0, 0, 1279, 719};
 	int fx = 0, fy = 0, x = 0, y = 0;

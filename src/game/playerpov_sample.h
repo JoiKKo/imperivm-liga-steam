@@ -7,10 +7,21 @@
 #include <utility>
 #include <vector>
 
+#include "game/gamelayout.h"
 #include "game/playerpov.h"
 #include "game/respawnsites.h"
 
 namespace povcapture {
+// A selection may include a fortress or its garrison. Both project to the roof, and a recycled handle can belong to another player.
+inline bool MarkSelectedUnit(const char *object, const char *player)
+{
+	if (!object || !player) return false;
+	constexpr unsigned invisible = 0x200000, unit = 0x400000, building = 0x800000, scripted = 0x8000000;
+	constexpr ptrdiff_t flags = 0x2c, owner = 0x70, health = 0xc0, holder = 0x154;
+	if ((Field<unsigned>(object, flags) & (invisible | unit | building | scripted)) != unit) return false;
+	return Field<const char *>(object, owner) == player && Field<int>(object, health) > 0 && Field<uint16_t>(object, holder) == 0xffff;
+}
+
 struct Rect {
 	int left = 0, top = 0, right = 0, bottom = 0;
 };

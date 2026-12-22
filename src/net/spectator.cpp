@@ -25,6 +25,7 @@
 #include "game/tickparts.h"
 #include "net/spectator.h"
 #include "net/spectatorbatch.h"
+#include "net/spectatorcamera.h"
 #include "net/spectatorpov.h"
 #include "core/leagueseats.h"
 #include "core/warclans.h"
@@ -360,14 +361,7 @@ std::deque<IncomingPov> g_povQueue;
 
 void Send(uint64_t peer, uint8_t type, const std::string &data = std::string()) { SteamSpectatorSend(peer, type, data); }
 
-// A player's camera at a time of the match, for the spectators who follow that player.
-struct CamSample {
-	uint32_t clock = 0;
-	int32_t x = 0, y = 0;
-	uint32_t player = 0;
-	// In thousandths; 0 while the player has the game's own view, and from a version that does not send it.
-	uint32_t zoom = 0;
-};
+using spectatorpov::CamSample;
 const uint32_t kMostZoom = 64000;
 const size_t kCamsMax = 400000;
 const size_t kCamsPerMsg = 300;
@@ -785,6 +779,7 @@ struct Follow {
 	std::string name;
 	uint32_t rgb = 0;
 	bool hasPov = false;
+	bool overview = false;
 	PlayerPovView pov;
 };
 Follow g_follow;
@@ -1143,10 +1138,7 @@ void ViewerHandle(const Msg &m)
 		}
 		for (const CamSample &s : cams) {
 			if (s.player >= 16) continue;
-			std::vector<CamSample> &v = g_viewCams[s.player];
-			if (v.size() >= kCamsMax / 16) continue;
-			if (v.empty() || v.back().clock <= s.clock) v.push_back(s);
-			else v.insert(std::upper_bound(v.begin(), v.end(), s, [](const CamSample &a, const CamSample &b) { return a.clock < b.clock; }), s);
+			spectatorpov::StoreCamera(g_viewCams[s.player], s, kCamsMax / 16);
 		}
 		break;
 	}
@@ -1718,25 +1710,6 @@ static void SyncPauseVisual()
 }
 
 namespace {
-// Where the followed player looked at this time of the match: between two cameras close in time it moves from one to the other.
-bool FollowedCamera(int player, uint32_t clock, int &x, int &y, int &zoom)
-{
-	const std::vector<CamSample> &v = g_viewCams[player];
-	if (v.empty() || v.front().clock > clock) return false;
-	auto it = std::upper_bound(v.begin(), v.end(), clock, [](uint32_t c, const CamSample &s) { return c < s.clock; });
-	const CamSample &a = *(it - 1);
-	x = a.x;
-	y = a.y;
-	zoom = static_cast<int>(a.zoom);
-	if (it != v.end() && it->clock - a.clock <= 2000 && it->clock > a.clock) {
-		const double f = static_cast<double>(clock - a.clock) / (it->clock - a.clock);
-		x = a.x + static_cast<int>((it->x - a.x) * f);
-		y = a.y + static_cast<int>((it->y - a.y) * f);
-		if (a.zoom && it->zoom) zoom = static_cast<int>(std::lround(a.zoom * std::pow(static_cast<double>(it->zoom) / a.zoom, f)));
-	}
-	return true;
-}
-
 std::string PlayerNameAt(uint8_t *game, int player)
 {
 	return GameStringAt(layout::PlayerAt(reinterpret_cast<const char *>(game), player) + layout::kPlayerName);
@@ -1776,10 +1749,16 @@ void FollowTick()
 {
 	uint8_t *game = Game();
 	const bool broadcast = game && IsDemo() && g_ctl.active && g_ctl.broadcast;
+	if (broadcast && !g_sk.reloading && g_followAsk) {
+		std::lock_guard<std::mutex> step(g_followMx);
+		g_follow.hasPov = false;
+		for (int asks = g_followAsk.exchange(0); asks > 0; asks--) FollowStep(game);
+	}
+	// A mode change captures the scene immediately, so it must already have this player's fog.
+	PovFogFollow(game, broadcast && !g_sk.reloading ? g_follow.player : -1);
 	std::lock_guard<std::mutex> lock(g_followMx);
-	// A player with the game's big map open (a version without the zoom in matches with others) is followed from the whole map.
-	const bool bigMap = g_follow.hasPov && g_follow.pov.strategicMap;
 	g_follow.hasPov = false;
+	g_follow.overview = false;
 	if (g_sk.reloading && g_sk.wasBroadcast) {
 		g_follow.placed = false;
 		return;
@@ -1792,12 +1771,10 @@ void FollowTick()
 		}
 		return;
 	}
-	for (int asks = g_followAsk.exchange(0); asks > 0; asks--) FollowStep(game);
 	if (g_follow.player < 0 || g_follow.paused || g_sk.reloading) return;
 	const uint32_t clock = At<uint32_t>(game, layout::kGameClock);
 	int x = 0, y = 0, zoom = 0, cx = 0, cy = 0, cz = 0;
-	if (!FollowedCamera(g_follow.player, clock, x, y, zoom) || !GetCamera(cx, cy, &cz)) return;
-	if (bigMap) zoom = 1;
+	if (!spectatorpov::CameraAt(g_viewCams[g_follow.player], clock, x, y, zoom) || !GetCamera(cx, cy, &cz)) return;
 	// The spectator moved the camera: the follow waits until the button is pressed again.
 	const bool zoomed = cz && g_follow.lastZoom && std::abs(cz - g_follow.lastZoom) > g_follow.lastZoom / 50 + 1;
 	if (g_follow.placed && (zoomed || std::abs(cx - g_follow.lastX) > 48 || std::abs(cy - g_follow.lastY) > 48)) {
@@ -1805,13 +1782,15 @@ void FollowTick()
 		LogI("spectator", "following player %d's view: paused, the camera was moved", g_follow.player);
 		return;
 	}
-	if (!WorldZoomFollowView(x, y, zoom) && (std::abs(x - cx) > 2 || std::abs(y - cy) > 2)) SetCamera(x, y);
-	GetCamera(g_follow.lastX, g_follow.lastY, &g_follow.lastZoom);
-	g_follow.placed = true;
 	if (!g_covering && !g_sk.ffActive && static_cast<unsigned>(g_follow.player) < spectatorpov::kPlayers) {
 		g_follow.hasPov = g_viewPov[g_follow.player].View(clock, g_follow.pov);
 		g_follow.pov.player = g_follow.player;
 	}
+	g_follow.overview = zoom == kWorldCamOverviewZoom || (g_follow.hasPov && g_follow.pov.strategicMap);
+	if (g_follow.overview) zoom = kWorldCamOverviewZoom;
+	if (!WorldZoomFollowView(x, y, zoom) && (std::abs(x - cx) > 2 || std::abs(y - cy) > 2)) SetCamera(x, y);
+	GetCamera(g_follow.lastX, g_follow.lastY, &g_follow.lastZoom);
+	g_follow.placed = true;
 }
 }
 
@@ -1952,9 +1931,8 @@ void SpectatorGameThreadTick()
 	for (const auto &msg : pov) AcceptPov(msg);
 	ViewerTick(msgs);
 	FollowTick();
-	PovFogFollow(Game(), g_ctl.broadcast && !g_sk.reloading ? g_follow.player : -1);
-	// The camera goes to the whole map by itself.
-	if (PovZoomFollow(Game(), g_follow.hasPov && !WorldZoomCameraOn() ? g_follow.player : -1, g_follow.hasPov && g_follow.pov.strategicMap)) {
+	const bool nativeFollow = !WorldZoomCameraOn() && (g_follow.hasPov || g_follow.overview);
+	if (PovZoomFollow(Game(), nativeFollow ? g_follow.player : -1, g_follow.overview)) {
 		std::lock_guard<std::mutex> lock(g_followMx);
 		g_follow.paused = true;
 		g_follow.hasPov = false;
