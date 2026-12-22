@@ -107,7 +107,7 @@ const Action kActions[] = {
 	{"next_scoreboard", kPageInterface, "Next scoreboard", "with Shift, the previous one", VK_OEM_2, 0, kGeneral, kRulePlain},
 	{"compact_scoreboard", kPageInterface, "Compact scoreboard", "", VK_OEM_PERIOD, 0, kGeneral, kRuleAny},
 	{"health_bars", kPageInterface, "Health bars", "with Ctrl, changes which ones are shown", VK_OEM_3, 0, kGeneral, kRulePlain},
-	{"see_through", kPageInterface, "See through buildings and trees", "while held down", VK_OEM_5, 0, kGeneral, kRulePlain},
+	{"see_through", kPageInterface, "See through buildings and trees", "Hold to spot wildlife on the overview map.", VK_OEM_5, 0, kGeneral, kRulePlain},
 	{"info_panel", kPageInterface, "Switch the info panel tab", "", 'I', 0, kInfobar, kRuleAny},
 
 	{"minimap", kPageInterface, "Whole map", "Press again to return. Click a building to select, twice to go there. Click ground or troops to go there.", VK_SPACE, 0, kGeneral, kRuleAny, 0, VK_END},

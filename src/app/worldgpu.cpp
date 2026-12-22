@@ -25,6 +25,7 @@
 #include "game/worldsprites.h"
 #include "game/worldterrain.h"
 #include "game/worldwater.h"
+#include "game/worldwildlife.h"
 #include "game/worldzoom.h"
 
 namespace {
@@ -143,7 +144,7 @@ float4 PS(VOut i) : SV_Target {
 // (game/worldsprites.h) and coloured here. From a back-buffer pixel a projected pixel on (look.y 1) each shows one texel, as the game's own
 // blitters; below, each pixel is the mean of what it covers (the quad grows half a pixel each way so its rim is covered in part too), up to
 // six taps a side: nothing is dropped, so nothing flickers as the camera moves. With army.x 1 the mask keeps the sprite's coverage
-// and its owner's colour. The zoom fade applies to the finished tint, so it cannot change the silhouette.
+// and its owner's colour. army.y fades in wildlife, army.z enables tracking and army.w sizes the prints in screen pixels.
 const char kSpriteHlsl[] = R"(
 cbuffer Sprites : register(b0) { float4 cam; float4 ndc; float4 look; float4 army; };
 Texture2D<float4> palettes : register(t0);
@@ -159,24 +160,32 @@ struct VIn {
 struct VOut {
 	float4 pos : SV_Position; float2 at : TEXCOORD0; nointerpolation float2 size : TEXCOORD1; nointerpolation uint4 cell : TEXCOORD2;
 	nointerpolation uint4 look : TEXCOORD3; nointerpolation float4 color : COLOR0; nointerpolation float alpha : TEXCOORD4;
+	nointerpolation float scale : TEXCOORD5;
 };
 VOut VS(VIn i) {
 	float2 k = float2(i.vid & 1, i.vid >> 1);
 	float2 grow = look.y > 0 || i.look.x >= 6 ? 0 : 0.5 / cam.xw;
 	float2 moved = i.back * look.z;
 	float2 corner = i.rect.xy + (look.y > 0 ? floor(moved + 0.5) : moved);
-	float2 p = corner + k * i.rect.zw + (k * 2 - 1) * grow;
+	float extra = (i.look.w >> 1) * 0.01 * army.y;
+	corner += (round(i.color.rg * 255) - 128) * extra;
+	float2 p = corner + k * i.rect.zw * (1 + extra) + (k * 2 - 1) * grow;
 	VOut o;
-	o.at = p - corner;
+	o.scale = 1 + extra;
+	o.at = (p - corner) / o.scale;
 	o.size = i.rect.zw;
 	o.cell = i.cell;
 	o.look = i.look;
 	o.color = i.color;
 	o.alpha = i.alpha;
 	float2 b = p * cam.xw + cam.yz;
+	if (i.look.x == 9) {
+		o.at = k * i.rect.zw;
+		b = corner * cam.xw + cam.yz + (float2(2, 3) + o.at) * army.w;
+	}
 	if (look.y > 0) b = floor(b + 0.5);
 	// A bar too small to be told apart is left out.
-	bool hide = (i.look.x == 6 || i.look.x == 8) && i.rect.w * cam.w < 0.75;
+	bool hide = ((i.look.x == 6 || i.look.x == 8) && i.rect.w * cam.w < 0.75) || (i.look.x == 9 && army.z == 0);
 	o.pos = hide ? float4(0, 0, 0, 1) : float4(b * ndc.xy + ndc.zw, 0, 1);
 	return o;
 }
@@ -254,20 +263,36 @@ float4 Shape(VOut i) {
 	}
 	return float4(i.color.rgb, 1) * i.color.a;
 }
+// Two staggered prints in the soil. Split hooves for deer, a pad and toes for predators.
+float PrintDistance(float2 p, bool hoof) {
+	p.x = abs(p.x);
+	if (hoof) return length(float2((p.x - 1.15) * 1.75, p.y)) - 1.65;
+	float pad = length(float2(p.x * 0.78, p.y - 0.95)) - 1.22;
+	float toes = min(length(p - float2(0.9, -1.6)), length(p - float2(2.35, -0.5))) - 0.78;
+	return min(pad, toes);
+}
+float4 Prints(VOut i) {
+	float2 p = i.at.x < 7 ? i.at - float2(3.5, 6.5) : i.at - float2(10.5, 3.5);
+	float d = PrintDistance(p, i.look.z != 0);
+	float ink = saturate(0.5 - d * army.w);
+	float edge = saturate(0.5 - (d - 0.75) * army.w);
+	return float4(lerp(float3(0.10, 0.065, 0.03), float3(1, 0.83, 0.52), ink), 1) * (edge * 0.90);
+}
 float4 PS(VOut i) : SV_Target {
+	[branch] if (i.look.x == 9) return Prints(i) * i.alpha * float4(look.xxx, 1);
 	float4 shape = Shape(i);
 	float4 c = 0;
 	[branch] if (i.look.x >= 6) {
 		c = shape;
 	}
-	else [branch] if (look.w > 0 && i.look.w != 0 && i.look.x == i.look.y && i.look.x <= 1) {
+	else [branch] if (look.w > 0 && (i.look.w & 1) != 0 && i.look.x == i.look.y && i.look.x <= 1) {
 		c = HdSprite(i);
 	}
 	else [branch] if (look.y > 0) {
 		c = Texel((int2)floor(i.at), i);
 	}
 	else {
-		float2 span = 1 / cam.xw;
+		float2 span = 1 / (cam.xw * i.scale);
 		int2 n = (int2)clamp(ceil(span), 1, 6);
 		float2 step = span / n;
 		float2 from = i.at - span * 0.5 + step * 0.5;
@@ -275,6 +300,15 @@ float4 PS(VOut i) : SV_Target {
 			[loop] for (int x = 0; x < n.x; x++) c += Texel((int2)floor(from + float2(x, y) * step), i);
 		}
 		c /= n.x * n.y;
+	}
+	[branch] if (i.look.w > 1) {
+		if (i.look.x == 1) c.a = saturate(c.a * (1 + 0.18 * army.y));
+		else {
+			// Light the upper coat and retain the dark legs. Keep the filtered edge premultiplied.
+			float top = 1 - smoothstep(0.12, 0.90, i.at.y / i.size.y);
+			float lift = army.y * (0.105 * top - 0.025) + army.z * (0.10 + 0.09 * top);
+			c.rgb = clamp(c.rgb * (1 + 0.19 * army.y + 0.12 * army.z) + lift * c.a, 0, c.a);
+		}
 	}
 	c *= i.alpha;
 	if (army.x > 0) return float4(i.color.rgb, 1) * c.a;
@@ -1333,7 +1367,7 @@ void WaterConstant(float out[4], const WorldWaterNow &now)
 
 // The instances of `vb`: strips of land or (`sprites`) what WorldSprite says, `back` of the way to where each was before.
 void DrawInstances(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCamSample &cam, bool crisp, ID3D11Buffer *vb, UINT count, bool sprites,
-	float back = 0, bool army = false, const WorldWaterNow *water = nullptr)
+	float back = 0, bool army = false, const WorldWaterNow *water = nullptr, bool tracking = false)
 {
 	if (!vb || !count || (!sprites && !g.nearSrv)) return;
 	SpriteConstants c = {};
@@ -1347,6 +1381,9 @@ void DrawInstances(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const Worl
 	c.look[2] = back;
 	c.look[3] = sprites && !army && !cam.overview && cam.z > 1.001f ? 1.0f : 0.0f;
 	c.army[0] = army ? 1.0f : 0.0f;
+	c.army[1] = WorldWildlifeStrength(cam.z);
+	c.army[2] = tracking ? 1.0f : 0.0f;
+	c.army[3] = std::clamp(cam.mh * t.scale / 960.0f, 1.0f, 1.75f);
 	if (water) WaterConstant(c.army, *water);
 	if (!SetConstants(ctx, g.spriteCb, &c, sizeof(c))) return;
 	const UINT stride = sprites ? sizeof(WorldSprite) : sizeof(WorldLandStrip), offset = 0;
@@ -1913,6 +1950,9 @@ bool WorldGpuDraw(ID3D11Device *dev, ID3D11DeviceContext *ctx, const WorldGpuTar
 	const bool play = shown.scene && frame.scene && shown.scene->epoch == frame.scene->epoch && shown.scene->fogEpoch == frame.scene->fogEpoch;
 	const WorldScene *scene = play ? shown.scene.get() : frame.scene.get();
 	const float back = play ? shown.back : 0;
+	const bool tracking = cam.overview && scene && scene->tracking && scene->epoch == g.epoch;
+	WorldGpuTarget ground = t;
+	if (tracking) ground.brightness *= 0.73f;
 	PrepareFrame(ctx, frame, scene);
 	if (!g.landSrv || g.atlasFailed || !UpdateFog(ctx, frame)) return false;
 	const bool crisp = cam.z * t.scale >= 0.999f;
@@ -1949,7 +1989,7 @@ bool WorldGpuDraw(ID3D11Device *dev, ID3D11DeviceContext *ctx, const WorldGpuTar
 		const auto ndcX = [&](float p) { return (p * cc[0] + cc[1]) * 2.0f / t.bbW - 1.0f; };
 		const auto ndcY = [&](float p) { return 1.0f - (p * cc[3] + cc[2]) * 2.0f / t.bbH; };
 		QuadConstants c = {{ndcX(l.x0), ndcY(l.y0), ndcX(l.x0 + w), ndcY(l.y0 + h)}, {0, 0, 1, 1},
-			{static_cast<float>(l.w), static_cast<float>(l.h), 0, t.brightness}, {}, {l.x0, l.y0, w, h}, {}};
+			{static_cast<float>(l.w), static_cast<float>(l.h), 0, ground.brightness}, {}, {l.x0, l.y0, w, h}, {}};
 		WaterConstant(c.water, frame.water);
 		if (g.water) {
 			c.flow[0] = 1.0f / (static_cast<float>(g.water->w) * g.water->scale);
@@ -1959,10 +1999,10 @@ bool WorldGpuDraw(ID3D11Device *dev, ID3D11DeviceContext *ctx, const WorldGpuTar
 		ctx->PSSetShaderResources(1, 3, water);
 		ctx->PSSetSamplers(1, 1, crisp ? &g.tiledPoint : &g.tiled);
 		DrawQuad(ctx, c, g.landSrv, g.premultiplied);
-		if (cam.z >= kWorldNearFromZ) DrawInstances(ctx, t, cam, crisp, g.landInstances, g.landCount, false, 0, false, &frame.water);
-		DrawFoam(ctx, t, cam, crisp, frame.water);
+		if (cam.z >= kWorldNearFromZ) DrawInstances(ctx, ground, cam, crisp, g.landInstances, g.landCount, false, 0, false, &frame.water);
+		DrawFoam(ctx, ground, cam, crisp, frame.water);
 		// A scene of a match gone points at pictures that are no more.
-		if (scene && scene->epoch == g.epoch) DrawInstances(ctx, t, cam, crisp, g.sprites, g.spriteCount, true, back);
+		if (scene && scene->epoch == g.epoch) DrawInstances(ctx, t, cam, crisp, g.sprites, g.spriteCount, true, back, false, nullptr, tracking);
 		if (frame.fogShaded) DrawFog(ctx);
 		if (shapes) DrawArmies(ctx, t, cam, crisp, frame.fogShaded);
 		DrawRoutes(ctx, t, cam, frame.routes);
