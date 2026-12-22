@@ -2357,7 +2357,9 @@ void GameRoomLockOptions(unsigned rules, unsigned sites, int speed)
 		const unsigned r = rules & kRuleMask, s = sites & kSiteMask;
 		const char *ro = reinterpret_cast<const char *>(reinterpret_cast<GetGameOptions_t>(addr::kGetGameOptions)(g_dlg));
 		const int speed = ro ? *reinterpret_cast<const int *>(ro + kOptGameSpeed) : -1;
-		const bool same = g_lockOn && g_lockRules == r && g_lockSites == s && g_lockSpeed == pace && speed == pace;
+		const bool random = ro && *reinterpret_cast<const int *>(ro + 0x18) != 0;
+		const bool sitesHeld = !random || (*reinterpret_cast<const unsigned *>(ro + 0x34) & kSiteMask) == s;
+		const bool same = g_lockOn && g_lockRules == r && g_lockSites == s && g_lockSpeed == pace && speed == pace && sitesHeld;
 		g_lockOn = true;
 		g_lockSpeed = pace;
 		g_lockRules = g_ruleFlags = r;

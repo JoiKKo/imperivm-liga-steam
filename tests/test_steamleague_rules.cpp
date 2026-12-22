@@ -91,6 +91,17 @@ void SeasonAndTickets()
 	CHECK(s.active && s.number == 1 && s.name == "Steam");
 	CHECK(LeagueSeasonHasQueue(s, "1v1") && LeagueSeasonHasQueue(s, "2v2"));
 	CHECK(!s.maps.empty() && s.maps.size() == s.maps2v2.size());
+	auto squad = Queue(true);
+	squad.matchId = static_cast<int64_t>(s.maps2v2.size());
+	for (const auto &map : s.maps2v2) {
+		CHECK(map.type == "random" && map.size == "medium");
+		for (const auto &player : squad.players) {
+			const auto ticket = Ticket(squad, player.steamId, kContent);
+			CHECK(ticket.players.size() == 4 && ticket.teams.size() == 2);
+			CHECK(ticket.map.name == map.name && ticket.map.size == "medium");
+		}
+		++squad.matchId;
+	}
 	CHECK(s.settings.cheats == 0 && s.settings.preset == "competitive");
 	CHECK(s.settings.gameType == "[cm] competitive conquest");
 	for (bool team : {false, true}) {
@@ -103,7 +114,7 @@ void SeasonAndTickets()
 		CHECK(t.opponent.steamId == kB && t.opponent.standing);
 		CHECK(t.mySide == (team ? 1 : 0));
 		CHECK(t.teams.size() == (team ? 2u : 0u));
-		CHECK(!t.map.name.empty() && t.map.size == (team ? "large" : "medium"));
+		CHECK(!t.map.name.empty() && t.map.size == "medium");
 		const auto other = Ticket(q, kB, kContent);
 		CHECK(other.map.name == t.map.name && other.opponent.steamId == kA);
 		CHECK(other.mySide == (team ? 2 : 0));
@@ -111,6 +122,7 @@ void SeasonAndTickets()
 		q.readyAt = q.roomAt = q.room = 0;
 		const auto offer = Ticket(q, kA, kContent);
 		CHECK(offer.status == LeagueMatchStatus::Accepting && offer.acceptBy == q.acceptBy);
+		CHECK(offer.map.name == t.map.name && offer.map.size == t.map.size);
 		CHECK(offer.lobby.empty() && !offer.startBy && !offer.roomDueAt);
 		q.phase = SteamQueuePhase::Accepted;
 		CHECK(Ticket(q, kA, kContent).status == LeagueMatchStatus::Accepting);
@@ -263,6 +275,7 @@ void RejoinAndHistory()
 		CHECK(rejoin.status == LeagueMatchStatus::Playing && rejoin.startedAt == kStarted);
 		CHECK(rejoin.id == t.id && rejoin.host == t.host && rejoin.lobby == t.lobby && rejoin.queue == t.queue);
 		CHECK(rejoin.map.name == t.map.name && rejoin.mySide == t.mySide);
+		CHECK(rejoin.map.size == "medium");
 		CHECK(rejoin.settings.gameType == kConquest);
 		CHECK(rejoin.opponent.wins == 7 && rejoin.opponent.losses == 3);
 		CHECK(Score(rejoin, r, kA).delta == 16);

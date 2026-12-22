@@ -57,8 +57,8 @@ LeagueSeason Season()
 	s.settings.specDelay = 0;
 	for (const char *name : {"continent", "coastal", "mountain_passes", "tournament"}) {
 		s.maps.push_back({name, "random", "medium"});
-		s.maps2v2.push_back({name, "random", "large"});
 	}
+	s.maps2v2 = s.maps;
 	return s;
 }
 

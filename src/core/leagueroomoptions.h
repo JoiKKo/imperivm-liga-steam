@@ -52,8 +52,7 @@ struct LeagueRoomOptions {
 	bool sharedSupport = true, sharedControl = false;
 	// The mod's rules.
 	bool lockDiplomacy = true, hideCivs = false, freeAttach = false, cheats = false, timers = true;
-	// Every neutral site of a random map (ruins, caves, item holders, strongholds) is kept.
-	bool allSites = true;
+	bool noNeutralStrongholds = false;
 	int climate = 0;
 	// The content's own room options at their defaults.
 	bool contentDefaults = true;

@@ -4,6 +4,7 @@
 #include "check.h"
 
 #include "core/leagueroomoptions.h"
+#include "ui/mpui_ranked_map.h"
 
 namespace {
 
@@ -26,7 +27,7 @@ void NothingSaidIsTheCompetitiveRoomInSpring()
 	CHECK(!o.freeAttach);
 	CHECK(!o.cheats);
 	CHECK(o.timers);
-	CHECK(o.allSites);
+	CHECK(!o.noNeutralStrongholds);
 	CHECK_EQ(o.climate, 0);
 	CHECK(o.contentDefaults);
 	CHECK_EQ(o.gameSpeed, -1);
@@ -135,6 +136,57 @@ void TheRankedSeasonsSettingsAreTheRequest()
 	CHECK(none.timers);
 }
 
+void SteamTeamMapMustBeConfirmed()
+{
+	using namespace mpui_impl;
+	LeagueMatchTicket ticket;
+	ticket.queue = "1v1";
+	CHECK_EQ(LeagueRemovedSites(RankedRoomOptionsFor(ticket, true)), 0u);
+	ticket.queue = "2v2";
+	CHECK_EQ(LeagueRemovedSites(RankedRoomOptionsFor(ticket, false)), 0u);
+	const auto options = RankedRoomOptionsFor(ticket, true);
+	CHECK(options.requireConquest);
+	CHECK_EQ(LeagueRemovedSites(options), kSiteStrongholds);
+	CHECK_EQ(LeagueRemovedSites(options) & (kSiteCaves | kSiteRuins | kSiteItems), 0u);
+
+	GameRoomSnapshot g;
+	g.randomMap = true;
+	g.siteFlags = LeagueRemovedSites(options);
+	ticket.map = {"continent", "random", "medium"};
+	CHECK(!RankedTeamMapHeld(g, ticket.map));
+	g.options.resize(2);
+	auto &type = g.options[0], &size = g.options[1];
+	type.id = kRankedMapType;
+	type.keys = {"continent", "m05_coastal", "m04_mountain_passes", "m02_continent_tournament"};
+	type.items = {"Continente", "Costero", "Montañoso", "Continente Torneo"};
+	size.id = kRankedMapSize;
+	size.keys = {"small", "medium", "large"};
+	size.items = {"Pequeño", "Normal", "Grande"};
+	size.sel = 1;
+	type.sel = 0;
+	for (const char *name : {"continent", "coastal", "mountain_passes", "tournament"}) {
+		ticket.map.name = name;
+		CHECK(RankedTeamMapHeld(g, ticket.map));
+		++type.sel;
+	}
+	type.sel = 0;
+	CHECK(!RankedTeamMapHeld(g, ticket.map));
+	ticket.map.name = "continent";
+	size.sel = 2;
+	CHECK(!RankedTeamMapHeld(g, ticket.map));
+	size.sel = 1;
+	size.itemDisabled = {0, 1, 0};
+	CHECK(!RankedTeamMapHeld(g, ticket.map));
+	size.itemDisabled.clear();
+	g.siteFlags = 0;
+	CHECK(!RankedTeamMapHeld(g, ticket.map));
+	g.siteFlags = kSiteMask;
+	CHECK(!RankedTeamMapHeld(g, ticket.map));
+	g.siteFlags = kSiteStrongholds;
+	g.randomMap = false;
+	CHECK(!RankedTeamMapHeld(g, ticket.map));
+}
+
 void TheCupsSettingsAreTheRequest()
 {
 	TourneySettings s;
@@ -146,6 +198,7 @@ void TheCupsSettingsAreTheRequest()
 	s.diplomacy = "free";
 	const LeagueRoomOptions o = LeagueRoomOptionsFor(LeagueRoomRequestOf(s));
 	CHECK(o.preset == LeagueRoomPreset::Various);
+	CHECK(!o.noNeutralStrongholds);
 	CHECK(!o.requireConquest && o.gameTypeKey == s.gameType);
 	CHECK(o.hideCivs);
 	CHECK(o.fog);
@@ -213,6 +266,7 @@ int main()
 	TheSwitchesWinOverThePreset();
 	TheSeasonIsSpringUnlessTheLeagueSaysOtherwise();
 	TheRankedSeasonsSettingsAreTheRequest();
+	SteamTeamMapMustBeConfirmed();
 	TheCupsSettingsAreTheRequest();
 	TheLogLineNamesEveryOption();
 	TheRoomsItemsAreFoundInAnyLanguage();
