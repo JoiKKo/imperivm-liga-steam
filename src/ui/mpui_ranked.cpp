@@ -45,6 +45,7 @@
 #include "ui/mpui_internal.h"
 #include "ui/mpui_league_room.h"
 #include "ui/mpui_ranked_kit.h"
+#include "ui/mpui_ranked_map.h"
 #include "ui/mpui_tourney.h"
 #include "ui/patronui.h"
 
@@ -67,8 +68,6 @@ bool RankedReturnPending()
 }
 
 namespace {
-
-const int kOptMapType = 0x1000, kOptMapSize = 0x01000008;
 
 // The staging server's practice bots of a match, by their side in a 2v2 (0 in a 1v1): their seats are the game's AI in the host's room.
 std::vector<int> BotSides(const LeagueRankedView &v)
@@ -167,7 +166,7 @@ bool SetMapItem(const GameRoomSnapshot &g, int id, const std::string &want)
 		bool byText = false;
 		const int k = LeagueMapItemFor(o.keys, o.items, o.itemDisabled, want, byText);
 		if (k < 0) {
-			if (id == kOptMapType && !g_auto.mapWarned) {
+			if (id == kRankedMapType && !g_auto.mapWarned) {
 				g_auto.mapWarned = true;
 				std::string items;
 				for (size_t i = 0; i < o.items.size(); i++) items += (i ? ", " : "") + o.items[i] + (i < o.keys.size() && !o.keys[i].empty() ? "=" + o.keys[i] : "");
@@ -195,10 +194,12 @@ bool ApplySettings(const LeagueMatchTicket &t)
 {
 	GameRoomSnapshot g = GameRoomGet();
 	if (!g.active || !g.host || !g.online || g.busy) return false;
-	bool held = LeagueRoomApply(LeagueRoomOptionsFor(LeagueRoomRequestOf(t.settings, SteamLeagueEnabled())), g, g_s.room.id, "ranked");
+	const auto options = RankedRoomOptionsFor(t, SteamLeagueEnabled());
+	bool held = LeagueRoomApply(options, g, g_s.room.id, "ranked");
 	// The type first: the sizes the game offers depend on it.
-	if (!t.map.name.empty()) held = SetMapItem(g, kOptMapType, t.map.name) && held;
-	if (!t.map.size.empty()) held = SetMapItem(g, kOptMapSize, t.map.size) && held;
+	if (!t.map.name.empty()) held = SetMapItem(g, kRankedMapType, t.map.name) && held;
+	if (!t.map.size.empty()) held = SetMapItem(g, kRankedMapSize, t.map.size) && held;
+	if (options.noNeutralStrongholds && !RankedTeamMapHeld(g, t.map)) return false;
 	if (!g_auto.settingsLogged) {
 		g_auto.settingsLogged = true;
 		LogI("league", "ranked: the room takes the league's options (map %s %s, preset %s)", t.map.name.c_str(), t.map.size.c_str(),
@@ -1463,15 +1464,17 @@ int PaintRankedMark(Painter &p, const State &st, int x, int y, int h)
 StartBlock RankedStartBlocker(const State &st, const GameRoomSnapshot &g)
 {
 	if (!RankedRoomLocked(st)) return {};
-	if (!LeagueRoomHeld(g, st.room.id, SteamLeagueEnabled())) return {Tr("Preparing the room..."), Tr("The league's options are being set in the room.")};
-	const bool team = st.room.info.mode == kLeagueTeamRoomMode;
 	const LeagueRankedView &v = st.ranked.view;
+	const bool steam = SteamLeagueEnabled();
+	const bool team = st.room.info.mode == kLeagueTeamRoomMode || (steam && v.ticketLoaded && TeamTicket(v.ticket));
+	if (!LeagueRoomHeld(g, st.room.id, steam) || (steam && team && (!v.ticketLoaded || !RankedTeamMapHeld(g, v.ticket.map))))
+		return {Tr("Preparing the room..."), Tr("The league's options are being set in the room.")};
 	int humans = 0;
 	for (const GameRoomSlot &s : g.slots) humans += s.used && (s.type == 3 || (s.type == 1 && BotTicket(v))) ? 1 : 0;
 	// Its players get ready by themselves under the panel: the host alone must not start the game.
 	if (!team && humans < 2) return {Tr("Waiting for your opponent..."), Tr("The game starts when your opponent is in the room.")};
 	if (!team) return {};
-	if (humans < 4) return {"Waiting for the four players...", Tr("The game starts when the four players of the match are in the room.")};
+	if (humans != 4) return {"Waiting for the four players...", Tr("The game starts when the four players of the match are in the room.")};
 	if (!v.ticketLoaded) return {};
 	// Each player's slot in the side the league gave them.
 	const std::vector<LeagueMatchTeam> teams = LeagueTicketTeams(v.ticket);

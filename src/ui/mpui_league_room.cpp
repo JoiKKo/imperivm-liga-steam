@@ -19,6 +19,7 @@
 #include "net/steamleague_rules.h"
 #include "ui/mpui_internal.h"
 #include "ui/mpui_league_room.h"
+#include "ui/mpui_ranked_map.h"
 
 namespace mpui_impl {
 namespace {
@@ -154,9 +155,10 @@ std::vector<Step> Needed(const LeagueRoomOptions &want, const GameRoomSnapshot &
 	bool teams = false;
 	for (const GameRoomSlot &slot : g.slots) teams = teams || slot.team > 0;
 	if (teams || !want.sharedControl) check(kOptSharedControl, want.sharedControl);
-	const unsigned sites = want.allSites ? 0u : kSiteMask;
-	need({kLockStep, false, 0, false}, !g.optionsLocked || (g.rules & kRuleMask) != RulesOf(want, g.rules) ||
-			(g.randomMap && (g.siteFlags & kSiteMask) != sites) || g.gameSpeed != want.gameSpeed);
+	const bool sitesPending = !g.optionsLocked || (g.randomMap && (g.siteFlags & kSiteMask) != LeagueRemovedSites(want));
+	// A mandatory site filter must still be retried if the map template resets the flags.
+	if (want.noNeutralStrongholds && sitesPending) g_applied.misses.erase(kLockStep);
+	need({kLockStep, false, 0, false}, sitesPending || (g.rules & kRuleMask) != RulesOf(want, g.rules) || g.gameSpeed != want.gameSpeed);
 	return out;
 }
 
@@ -172,7 +174,7 @@ bool Due(int id)
 void Send(const Step &s, const LeagueRoomOptions &want, GameRoomSnapshot &g)
 {
 	if (s.id == kLockStep) {
-		GameRoomLockOptions(RulesOf(want, g.rules), want.allSites ? 0u : kSiteMask, want.gameSpeed);
+		GameRoomLockOptions(RulesOf(want, g.rules), LeagueRemovedSites(want), want.gameSpeed);
 		return;
 	}
 	for (GameRoomOption &o : g.options) {

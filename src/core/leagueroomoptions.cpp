@@ -145,7 +145,7 @@ std::string LeagueRoomOptionsText(const LeagueRoomOptions &o)
 	s += std::string(", shared support ") + YesNo(o.sharedSupport) + ", shared control " + YesNo(o.sharedControl);
 	s += std::string(", diplomacy ") + (o.lockDiplomacy ? "locked" : "free") + ", hidden civilizations " + YesNo(o.hideCivs);
 	s += std::string(", free attachment ") + YesNo(o.freeAttach) + ", cheats " + YesNo(o.cheats) + ", respawn timers " + YesNo(o.timers);
-	s += std::string(", neutral sites ") + (o.allSites ? "all" : "some removed") + ", season " + LeagueRoomClimateName(o.climate);
+	s += std::string(", neutral sites ") + (o.noNeutralStrongholds ? "except strongholds" : "all") + ", season " + LeagueRoomClimateName(o.climate);
 	s += std::string(", content options ") + (o.contentDefaults ? "default" : "kept") + ", game speed " + std::to_string(o.gameSpeed);
 	return s;
 }
