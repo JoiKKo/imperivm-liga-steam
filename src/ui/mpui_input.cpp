@@ -207,8 +207,9 @@ bool MpUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 			if (!g_s.dropOpen && g_s.scrolls.Wheel(g_s.paneAreas, pt, GET_WHEEL_DELTA_WPARAM(wp))) return true;
 			const bool chat = hub ? g_chat.room == HubChatLogId(g_s) : RoomChatVisible(g_s) && g_chat.room == g_s.room.id;
 			if (chat && g_chat.rectValid && PtInRect(&g_chat.rect, pt)) {
-				const int steps = WheelSteps(g_chat.wheelRest, GET_WHEEL_DELTA_WPARAM(wp));
-				g_chat.scroll = std::max(0, std::min(g_s.chatGeom.maxScroll, g_chat.scroll + steps * 40));
+				ChatPosition &position = g_chat.Current();
+				const int steps = WheelSteps(position.wheelRest, GET_WHEEL_DELTA_WPARAM(wp));
+				position.scroll = std::clamp(position.scroll + steps * 40, 0, g_s.chatGeom.maxScroll);
 				return true;
 			}
 			if (!g_s.dropOpen && g_s.game.active && !RoomAway(g_s) && PtInRect(&g_optRect, pt) && g_s.optGeom.maxScroll > 0) {

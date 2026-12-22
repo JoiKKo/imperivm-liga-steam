@@ -28,9 +28,10 @@ bool ChatBarDown(POINT pt)
 {
 	std::lock_guard<std::mutex> lock(g_chat.mx);
 	ListState &l = g_s.chat;
-	l.scroll = g_s.chatGeom.maxScroll - g_chat.scroll;
+	ChatPosition &position = g_chat.Current();
+	l.scroll = g_s.chatGeom.maxScroll - position.scroll;
 	if (!ListDown(l, g_s.chatGeom, pt)) return false;
-	g_chat.scroll = std::max(0, g_s.chatGeom.maxScroll - l.scroll);
+	position.scroll = std::max(0, g_s.chatGeom.maxScroll - l.scroll);
 	return true;
 }
 
@@ -39,7 +40,7 @@ void ChatBarMove(POINT pt)
 	if (!g_s.chat.drag) return;
 	std::lock_guard<std::mutex> lock(g_chat.mx);
 	ListMove(g_s.chat, g_s.chatGeom, pt);
-	g_chat.scroll = std::max(0, g_s.chatGeom.maxScroll - g_s.chat.scroll);
+	g_chat.Current().scroll = std::max(0, g_s.chatGeom.maxScroll - g_s.chat.scroll);
 }
 
 RECT g_optRect = {};

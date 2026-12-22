@@ -339,6 +339,7 @@ struct TabSpec {
 	int arg = 0;
 	bool active = false;
 	bool enabled = true;
+	int unread = 0;
 };
 
 constexpr int kTabH = 46;
@@ -350,8 +351,31 @@ inline void PaintTabs(Painter &p, int x, int y, const std::vector<TabSpec> &tabs
 	for (const TabSpec &t : tabs) {
 		const bool hov = t.enabled && p.Hover(x, y, tabW, h, mx, my);
 		p.Font(font);
-		p.TextCaps(x, y, tabW, h - 3, t.label, !t.enabled ? pal::disabled : t.active || hov ? pal::text : pal::caption,
+		const bool badge = t.unread > 0 && tabW >= 32 && h >= 16;
+		const int labelW = badge ? p.CapsWidth(t.label, 1) : 0;
+		const bool number = badge && tabW >= labelW + 34 && h >= 26;
+		const int badgeW = number ? 26 : 8, gap = number ? 8 : 6;
+		const int textW = badge ? tabW - badgeW - gap : tabW;
+		p.TextCaps(x, y, textW, h - 3, t.label, !t.enabled ? pal::disabled : t.active || hov ? pal::text : pal::caption,
 			DT_CENTER | DT_VCENTER | DT_SINGLELINE, 1);
+		if (badge) {
+			const int bx = x + (textW + std::min(labelW, textW)) / 2 + gap, cy = y + (h - 3) / 2;
+			const int left = bx - 4, width = std::min(x + tabW - left, badgeW + 8);
+			const int hitH = std::min(h - 3, number ? 28 : 20), top = cy - hitH / 2;
+			const bool hot = t.enabled && p.Hover(left, top, width, hitH, mx, my);
+			if (number) {
+				p.RoundRect(bx, cy - 10, badgeW, 20, 20, hot ? pal::redPressed : pal::red);
+				p.Font(4);
+				const bool raw = p.raw;
+				p.raw = true;
+				p.Text(bx, cy - 10, badgeW, 20, std::to_string(t.unread), pal::onRed, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+				p.raw = raw;
+				p.Font(font);
+			}
+			else p.Ellipse(bx, cy - 4, badgeW, 8, hot ? pal::text : pal::redText);
+			// A tab can be active on a subpage. Only its badge takes the player back to the chat.
+			if (t.enabled && t.active) p.AddHit(left, top, width, hitH, t.action, t.arg);
+		}
 		if (t.active) p.Fill(x, y + h - 3, tabW, 3, pal::red);
 		if (t.enabled && !t.active) p.AddHit(x, y, tabW, h, t.action, t.arg);
 		x += tabW + 6;

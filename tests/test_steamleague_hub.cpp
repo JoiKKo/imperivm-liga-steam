@@ -188,10 +188,10 @@ void Return(uint64 &call, const T &payload)
 	CHECK(handle != 0 && SteamHubCallback(handle, T::k_iCallback, &payload, sizeof(payload)));
 }
 
-void Tick(bool league = true, bool rooms = false)
+void Tick(bool league = true, bool rooms = false, bool browsing = false, bool sendAllowed = true)
 {
 	clockMs += 1100;
-	SteamHubWatch(league, rooms);
+	SteamHubWatch(league, rooms, browsing, sendAllowed);
 	SteamHubTick();
 	if (listCall && InLobby(lobby, g_steam.me)) {
 		LobbyMatchList_t refresh = {};
@@ -359,7 +359,7 @@ void RoomBrowser()
 	Tick(false, true);
 	CHECK(SteamHubState(rooms).status == SteamHubStatus::Ready);
 	CHECK_EQ(SteamHubState(rooms).online, 1);
-	CHECK(SteamHubState().status == SteamHubStatus::Offline);
+	ExpectCounts(0, 0, 0);
 	CHECK(!SteamHubSend("fuera de la Liga"));
 	CHECK_EQ(cards[alice]["ls_queue"], std::string("rooms"));
 	const auto first = steamhub_impl::h;
@@ -383,6 +383,7 @@ void RoomBrowser()
 	};
 	deliver(1);
 	CHECK_EQ(int(SteamHubState(rooms).lines.size()), 1);
+	CHECK_EQ(SteamHubUnreadAfter(rooms, 0), 0);
 	CHECK(SteamHubState().lines.empty());
 	const auto second = steamhub_impl::h;
 
@@ -394,6 +395,7 @@ void RoomBrowser()
 	deliver(1);
 	const auto received = SteamHubState(rooms);
 	CHECK_EQ(int(received.lines.size()), 1);
+	CHECK_EQ(SteamHubUnreadAfter(rooms, 0), 1);
 	if (!received.lines.empty()) {
 		CHECK_EQ(received.lines.front().sender, bob);
 		CHECK_EQ(received.lines.front().text, std::string("¿Quién crea sala?"));
@@ -401,7 +403,8 @@ void RoomBrowser()
 	clockMs += 1100;
 	wire = "Lsolo Liga";
 	deliver(2);
-	CHECK(SteamHubState().lines.empty());
+	CHECK_EQ(int(SteamHubState().lines.size()), 1);
+	CHECK_EQ(SteamHubUnreadAfter(SteamHubChannel::League, 0), 1);
 	CHECK_EQ(int(SteamHubState(rooms).lines.size()), 1);
 
 	// Browsing while searching keeps League presence without enabling sends from the wrong field.
@@ -434,8 +437,9 @@ void RoomBrowser()
 	if (reply.lines.size() == 2) CHECK_EQ(reply.lines.back().text, exact);
 	Tick();
 	ExpectCounts(2, 0, 1);
-	CHECK(SteamHubState(rooms).status == SteamHubStatus::Offline && SteamHubState(rooms).lines.empty());
-	CHECK(!SteamHubSend("sala cerrada", rooms));
+	CHECK(SteamHubState(rooms).status == SteamHubStatus::Ready && SteamHubState(rooms).lines.size() == 2);
+	CHECK_EQ(SteamHubUnreadAfter(rooms, 0), 1);
+	CHECK(!SteamHubSend("sala oculta", rooms));
 	CHECK(SteamHubSend("¡Ya estoy en Liga!"));
 
 	steamhub_impl::h = waiting;
@@ -447,9 +451,13 @@ void RoomBrowser()
 	CHECK_EQ(SteamHubState(rooms).online, 1);
 	deliver(4);
 	const auto league = SteamHubState();
-	CHECK_EQ(int(league.lines.size()), 1);
-	if (!league.lines.empty()) CHECK_EQ(league.lines.front().text, std::string("¡Ya estoy en Liga!"));
-	CHECK(SteamHubState(rooms).lines.empty());
+	CHECK_EQ(int(league.lines.size()), 2);
+	if (league.lines.size() == 2) {
+		CHECK_EQ(league.lines.front().text, std::string("solo Liga"));
+		CHECK_EQ(league.lines.back().text, std::string("¡Ya estoy en Liga!"));
+		CHECK_EQ(SteamHubUnreadAfter(SteamHubChannel::League, league.lines.front().id), 1);
+	}
+	CHECK_EQ(int(SteamHubState(rooms).lines.size()), 1);
 	clockMs += 1100;
 	const std::vector<std::string> invalid = {"", "R", "Xhola", "L\t", "R\xff", std::string("Ra\0b", 4), "L" + std::string(241, 'a')};
 	uint32_t serial = 5;
@@ -457,8 +465,8 @@ void RoomBrowser()
 		wire = packet;
 		deliver(serial++);
 	}
-	CHECK_EQ(int(SteamHubState().lines.size()), 1);
-	CHECK(SteamHubState(rooms).lines.empty());
+	CHECK_EQ(int(SteamHubState().lines.size()), 2);
+	CHECK_EQ(int(SteamHubState(rooms).lines.size()), 1);
 	cards[bob]["ls_queue"] = "rooms+1v1junk";
 	Tick(false, true);
 	ExpectCounts(1, 0, 1);
@@ -477,16 +485,129 @@ void RoomBrowser()
 	ExpectCounts(1, 0, 0);
 	if (delayed) delayed();
 	CHECK_EQ(wire, before);
-	CHECK(SteamHubState(rooms).lines.empty());
+	CHECK_EQ(int(SteamHubState(rooms).lines.size()), 1);
 	Tick(false, true);
-	CHECK(SteamHubState().status == SteamHubStatus::Offline && SteamHubState().lines.empty());
-	CHECK(SteamHubState(rooms).status == SteamHubStatus::Ready && SteamHubState(rooms).lines.empty());
+	CHECK(SteamHubState().status == SteamHubStatus::Ready && SteamHubState().lines.size() == 2);
+	CHECK(SteamHubState(rooms).status == SteamHubStatus::Ready && SteamHubState(rooms).lines.size() == 1);
+	CHECK_EQ(SteamHubState(rooms).session, received.session);
+	CHECK_EQ(SteamHubState().session, league.session);
 	Tick(false);
 	CHECK(!InLobby(lobby, alice));
+	CHECK(SteamHubState().lines.empty() && SteamHubState(rooms).lines.empty());
+	CHECK_EQ(SteamHubUnreadAfter(rooms, 0), 0);
 	steamhub_impl::h = second;
 	g_steam.me = bob;
 	Tick(false);
 	CHECK(members.empty() && !SteamHubSend("fuera", rooms));
+}
+
+void BackgroundNavigation()
+{
+	constexpr auto rooms = SteamHubChannel::Rooms, league = SteamHubChannel::League;
+	steamhub_impl::h = {};
+	g_steam.me = alice;
+	queue = {};
+	Tick(false, false, true);
+	CreateHub();
+	ExpectCounts(0, 0, 0);
+	CHECK_EQ(SteamHubState(rooms).online, 0);
+	CHECK_EQ(cards[alice]["ls_queue"], std::string("browse"));
+	CHECK(!SteamHubSend("sin pestaña", rooms) && !SteamHubSend("sin pestaña", league));
+	const auto session = SteamHubState(rooms).session;
+	CHECK(session != 0);
+	members.push_back(bob);
+	cards[bob]["ls_queue"] = "browse";
+	author = bob;
+	LobbyChatMsg_t event = {};
+	event.m_ulSteamIDLobby = lobby;
+	event.m_ulSteamIDUser = bob;
+	event.m_eChatEntryType = k_EChatEntryTypeChatMsg;
+	for (int i = 1; i <= 63; ++i) {
+		Tick(false, false, true); // Other multiplayer pages, including multiple discovery refreshes.
+		for (char prefix : {'L', 'R'}) {
+			wire = prefix + std::to_string(i);
+			++event.m_iChatID;
+			SteamHubMessage(event);
+		}
+	}
+	CHECK_EQ(int(members.size()), 2);
+	ExpectCounts(0, 0, 0);
+	for (const auto channel : {rooms, league}) {
+		const auto view = SteamHubState(channel);
+		CHECK_EQ(int(view.lines.size()), 60);
+		CHECK_EQ(SteamHubUnreadAfter(channel, 0), 60);
+		CHECK_EQ(SteamHubUnreadAfter(channel, 61), 2);
+		CHECK_EQ(SteamHubUnreadAfter(channel, 63), 0);
+		if (!view.lines.empty()) {
+			CHECK_EQ(view.lines.front().text, std::string("4"));
+			CHECK_EQ(view.lines.back().text, std::string("63"));
+		}
+	}
+	Tick(false, true, true);
+	CHECK_EQ(SteamHubState(rooms).online, 1);
+	ExpectCounts(0, 0, 0);
+	Tick(true, false, true);
+	CHECK_EQ(SteamHubState(rooms).online, 0);
+	ExpectCounts(1, 0, 0);
+	CHECK_EQ(SteamHubState(rooms).session, session);
+	delayNext = true;
+	CHECK(SteamHubSend("no enviar"));
+	const auto previous = wire;
+	Tick(true, false, true, false);
+	ExpectCounts(1, 0, 0);
+	CHECK(!SteamHubSend("clasificación"));
+	Tick(true, false, true);
+	if (delayed) delayed();
+	CHECK_EQ(wire, previous);
+	delayNext = true;
+	CHECK(SteamHubSend("tampoco"));
+	queue.phase = SteamQueuePhase::Searching;
+	queue.queue = "1v1";
+	Tick(false, false, true);
+	if (delayed) delayed();
+	CHECK_EQ(wire, previous);
+	ExpectCounts(1, 1, 0);
+	CHECK(!SteamHubSend("oculto"));
+	CHECK_EQ(SteamHubUnreadAfter(rooms, 0), 60);
+	queue = {};
+	steamhub_impl::Retry(SteamHubStatus::Retry, true);
+	CHECK(SteamHubState(rooms).status == SteamHubStatus::Retry);
+	CHECK_EQ(SteamHubUnreadAfter(rooms, 0), 60);
+	clockMs += 5000;
+	Tick(false, false, true);
+	JoinHub();
+	CHECK_EQ(SteamHubState(rooms).session, session);
+	CHECK_EQ(SteamHubUnreadAfter(league, 0), 60);
+	SteamHubDisconnected();
+	CHECK(!InLobby(lobby, alice) && SteamHubState(rooms).lines.empty() && SteamHubState().lines.empty());
+	SteamHubConnected();
+	Tick(false, true, true);
+	JoinHub();
+	CHECK(SteamHubState(rooms).session != session);
+	wire = "Rnuevo";
+	++event.m_iChatID;
+	SteamHubMessage(event);
+	CHECK_EQ(SteamHubUnreadAfter(rooms, 63), 1);
+	SteamHubWatch(true, false, true, true);
+	CHECK(!SteamHubSend("oculto", rooms));
+	CHECK(SteamHubSend("borrador", league));
+	CHECK_EQ(wire, std::string("Lborrador"));
+	Search("1v1");
+	delayNext = true;
+	CHECK(SteamHubSend("caducado"));
+	clockMs += 13000;
+	if (delayed) delayed();
+	CHECK_EQ(wire, std::string("Lborrador"));
+	SteamHubTick();
+	ExpectCounts(1, 1, 0);
+	CHECK(SteamHubState(rooms).status == SteamHubStatus::Offline);
+	queue = {};
+	g_startedAt = 1;
+	Tick(false, false, true);
+	CHECK(!InLobby(lobby, alice) && SteamHubState(rooms).lines.empty());
+	g_startedAt = 0;
+	members.clear();
+	cards.clear();
 }
 
 void CancelledCallbacks()
@@ -572,6 +693,7 @@ int main()
 	hubtest::RoomBrowser();
 	hubtest::CancelledCallbacks();
 	hubtest::RefusedLobby();
+	hubtest::BackgroundNavigation();
 #endif
 	return test::Summary("steamleague_hub");
 }

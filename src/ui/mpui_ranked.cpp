@@ -1240,16 +1240,20 @@ void RecapNotice(const LeagueRankedView &v)
 	ModUiToast(missing.empty() ? record : record + " " + TrFmt("The vexillum needed %s.", {missing}));
 }
 
+void RefreshHubChatWatch()
+{
+	if (!SteamLeagueEnabled()) return;
+	const bool browsing = Browsing(g_s) && !InGame();
+	SteamHubWatch(browsing && g_s.view == kViewRanked, browsing && RoomsChatShown(g_s), browsing, browsing && HubChatVisible(g_s));
+}
+
 void RankedGameThreadTick()
 {
 	const DWORD now = GetTickCount();
 	if (now - g_auto.lastRead < 200) return;
 	g_auto.lastRead = now;
 	// This tick continues after the menu closes. The queue keeps its own presence while the player searches elsewhere.
-	if (SteamLeagueEnabled()) {
-		const bool browsing = Browsing(g_s) && !InGame();
-		SteamHubWatch(browsing && g_s.view == kViewRanked, browsing && RoomsChatShown(g_s));
-	}
+	RefreshHubChatWatch();
 	const LeagueRankedView v = LeagueRankedState();
 	// The screen keeps the room up to date only while it is open.
 	const bool matchLive = v.phase == LeagueRankedPhase::Ready || v.phase == LeagueRankedPhase::Playing;

@@ -26,19 +26,21 @@ struct Pending {
 };
 
 struct Audience {
-	bool league = false, rooms = false;
-	bool Any() const { return league || rooms; }
+	bool league = false, rooms = false, browsing = false;
+	bool Any() const { return league || rooms || browsing; }
 	bool Has(Channel channel) const { return channel == Channel::League ? league : channel == Channel::Rooms && rooms; }
+	bool Receives(Channel channel) const { return Has(channel) || (browsing && (channel == Channel::League || channel == Channel::Rooms)); }
 };
 
 struct Feed {
-	uint64_t serial = 0, lastQueued = 0, epoch = 0;
+	uint64_t serial = 0, lastQueued = 0, epoch = 0, session = 1;
 	std::map<uint64_t, uint64_t> lastReceived;
 	SteamHubView view;
 
 	void Close()
 	{
 		++epoch;
+		++session;
 		lastReceived.clear();
 		lastQueued = 0;
 		view = {};
@@ -54,12 +56,14 @@ struct Hub {
 	uint64_t listEpoch = 0, nextPoll = 0;
 	std::string queue;
 	std::deque<uint32_t> seen;
-	uint64_t publishedLobby = 0, watchUntil = 0;
+	uint64_t publishedLobby = 0, ownId = 0, watchUntil = 0;
+	bool sendAllowed = false;
 	Audience watching, active;
 	Status status = Status::Offline;
 	Feed league, rooms;
 
 	Feed &For(Channel channel) { return channel == Channel::League ? league : rooms; }
+	bool CanSend(Channel channel, uint64_t now) const { return sendAllowed && active.Receives(channel) && watching.Has(channel) && now < watchUntil; }
 };
 Hub h;
 std::mutex viewLock;
@@ -82,10 +86,10 @@ Audience Wanted(const SteamQueueView &q)
 
 void WatchChannels(Audience next)
 {
-	if (h.active.league == next.league && h.active.rooms == next.rooms) return;
+	if (h.active.league == next.league && h.active.rooms == next.rooms && h.active.browsing == next.browsing) return;
 	std::lock_guard<std::mutex> lock(viewLock);
-	if (!next.league) h.league.Close();
-	if (!next.rooms) h.rooms.Close();
+	if (!next.Receives(Channel::League) && h.active.Receives(Channel::League)) h.league.Close();
+	if (!next.Receives(Channel::Rooms) && h.active.Receives(Channel::Rooms)) h.rooms.Close();
 	if (h.status == Status::Offline) h.status = Status::Connecting;
 	h.active = next;
 	h.nextCount = 0;
@@ -102,6 +106,7 @@ void Drop(Status status)
 	h.status = status;
 	h.league.view.online = h.league.view.duels = h.league.view.teams = h.rooms.view.online = 0;
 	if (status == Status::Offline) {
+		h.ownId = 0;
 		h.active = {};
 		h.league.Close();
 		h.rooms.Close();
@@ -172,9 +177,9 @@ void Count(const SteamQueueView &q)
 {
 	const uint64_t now = GetTickCount64();
 	// Share one invisible lobby so a player can browse rooms while the second slot is used by matchmaking.
-	// A single member value changes both subscriptions and the search mode atomically.
+	// Browsing a different page is a listener only. Older clients also ignore unrecognised presence values.
 	const bool searching = q.phase == SteamQueuePhase::Searching && (q.queue == "1v1" || q.queue == "2v2");
-	std::string mode = searching ? q.queue : "idle";
+	std::string mode = searching ? q.queue : h.active.league ? "idle" : "browse";
 	if (h.active.rooms) mode = h.active.league ? "rooms+" + mode : "rooms";
 	if (mode != h.queue) {
 		h.queue = mode;
@@ -206,6 +211,7 @@ void Count(const SteamQueueView &q)
 	if (!own || !IsHub(h.lobby)) return Retry(Status::Retry, true);
 	std::lock_guard<std::mutex> lock(viewLock);
 	h.publishedLobby = h.lobby;
+	h.ownId = g_steam.me;
 	h.status = Status::Ready;
 	h.league.view.online = online;
 	h.league.view.duels = duels;
@@ -233,14 +239,16 @@ void Enter(uint64_t id, bool created)
 
 }
 
-void SteamHubWatch(bool league, bool rooms)
+void SteamHubWatch(bool league, bool rooms, bool browsing, bool sendAllowed)
 {
 	using namespace steamhub_impl;
 	std::lock_guard<std::mutex> lock(viewLock);
 	const auto now = GetTickCount64();
-	if (league != h.watching.league || now >= h.watchUntil) ++h.league.epoch;
-	if (rooms != h.watching.rooms || now >= h.watchUntil) ++h.rooms.epoch;
-	h.watching = {league, rooms};
+	const bool fieldChanged = sendAllowed != h.sendAllowed || now >= h.watchUntil;
+	if (league != h.watching.league || fieldChanged) ++h.league.epoch;
+	if (rooms != h.watching.rooms || fieldChanged) ++h.rooms.epoch;
+	h.sendAllowed = sendAllowed;
+	h.watching = {league, rooms, browsing || league || rooms};
 	h.watchUntil = now + 12000;
 }
 
@@ -248,10 +256,25 @@ SteamHubView SteamHubState(SteamHubChannel channel)
 {
 	using namespace steamhub_impl;
 	std::lock_guard<std::mutex> lock(viewLock);
-	if (!h.active.Has(channel)) return {};
-	auto snapshot = h.For(channel).view;
+	if (!h.active.Receives(channel)) return {};
+	const auto &feed = h.For(channel);
+	auto snapshot = feed.view;
 	snapshot.status = h.status;
+	snapshot.session = feed.session;
 	return snapshot;
+}
+
+int SteamHubUnreadAfter(SteamHubChannel channel, uint64_t readThrough)
+{
+	using namespace steamhub_impl;
+	std::lock_guard<std::mutex> lock(viewLock);
+	if (!h.active.Receives(channel)) return 0;
+	const auto &lines = h.For(channel).view.lines;
+	int unread = 0;
+	for (auto it = lines.rbegin(); it != lines.rend() && it->id > readThrough; ++it) {
+		if (it->sender != h.ownId) ++unread;
+	}
+	return unread;
 }
 
 bool SteamHubSend(const std::string &text, SteamHubChannel channel)
@@ -263,7 +286,7 @@ bool SteamHubSend(const std::string &text, SteamHubChannel channel)
 	{
 		std::lock_guard<std::mutex> lock(viewLock);
 		const auto now = GetTickCount64();
-		if (!h.active.Has(channel) || !h.watching.Has(channel) || now >= h.watchUntil) return false;
+		if (!h.CanSend(channel, now)) return false;
 		target = h.publishedLobby;
 		auto &feed = h.For(channel);
 		if (!target || (feed.lastQueued && now - feed.lastQueued < steamhub::kSendIntervalMs)) return false;
@@ -274,8 +297,8 @@ bool SteamHubSend(const std::string &text, SteamHubChannel channel)
 		if (!Wanted(SteamQueueState()).Has(channel)) return;
 		{
 			std::lock_guard<std::mutex> lock(viewLock);
-			// A search can keep League presence active after the player switches to Rooms.
-			if (h.For(channel).epoch != epoch) return;
+			// Presence can stay active on a ranking page without the chat field.
+			if (!h.CanSend(channel, GetTickCount64()) || h.For(channel).epoch != epoch) return;
 		}
 		const std::string wire = (channel == Channel::League ? 'L' : 'R') + clean;
 		// Steam echoes successful sends through the same callback as every other member.
@@ -316,7 +339,7 @@ void SteamHubMessage(const LobbyChatMsg_t &msg)
 	if (h.seen.size() >= 60) h.seen.pop_front();
 	h.seen.push_back(msg.m_iChatID);
 	const Channel channel = body[0] == 'L' ? Channel::League : Channel::Rooms;
-	if (!h.active.Has(channel) || !Wanted(SteamQueueState()).Has(channel)) return;
+	if (!h.active.Receives(channel) || !Wanted(SteamQueueState()).Receives(channel)) return;
 	if (g_steam.friends && S.SteamAPI_ISteamFriends_HasFriend &&
 		S.SteamAPI_ISteamFriends_HasFriend(g_steam.friends, id, k_EFriendFlagBlocked | k_EFriendFlagIgnored | k_EFriendFlagIgnoredFriend)) return;
 	SYSTEMTIME now;

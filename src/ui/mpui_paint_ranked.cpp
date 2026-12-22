@@ -1182,8 +1182,8 @@ void PaintHubChat(Painter &p, const State &st, const SteamHubView &hub, int card
 	std::vector<OnlineChatLine> lines;
 	lines.reserve(hub.lines.size());
 	for (const auto &line : hub.lines) lines.push_back({line.sender, line.name, line.text, line.minute});
-	const uint32_t serial = hub.lines.empty() ? 0u : static_cast<uint32_t>(hub.lines.back().id);
-	PaintChatLog(p, st, x - 8, logY, w + 16, logH, lines, HubChatLogId(st), serial);
+	const uint64_t serial = hub.lines.empty() ? 0 : hub.lines.back().id;
+	PaintChatLog(p, st, x - 8, logY, w + 16, logH, lines, HubChatLogId(st), serial, hub.session);
 	if (lines.empty()) {
 		std::string empty;
 		if (ready) empty = Tr("No messages yet");
