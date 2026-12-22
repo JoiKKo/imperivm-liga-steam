@@ -106,7 +106,7 @@ extern const TrRow kTrRows[] = {
 	{"Health bars", "Barras de vida", "Barre della salute"},
 	{"with Ctrl, changes which ones are shown", "con Ctrl, cambia cuáles se ven", "con Ctrl, cambia quali si vedono"},
 	{"See through buildings and trees", "Ver a través de edificios y árboles", "Vedi attraverso edifici e alberi"},
-	{"while held down", "mientras se mantiene pulsada", "finché lo tieni premuto"},
+	{"Hold to spot wildlife on the overview map.", "Mantén para ver la fauna en el mapa cenital.", "Tieni premuto per vedere la fauna dall’alto."},
 	{"Switch the info panel tab", "Cambiar la pestaña del panel de información", "Cambia la scheda del pannello informazioni"},
 	{"Whole map", "Mapa entero", "Mappa intera"},
 	{"Performance panel", "Panel de rendimiento", "Pannello prestazioni"},

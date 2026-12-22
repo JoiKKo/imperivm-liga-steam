@@ -27,7 +27,7 @@
 // (a health bar), the ellipse inscribed in it, a projected pixel wide (a ring), or the notches of a bar's stamina, three pixels each.
 enum : uint8_t {
 	kSpriteIndexed = 0, kSpriteShadow = 1, kSpriteAlpha = 2, kSpriteRgb = 3, kSpriteLighten = 4, kSpriteDarken = 5, kSpriteFill = 6, kSpriteRing = 7,
-	kSpriteNotches = 8
+	kSpriteNotches = 8, kSpriteTracks = 9
 };
 
 // An instance of the presenter's pass, 40 bytes as its vertex stream reads them: on the projected rectangle (x, y, w, h), the cell at
@@ -36,8 +36,9 @@ struct WorldSprite {
 	float x = 0, y = 0, w = 0, h = 0;
 	uint16_t cellX = 0, cellY = 0, page = 0, palette = 0;
 	// How the texels are (kWorldTexels...), and the one that shows nothing.
-	uint8_t kind = kSpriteFill, texels = 0, clear = 0, hd = 0;
-	// R, G, B, A bytes.
+	// Bit 0 of detail selects an HD plane. The high bits hold the wildlife enlargement in percent.
+	uint8_t kind = kSpriteFill, texels = 0, clear = 0, detail = 0;
+	// R, G, B, A bytes. Wildlife layers use the first two for their offsets from the feet, biased by 128.
 	uint32_t color = 0xffffffffu;
 	float alpha = 1;
 	// From here to where it was in the scene before (WorldScene::serial less one), when it moved.
@@ -96,6 +97,7 @@ struct WorldScene {
 	std::vector<WorldMarker> markers;
 	std::vector<WorldSprite> armies;
 	std::vector<WorldIcon> icons;
+	bool tracking = false;
 	uint64_t fogEpoch = 0;
 	bool lostSight = false;
 	std::shared_ptr<const WorldFogGrid> explored;

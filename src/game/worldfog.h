@@ -104,8 +104,10 @@ std::shared_ptr<const WorldFogGrid> WorldFogExplored();
 void WorldFogForget();
 
 // Exploration alone only reveals neutral wildlife. A cached sprite is never evidence of sight.
-inline bool WorldUnitVisible(bool fog, bool shared, bool inSight, bool wildlife, bool explored)
+inline bool WorldUnitVisible(bool fog, bool shared, bool inSight, bool wildlife, bool explored, bool groundHidden = false)
 {
+	// CVXFog can hide a nearby visual even when the animal's tile is already explored.
+	if (groundHidden) return fog && !shared && wildlife && explored;
 	return !fog || shared || inSight || (wildlife && explored);
 }
 

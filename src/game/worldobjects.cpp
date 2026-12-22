@@ -25,6 +25,7 @@
 #include "game/healthbars.h"
 #include "game/povfog.h"
 #include "game/worldsprites.h"
+#include "game/worldwildlife.h"
 
 namespace {
 typedef unsigned char(__fastcall *IsExplored_t)(void *exploration, void *edx, unsigned *point, unsigned player);
@@ -524,7 +525,9 @@ bool WalkCells(const Context &c, std::vector<char *> &out, size_t most)
 
 // What the game asks of an object's class by name (CVXScriptClass::IsKindOfName), once a class.
 struct ClassKind {
-	bool animal = false, military = false, waterSteps = false;
+	bool military = false, waterSteps = false;
+	WorldAnimalSight animal;
+	Wildlife wildlife = Wildlife::None;
 	// Whose it is shows from afar: what fights, the priests (BaseMage, which the game has among the peaceful) and the beasts a player
 	// summons. Not the sentries on the walls: they are the settlement's, which has its own outline.
 	bool army = false;
@@ -619,10 +622,15 @@ bool AskClass(const char *cls, ClassKind &k)
 	++g_crashLogQuiet;
 	__try {
 		const IsKindOf_t is = reinterpret_cast<IsKindOf_t>(addr::kIsKindOfName);
-		k.animal = is(const_cast<char *>(cls), nullptr, "Animal") != 0;
+		k.animal.ambient = is(const_cast<char *>(cls), nullptr, "Animal") != 0;
 		k.military = is(const_cast<char *>(cls), nullptr, "Military") != 0;
 		const auto isA = [&](const char *name) { return is(const_cast<char *>(cls), nullptr, name) != 0; };
-		k.army = (k.military && !isA("Sentry")) || isA("BaseMage") || isA("BaseAnimal");
+		const bool beast = isA("BaseAnimal");
+		k.army = (k.military && !isA("Sentry")) || isA("BaseMage") || beast;
+		if (beast) {
+			k.wildlife = WorldWildlifeKind(isA);
+			k.animal.wild = WorldMapAnimal(k.wildlife, isA);
+		}
 		k.waterSteps = is(const_cast<char *>(cls), nullptr, "Watersteps") != 0;
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER) {
@@ -975,15 +983,16 @@ int ReadObject(const Context &c, char *obj, const ObjectKind &kind, const float 
 					o.neutral = layout::IsNobody(owner, id);
 				}
 			}
+			o.visualHidden = o.visual && Field<int>(vis, kVisHidden) != 0;
+			// CVXFog may leave a hidden visual frozen or transparent. Rebuild wildlife from its entity after the exploration check.
+			if (o.visualHidden && o.entity && o.neutral && (o.flags & kFlagUnit)) o.visual = false;
 			// The classic map needs the same interpolated position and owner but never draws our layers.
 			const int flatY = (wy * 0xb5) >> 8;
 			if (!nearby) {
-				o.visualHidden = o.visual && Field<int>(vis, kVisHidden) != 0;
 				r = 1;
 			}
 			else if (o.visual) {
 				o.nearby = true;
-				o.visualHidden = Field<int>(vis, kVisHidden) != 0;
 				Frame &f = o.frame;
 				f.entity = Field<const char *>(vis, kVisEntity);
 				f.state = Field<int>(vis, kVisState);
@@ -1325,7 +1334,7 @@ int PlaceLayer(const Layer &l, int x, int y, bool want, WorldSprite &s)
 	s.palette = 0;
 	s.texels = cell.texels;
 	s.clear = cell.clear;
-	s.hd = cell.hd ? 1 : 0;
+	s.detail = cell.hd ? 1 : 0;
 	s.color = 0xff000000u;
 	s.alpha = static_cast<float>(std::clamp(l.alpha, 0, 100)) / 100.0f;
 	if (cell.texels == kWorldTexelsMask || l.cell.mode == kModeShadow) {
@@ -1548,23 +1557,26 @@ void LookDecor(const Context &c, int kind, uint64_t serial)
 // IsObjectHiddenByFog 00605e10): never the listeners of the map's scripts nor what hides from it; a unit while the fog hides units only in
 // sight (or of an owner that shares its own), neutral wildlife also wherever explored; shots and the steps in the water in sight; the rest
 // always (what is not explored is black over it).
-bool Visible(const Context &c, const ClassKind &kind, const Obj &o)
+bool Visible(const Context &c, const ClassKind &kind, const Obj &o, bool strategic = false)
 {
 	if (o.flags & kFlagScripted) return false;
 	const bool shared = o.script ? o.shared : (o.flags & c.viewerMask) != 0;
 	if ((o.flags & kFlagInvisible) && !shared) return false;
 	if (o.flags & (kFlagUnit | kFlagHero)) {
-		const bool wildlife = o.neutral && kind.animal && !kind.military;
-		const bool known = wildlife && c.vision && !o.inSight && Quietly([&] { return Explored(c, o.wx, o.wy); }) > 0;
-		return WorldUnitVisible(c.vision, o.shared, o.inSight, wildlife, known);
+		const bool wildlife = o.neutral && !kind.military && o.health > 0 && !(o.flags & (kFlagHero | kFlagInvisible)) &&
+			kind.animal.InFog(strategic, o.visualHidden);
+		const bool known = wildlife && c.vision && (!o.inSight || o.visualHidden) && Quietly([&] { return Explored(c, o.wx, o.wy); }) > 0;
+		return WorldUnitVisible(c.vision, o.shared, o.inSight, wildlife, known, o.visualHidden);
 	}
+	if (o.visualHidden) return false;
 	if (!c.vision) return true;
 	if (o.shot || kind.waterSteps) return o.inSight;
 	// As CVXFeedback::OnTimer 005181b0 hides it with the visual of what it is over.
 	if (o.follows) {
 		const auto it = std::find_if(g_objs.begin(), g_objs.end(), [&](const Obj *x) { return x->ptr == o.follows; });
 		if (it == g_objs.end() || (*it)->held || (*it)->follows) return false;
-		return !(*it)->visualHidden && Visible(c, ClassOf((*it)->cls), **it);
+		if (!(*it)->shared && !(*it)->inSight && ((*it)->flags & (kFlagUnit | kFlagHero))) return false;
+		return Visible(c, ClassOf((*it)->cls), **it, strategic);
 	}
 	return true;
 }
@@ -2215,9 +2227,9 @@ bool WorldClassicUnitVisible(char *obj)
 	const auto &c = g_classic.context;
 	if (!g_classic.active || c.map != *reinterpret_cast<char **>(addr::kMap) || c.game != *reinterpret_cast<char **>(addr::kGame)) return true;
 	Obj o;
-	if (!obj || ReadObject(c, obj, KindOf(obj), nullptr, false, o) <= 0 || o.held || o.visualHidden) return false;
+	if (!obj || ReadObject(c, obj, KindOf(obj), nullptr, false, o) <= 0 || o.held) return false;
 	if (!o.shared) o.inSight = WorldFogClassicCanSee(o.wx, o.wy, g_classic.eyes);
-	return Visible(c, ClassOf(o.cls), o);
+	return Visible(c, ClassOf(o.cls), o, true);
 }
 
 std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float overviewZoom, bool owners, const WorldFogView &fog)
@@ -2320,6 +2332,7 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 	std::copy(view, view + 4, scene->view);
 	scene->fogEpoch = WorldFogEpoch();
 	scene->explored = WorldFogExplored();
+	scene->tracking = fog.overview && c.xray;
 	if (overview && owners) {
 		RefreshOutlines(c, overviewZoom);
 		scene->markers = g_outlines;
@@ -2331,13 +2344,12 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 	// `alone`: in the game's thread, which may look for the object an effect follows.
 	const auto look = [&](Obj &o, const ClassKind *kind, Layer *room, std::vector<Layer> &out, Looked &l, bool alone) {
 		l.look = Look::kNothing;
-		if (o.held || !o.nearby || o.visualHidden) return;
+		if (o.held || !o.nearby || (o.visualHidden && !(o.neutral && (o.flags & kFlagUnit)))) return;
 		if (!kind || (o.follows && !alone)) {
 			l.look = Look::kLater;
 			return;
 		}
-		// The native view already carries CVXFog's answer. At lower zoom use the same test for objects outside it.
-		if (!Visible(c, *kind, o)) return;
+		if (!Visible(c, *kind, o, fog.overview)) return;
 		if (!o.visual && !OwnLook(c, *kind, o)) {
 			l.look = Look::kFault;
 			return;
@@ -2434,12 +2446,27 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 		}
 		const size_t shapes = g_items.size();
 		stored.drawn = first < shapes;
-		// Its selection ring among the rest as the game sorts it, its health bar over everything.
-		if (o.ringColor != -1) {
+		if (stored.drawn && o.neutral && o.health > 0 && (o.flags & kFlagUnit) && (fog.overview || fog.z < kWildlifeFromZ)) {
+			const Wildlife kind = ClassOf(o.cls).wildlife;
+			const bool enhanced = WorldWildlifeLayers(&g_items[first], shapes - first, f.px, f.py, kind);
+			if (enhanced && scene->tracking) {
+				WorldSprite tracks;
+				tracks.kind = kSpriteTracks;
+				tracks.x = static_cast<float>(f.px);
+				tracks.y = static_cast<float>(f.py);
+				tracks.w = 14;
+				tracks.h = 10;
+				tracks.clear = kind == Wildlife::Deer ? 1 : 0;
+				push(SortKey(kPadZ + 1, f.px, f.py), tracks);
+			}
+		}
+		// Seeing wildlife in the fog does not grant live combat information.
+		const bool fogOnly = c.vision && (!o.inSight || o.visualHidden) && !o.shared && (o.flags & kFlagUnit);
+		if (!fogOnly && o.ringColor != -1) {
 			WorldSprite ring;
 			if (PlaceRing(o, ring)) push(SortKey(o.ringZ, f.px, f.py), ring);
 		}
-		if (o.bar) {
+		if (!fogOnly && o.bar) {
 			uint64_t key = SortKey(32767, f.px, f.py);
 			DrawBar(o, [&](const WorldSprite &s) { push(key, s); });
 		}

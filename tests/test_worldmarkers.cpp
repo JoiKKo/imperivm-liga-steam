@@ -4,6 +4,8 @@
 #define NOMINMAX
 #include "check.h"
 
+#include <cstring>
+
 #include "game/classicfog.h"
 #include "game/supplyroutes.h"
 #include "game/unitroutes.h"
@@ -11,7 +13,89 @@
 #include "game/worldfog.h"
 #include "game/worldmarkers.h"
 #include "game/worldobjects.h"
+#include "game/worldwildlife.h"
 #include "game/worldzoom.h"
+
+static void CheckWildlife()
+{
+	const auto species = [](const char *base, const char *child = "") {
+		return WorldWildlifeKind([&](const char *name) { return !strcmp(base, name) || !strcmp(child, name); });
+	};
+	CHECK(species("Animal", "Deer") == Wildlife::Deer);
+	CHECK(species("WolfUnit", "Wolf") == Wildlife::Wolf);
+	CHECK(species("WolfUnit", "WolfSummoned") == Wildlife::None);
+	CHECK(species("BearUnit", "Bear") == Wildlife::Bear);
+	for (const char *lion : {"LionM", "LionF", "LionMUnit", "LionFUnit"}) CHECK(species(lion) == Wildlife::Lion);
+	CHECK(species("TTeutonWolf") == Wildlife::None);
+	CHECK(species("BaseAnimal") == Wildlife::None);
+	CHECK(WorldWildlifeStrength(0.108f) == 1 && WorldWildlifeStrength(0.2f) == 1);
+	CHECK(std::abs(WorldWildlifeStrength(0.35f) - 0.5f) < 0.0001f);
+	CHECK(WorldWildlifeStrength(0.5f) == 0 && WorldWildlifeStrength(1.0f) == 0 && WorldWildlifeStrength(2.0f) == 0);
+
+	WorldSprite layers[3];
+	layers[0].kind = kSpriteShadow;
+	layers[0].x = 980;
+	layers[0].y = 798;
+	layers[1].kind = kSpriteIndexed;
+	layers[1].x = 960;
+	layers[1].y = 746;
+	layers[1].detail = 1;
+	layers[2].kind = kSpriteRing;
+	CHECK(!WorldWildlifeLayers(layers, 1, 1000, 800, Wildlife::Wolf));
+	CHECK(!WorldWildlifeLayers(layers, 3, 1000, 800, Wildlife::None));
+	CHECK(!WorldWildlifeLayers(layers, 3, 1100, 800, Wildlife::Deer));
+	layers[1].alpha = 0;
+	CHECK(!WorldWildlifeLayers(layers, 3, 1000, 800, Wildlife::Deer));
+	CHECK(layers[0].detail == 0 && layers[1].detail == 1);
+	layers[1].alpha = 1;
+	CHECK(WorldWildlifeLayers(layers, 3, 1000, 800, Wildlife::Deer));
+	CHECK(layers[0].detail == 120 && layers[1].detail == 121);
+	CHECK(layers[2].detail == 0 && layers[2].color == 0xffffffffu);
+	for (int i = 0; i < 2; ++i) {
+		const WorldSprite &s = layers[i];
+		CHECK(s.x - static_cast<int>(s.color & 255) + 128 == 1000);
+		CHECK(s.y - static_cast<int>((s.color >> 8) & 255) + 128 == 800);
+	}
+}
+
+static void CheckMapWildlife()
+{
+	const auto onMap = [](const char *base, const char *child = "") {
+		const auto isA = [&](const char *name) { return !strcmp(base, name) || !strcmp(child, name); };
+		return WorldMapAnimal(WorldWildlifeKind(isA), isA);
+	};
+	for (const char *name : {"Deer", "WolfUnit", "BearUnit", "LionM", "LionF", "LionMUnit", "LionFUnit",
+		"BoarUnit", "WildHorse", "Crow", "Eagle"}) CHECK(onMap(name));
+	CHECK(onMap("WolfUnit", "Wolf"));
+	CHECK(onMap("BearUnit", "Bear"));
+	CHECK(onMap("BoarUnit", "Boar"));
+	CHECK(!onMap("WolfUnit", "WolfSummoned"));
+	CHECK(!onMap("Eagle", "EagleSummoned"));
+	for (const char *name : {"Fish", "Hen", "GGhost", "TTeutonWolf", "Military", "BaseAnimal"}) CHECK(!onMap(name));
+}
+
+static void CheckWildlifeFog()
+{
+	for (const char *name : {"Deer", "WolfUnit", "BearUnit", "LionM", "LionF", "LionMUnit", "LionFUnit", "BoarUnit"}) {
+		const auto isA = [&](const char *type) { return !strcmp(type, name); };
+		const WorldAnimalSight animal{WorldMapAnimal(WorldWildlifeKind(isA), isA), isA("Deer")};
+		for (bool overview : {false, true}) {
+			for (bool hidden : {false, true}) {
+				const bool wildlife = animal.InFog(overview, hidden);
+				CHECK(WorldUnitVisible(true, false, false, wildlife, true, hidden));
+				CHECK(!WorldUnitVisible(true, false, false, wildlife, false, hidden));
+				CHECK(WorldUnitVisible(true, false, true, wildlife, true, hidden));
+				CHECK(WorldUnitVisible(true, false, true, wildlife, false, hidden) == !hidden);
+				CHECK(!WorldUnitVisible(true, false, false, false, true, hidden));
+			}
+		}
+	}
+	const WorldAnimalSight ambient{false, true};
+	CHECK(ambient.InFog(false, false));
+	CHECK(!ambient.InFog(false, true));
+	CHECK(!ambient.InFog(true, false));
+	CHECK(!WorldAnimalSight{}.InFog(false, false));
+}
 
 static void CheckArmyColors()
 {
@@ -108,6 +192,10 @@ static void CheckUnitSight()
 		CHECK(WorldUnitVisible(true, true, false, false, explored));
 		CHECK(WorldUnitVisible(false, false, false, false, explored));
 		CHECK(WorldUnitVisible(true, false, false, true, explored) == explored);
+		CHECK(WorldUnitVisible(true, false, false, true, explored, true) == explored);
+		CHECK(!WorldUnitVisible(true, false, false, false, explored, true));
+		CHECK(!WorldUnitVisible(true, false, true, false, explored, true));
+		CHECK(!WorldUnitVisible(false, false, false, true, explored, true));
 	}
 }
 
@@ -353,6 +441,9 @@ static void CheckCaveRoutes()
 
 int main()
 {
+	CheckWildlife();
+	CheckMapWildlife();
+	CheckWildlifeFog();
 	CheckArmyColors();
 	CheckTradeRoutes();
 	CheckHunger();
