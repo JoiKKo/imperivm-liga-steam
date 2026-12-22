@@ -31,6 +31,8 @@ bool RejoinBusy();
 // seconds since 1970, the room's "t0"): the list does not offer to go back to it. A later game of the same host is offered again.
 bool RejoinRefusedSince(uint64_t host, long long started);
 bool RejoinReloading();
+// The host's active seats plus the returning player, only while constructing the new network.
+unsigned RejoinReloadMask();
 // This computer is bringing a player who dropped back into its game.
 bool RejoinHosting();
 

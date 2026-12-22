@@ -359,6 +359,7 @@ bool ApplyTurnOrders(char *t, const turns::Frame &frame);
 void GuardTurnFlush(void *pump, bool &handled);
 void TurnInstall(bool ready);
 void TurnReset();
+bool TurnControlsTransport();
 bool TurnBeforeAdvance(char *transport);
 void TurnAfterAdvance(char *transport);
 void TurnRecordState(const SyncSnapshot &state);

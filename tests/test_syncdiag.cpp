@@ -118,7 +118,7 @@ void TheSignatureNamesWhatDiffers()
 	in.crashFixSites = 5;
 	in.rejoinHooks = in.dropHooks = true;
 	const std::string a = SimSignatureText(in);
-	CHECK_EQ(a, std::string("nt=120.500.70.50,pf=1,ai=1,it=0,cf=5,rj=1,nd=1"));
+	CHECK_EQ(a, std::string("nt=120.500.70.50,pf=1,ai=1,it=0,cf=5,rj=2,nd=1"));
 	CHECK_EQ(SimSignatureDiff(a, a), std::string());
 	SimInputs other = in;
 	other.newPf = 0;

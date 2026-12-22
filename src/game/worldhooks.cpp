@@ -23,6 +23,7 @@
 #include "game/gamehook.h"
 #include "game/gamelayout.h"
 #include "game/loadcurtain.h"
+#include "game/visualstate.h"
 #include "game/worldzoom.h"
 #include "hooks/codepatch.h"
 
@@ -64,6 +65,7 @@ DarkFrame_t g_origDarkFrame = nullptr;
 DarkenRect_t g_origDarkenRect = nullptr;
 PauseBackground_t g_origPauseBackground = nullptr;
 FeedbackSetPosition_t g_origFeedbackSetPosition = nullptr;
+visualstate::SetState g_origSetState = nullptr;
 MapDtor_t g_origMapDtor = nullptr;
 NoticeRect_t g_origNoticeRect = nullptr;
 NoticeDraw_t g_origNoticeDraw = nullptr;
@@ -549,6 +551,11 @@ std::mutex g_boxLock;
 bool g_boxOn = false;
 int g_box[4] = {};
 
+void __fastcall HookSetState(void *visual, void *edx, int state, int direction, const int *point)
+{
+	visualstate::Apply(g_origSetState, visual, edx, state, direction, point);
+}
+
 // An effect made by its class's name (the smoke and the blast of a catapult's stone) is born at (100, 100) with its animation about to
 // start from there, and is then taken to its place. The game starts it again from that place only when it has a visual: one out of the
 // game's view went back to (100, 100) when its animation began, and the far view showed all of them in the corner of the map.
@@ -584,6 +591,7 @@ void InstallWorldHooks(bool knownExe)
 	ok = Hook(addr::kDarkFrameDraw, &HookDarkFrame, &g_origDarkFrame, "CUIDarkFrame::Draw") && ok;
 	ok = Hook(addr::kDarkenRect, &HookDarkenRect, &g_origDarkenRect, "DarkenRectRgb555") && ok;
 	ok = Hook(addr::kPauseMenuBackground, &HookPauseBackground, &g_origPauseBackground, "CVXUIPauseMenu::DrawBackground") && ok;
+	Hook(addr::kVisibleEntitySetState, &HookSetState, &g_origSetState, "CVXVisibleEntity::SetState");
 	Hook(addr::kFeedbackSetPosition, &HookFeedbackSetPosition, &g_origFeedbackSetPosition, "CVXFeedback::SetPosition");
 	Hook(addr::kNotificationMsgUpdateRect, &HookNoticeRect, &g_origNoticeRect, "CNotificationMsg::UpdateRect");
 	Hook(addr::kNotificationMsgDrawAt, &HookNoticeDraw, &g_origNoticeDraw, "CNotificationMsg::DrawAt");

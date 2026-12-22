@@ -4,7 +4,10 @@
 #define NOMINMAX
 #include <windows.h>
 #include <algorithm>
+#include <cstdint>
+#include <vector>
 #include "MinHook.h"
+#include "core/leagueseats.h"
 #include "core/log.h"
 #include "i18n/tr.h"
 #include "core/framefreeze.h"
@@ -12,6 +15,7 @@
 #include "mods/modoptions.h"
 #include "net/mpsave.h"
 #include "net/steamnet.h"
+#include "net/transportstart.h"
 #include "addr/state.h"
 
 #include "net/rejoin_internal.h"
@@ -74,14 +78,6 @@ const char *TimeoutReason(int phase)
 	}
 }
 
-bool InRoom(uint64_t peer)
-{
-	for (const OnlineMember &m : SteamCurrentRoom().members) {
-		if (m.id == peer) return true;
-	}
-	return false;
-}
-
 bool FromRoomOwner(uint64_t peer)
 {
 	for (const OnlineMember &m : SteamCurrentRoom().members) {
@@ -98,15 +94,17 @@ int MyNumber()
 	return 0;
 }
 
+unsigned ActiveSeats(const WireState &w)
+{
+	return transportstart::ReloadMask(w.mask, w.hostIndex, w.slot);
+}
+
 int MySlot(const WireState &w)
 {
 	const int k = MyNumber();
 	if (k <= 0) return -1;
-	const uint32_t host = 0x7f4d0000u | static_cast<uint32_t>(k);
-	const uint32_t net = (static_cast<uint32_t>(k) << 24) | 0x00004d7fu;
 	for (int i = 0; i < 8; i++) {
-		const uint32_t ip = w.multi[4 + i];
-		if (ip == host || ip == net) return i;
+		if ((ActiveSeats(w) & (1u << i)) && RoomNumberOfAddress(w.multi[4 + i]) == k) return i;
 	}
 	return -1;
 }
@@ -117,7 +115,8 @@ std::string CheckReceived()
 	memcpy(&g_reload.wire, g_reload.wireRaw.data(), sizeof(WireState));
 	uint64_t blobs = 0;
 	for (uint32_t b : g_reload.wire.blob) blobs += b;
-	if (g_reload.wire.magic != kWireMagic || sizeof(WireState) + blobs + g_reload.wire.settingsSize > g_reload.wireRaw.size()) {
+	if (g_reload.wire.magic != kWireMagic || !ActiveSeats(g_reload.wire) ||
+		sizeof(WireState) + blobs + g_reload.wire.settingsSize > g_reload.wireRaw.size()) {
 		return "corrupted state";
 	}
 	if (g_reload.save.size() != g_reload.wire.saveSize) return "incomplete save";
@@ -137,21 +136,16 @@ void Finish()
 
 void WaitAcksTick()
 {
-	if (InRoom(g_reload.returningId)) {
-		g_reload.goneSince = 0;
+	// Everyone already has the same roster. A departure, even after an acknowledgement, invalidates that save.
+	const auto room = SteamCurrentRoom();
+	if (!room.owner) return ReloadCancel("the host is no longer in that game", false);
+	for (uint64_t p : g_reload.peers) {
+		if (std::any_of(room.members.begin(), room.members.end(), [p](const OnlineMember &m) { return m.id == p; })) continue;
+		if (!g_reload.goneSince) g_reload.goneSince = GetTickCount();
+		if (GetTickCount() - g_reload.goneSince > kGoneMs) return ReloadCancel("left the room (their game closed)", false);
+		return;
 	}
-	else if (!g_reload.goneSince) {
-		g_reload.goneSince = GetTickCount();
-	}
-	else if (GetTickCount() - g_reload.goneSince > kGoneMs) {
-		return ReloadCancel("left the room (their game closed)", false);
-	}
-	for (uint64_t p : std::vector<uint64_t>(g_reload.waiting)) {
-		if (p == g_reload.returningId || InRoom(p)) continue;
-		LogI("rejoin", "reload: %llu left the room; not waiting for them", static_cast<unsigned long long>(p));
-		Forget(g_reload.waiting, p);
-		Forget(g_reload.peers, p);
-	}
+	g_reload.goneSince = 0;
 	if (!g_reload.waiting.empty()) return;
 	for (uint64_t p : g_reload.peers) SteamRejoinSend(p, kRjReloadGo, "");
 	Arm(kRQuit, kQuitMs);
@@ -234,7 +228,16 @@ void ReloadBroadcast(const std::string &save, const std::string &cams, const std
 {
 	const std::string state = BuildState(save);
 	g_reload = ReloadState();
-	g_reload.peers = OtherMembers();
+	g_reload.wireRaw = state;
+	memcpy(&g_reload.wire, state.data(), sizeof(WireState));
+	const auto &w = g_reload.wire;
+	std::vector<SeatMember> members;
+	for (const auto &m : SteamCurrentRoom().members) members.push_back({m.id, {}, m.number});
+	g_reload.peers = transportstart::ReloadPeers(w.mask, w.hostIndex, w.slot, w.multi + 4, members, SteamOwnId(), returningId);
+	if (g_reload.peers.empty()) {
+		Finish();
+		return HostCancel("your spot in the game could not be found");
+	}
 	for (uint64_t m : g_reload.peers) {
 		SteamRejoinSend(m, kRjReload, state);
 		for (size_t off = 0; off < save.size(); off += kChunk) SteamRejoinSend(m, kRjReloadFile, save.substr(off, kChunk));
@@ -243,8 +246,6 @@ void ReloadBroadcast(const std::string &save, const std::string &cams, const std
 	g_reload.waiting = g_reload.peers;
 	g_reload.returning = returning;
 	g_reload.returningId = returningId;
-	g_reload.wireRaw = state;
-	memcpy(&g_reload.wire, state.data(), sizeof(WireState));
 	g_reload.save = save;
 	g_reload.cams = cams;
 	g_reload.rules = g_reload.wire.rules;
@@ -259,8 +260,8 @@ void ReloadOnMessage(const Msg &m)
 		if (g_reload.phase != kRWaitAcks || std::find(g_reload.waiting.begin(), g_reload.waiting.end(), m.peer) == g_reload.waiting.end()) return;
 		Forget(g_reload.waiting, m.peer);
 		if (m.data == kNotPlaying) {
-			Forget(g_reload.peers, m.peer);
-			LogI("rejoin", "reload: %llu is in the room but not in the game; it stays out", static_cast<unsigned long long>(m.peer));
+			LogW("rejoin", "reload: seat of %llu is no longer playing", static_cast<unsigned long long>(m.peer));
+			return ReloadCancel("left the room (their game closed)", false);
 		}
 		else {
 			LogI("rejoin", "reload: %llu has the game (%u still missing)", static_cast<unsigned long long>(m.peer),
@@ -368,4 +369,9 @@ void ReloadTick()
 		return;
 	}
 }
+}
+
+unsigned RejoinReloadMask()
+{
+	return g_reload.phase == kRLoading ? ActiveSeats(g_reload.wire) : 0;
 }
