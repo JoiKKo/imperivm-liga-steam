@@ -43,8 +43,11 @@ bool GameStatsIsReplay();
 struct GameRecordFacts {
 	uint32_t killed = 0, lost = 0, armyMax = 0, gold = 0, bestLevel = 0, produced = 0;
 	std::string bestUnit;
+	// With includeMostUsed, the military class counted most often in produced. Empty if we missed any of the player's units.
+	std::string mostUsedUnit, mostUsedId, mostUsedHelp;
+	unsigned mostUsedCount = 0;
 };
-bool GameStatsRecordOf(int player, GameRecordFacts &out);
+bool GameStatsRecordOf(int player, GameRecordFacts &out, bool includeMostUsed = false);
 // What this computer noted of its last games (MatchNote), oldest first: one is taken the first time the local player wins or loses a
 // game that ran on this computer.
 std::vector<MatchNote> GameStatsNotes();

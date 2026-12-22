@@ -33,6 +33,7 @@ typedef void(__fastcall *RenderLand_t)(void *terrain, void *edx, int *rect);
 typedef void(__fastcall *EntryDraw_t)(void *visual, void *edx, void *dc, void *entry);
 typedef void(__fastcall *DrawBars_t)(void *mgr, void *edx, void *dc);
 typedef void(__fastcall *OnMouse_t)(void *view, void *edx, int msg, uint32_t *point);
+typedef int *(__fastcall *ScreenToProjected_t)(void *mgr, void *edx, int *out, const int *screen);
 typedef void(__fastcall *Show_t)(void *zoom);
 typedef void(__fastcall *FillRect_t)(void *dc, void *edx, int *rect, unsigned color);
 typedef void(__fastcall *Invalidate_t)(void *mgr, void *edx, int *rect);
@@ -71,6 +72,7 @@ RenderLand_t g_origRenderLand = nullptr;
 EntryDraw_t g_origEntityDraw = nullptr, g_origObjDraw = nullptr;
 DrawBars_t g_origDrawBars = nullptr;
 OnMouse_t g_origOnMouse = nullptr;
+ScreenToProjected_t g_origScreenToProjected = nullptr;
 Show_t g_origShow = nullptr;
 bool g_ready = false;
 
@@ -97,7 +99,7 @@ const uintptr_t kMinimapFileBytes = 0x701;
 const uintptr_t kSelectSimilarBytes = 0x182;
 // The game's mouse messages (CSelectionManager::OnMessage 005ea4e0): 0x101 a move; 0x111 / 0x112 / 0x113 the left button down, up and
 // its double click, 0x121... the right one's, 0x131... the middle one's.
-const int kMouseMove = 0x101, kLeftUp = 0x112;
+const int kMouseMove = 0x101, kLeftDown = 0x111, kLeftUp = 0x112;
 // CSelectionManager: +0x1c the projected point it saw last (its local point plus the view's corner), +0x2c where its box began
 // (projected), +0x54 set while the box is open (BeginBoxSelect to EndBoxSelect).
 const ptrdiff_t kManagerPoint = 0x1c, kManagerBoxStart = 0x2c, kManagerBoxOpen = 0x54;
@@ -255,6 +257,15 @@ void __fastcall HookDrawBars(void *mgr, void *edx, void *dc)
 	g_origDrawBars(mgr, edx, dc);
 }
 
+// Inventory drag and release both use a 1:1 conversion, independently of CVXMapView::OnMouse.
+int *__fastcall HookScreenToProjected(void *mgr, void *edx, int *out, const int *screen)
+{
+	const uintptr_t caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
+	if ((caller == addr::kItemHoverAfterProjection || caller == addr::kItemDropAfterProjection) && screen && out &&
+		WorldZoomItemPoint(screen[0], screen[1], out)) return out;
+	return g_origScreenToProjected(mgr, edx, out, screen);
+}
+
 // As CVXMapView::OnMouse: its icons and notices first with the point as it is, then the selection manager with the point the camera says.
 void __fastcall HookOnMouse(void *view, void *edx, int msg, uint32_t *point)
 {
@@ -279,15 +290,14 @@ void __fastcall HookOnMouse(void *view, void *edx, int msg, uint32_t *point)
 	char *selection = *reinterpret_cast<char **>(addr::kSelectionManager);
 	if (!selection) return;
 	short game[2] = {local[0], local[1]};
-	const WorldMouseAction action = WorldZoomMousePoint(msg, screen[0], screen[1], game);
+	const bool placing = Field<void *>(selection, layout::kManagerArmed) && reinterpret_cast<Count_t>(addr::kPlacingCatapult)(selection);
+	const WorldMouseAction action = WorldZoomMousePoint(msg, screen[0], screen[1], game, placing);
 	if (action == WorldMouseAction::Consume) return;
 	uint32_t packed = 0;
 	memcpy(&packed, game, sizeof(packed));
 	const SelectionMessage_t handle = reinterpret_cast<SelectionMessage_t>((*reinterpret_cast<void ***>(selection))[2]);
-	// The release of the left button does not take the box to where it ends (only a move does): when the game's last point is not the
-	// release's (the cursor stood still while the camera moved, or the game's view had to come there), a move there goes first, as the
-	// mouse's own would have.
-	if (msg == kLeftUp && Field<int>(selection, kManagerBoxOpen)) {
+	// Only a move updates the selection box and validates a siege preview. The camera can move between that move and the click.
+	if ((placing && msg == kLeftDown) || (msg == kLeftUp && Field<int>(selection, kManagerBoxOpen))) {
 		const char *mgr = *reinterpret_cast<const char **>(addr::kVisibleMgr);
 		if (mgr && (Field<int>(selection, kManagerPoint) != game[0] + Field<short>(mgr, kViewRect) ||
 					   Field<int>(selection, kManagerPoint + 4) != game[1] + Field<short>(mgr, kViewRect + 4)))
@@ -567,6 +577,7 @@ void InstallWorldHooks(bool knownExe)
 	ok = Hook(addr::kVisibleObjDraw, &HookObjDraw, &g_origObjDraw, "CVXVisibleObj::Draw") && ok;
 	ok = Hook(addr::kVisibleMgrDrawHealthBars, &HookDrawBars, &g_origDrawBars, "CVXVisibleMgr::DrawHealthBars") && ok;
 	ok = Hook(addr::kMapViewOnMouse, &HookOnMouse, &g_origOnMouse, "CVXMapView::OnMouse") && ok;
+	Hook(addr::kScreenToProjected, &HookScreenToProjected, &g_origScreenToProjected, "the inventory's map coordinates");
 	ok = Hook(addr::kZoomMapShow, &HookShow, &g_origShow, "CVXZoomMap::Show") && ok;
 	ok = Hook(addr::kBoxSelect, &HookBoxSelect, &g_origBoxSelect, "CSelectionManager::BoxSelect") && ok;
 	ok = Hook(addr::kDcDrawRectPattern, &HookDrawRectPattern, &g_origDrawRectPattern, "CDC::DrawRectPattern") && ok;

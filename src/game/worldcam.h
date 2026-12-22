@@ -75,6 +75,19 @@ bool WorldCamShown(int64_t now, int rect[4]);
 // The projected point drawn at (lx, ly) of the screen. False in the margins, where there is no map to click.
 bool WorldCamToWorld(const WorldCamSample &s, float lx, float ly, float &wx, float &wy);
 
+// The camera tracks fractions of a pixel. Both native clicks and inventory drops pick the pixel containing the point.
+struct WorldPointer {
+	float wx = 0, wy = 0;
+	int x = 0, y = 0;
+	bool onMap = false;
+
+	bool InView(int left, int top, int right, int bottom) const
+	{
+		return x >= left && x < right && y >= top && y < bottom;
+	}
+};
+WorldPointer WorldCamPointer(const WorldCamSample &s, int sx, int sy);
+
 // A failed hit test or a pending command must never count as empty ground.
 struct WorldMapTarget {
 	bool valid = false;

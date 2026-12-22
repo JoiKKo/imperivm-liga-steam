@@ -230,6 +230,8 @@ inline constexpr uintptr_t kFormAcceptMoveIdleCheck = 0x005d79f3;
 inline constexpr uintptr_t kRecalcStats = 0x005d9df0;
 inline constexpr uintptr_t kRegenTick = 0x005da890;
 inline constexpr uintptr_t kUnitOnDeathFinish = 0x005db230;
+// CVXUnit::SetPlayer (__thiscall unit, player index, ret 4) updates the new owner's military production total.
+inline constexpr uintptr_t kUnitSetPlayer = 0x005dc3f0;
 inline constexpr uintptr_t kPerformAttack = 0x005dc650;
 inline constexpr uintptr_t kRevealOnAttackJump = 0x005dc8be;
 inline constexpr uintptr_t kCollectHeroFirstUnit = 0x005de853;
@@ -248,6 +250,8 @@ inline constexpr uintptr_t kSelectableAtPoint = 0x005e1cd0;
 inline constexpr uintptr_t kLoadCornerImages = 0x005e2120;
 // Group recall's mean world position (__cdecl, effective selection list, int[2]).
 inline constexpr uintptr_t kGroupWorldCenter = 0x005e2a10;
+// CSelectionManager's check for the build_catapult command, also used by the classic map.
+inline constexpr uintptr_t kPlacingCatapult = 0x005e3140;
 inline constexpr uintptr_t kEndBoxSelect = 0x005e3180;
 inline constexpr uintptr_t kSetInterfaceHidden = 0x005e31e0;
 inline constexpr uintptr_t kBoxSelect = 0x005e32d0;
@@ -331,6 +335,8 @@ inline constexpr uintptr_t kTerrainBlitBlockEnd = 0x006215ef;
 // else of the terrain, so it is called on a copy of the terrain with a bitmap of the mod's (game/worldterrain.h).
 inline constexpr uintptr_t kTerrainRenderRect = 0x00621e60;
 inline constexpr uintptr_t kScreenToMap = 0x006243b0;
+// CVXVisibleMgr (__thiscall, int[2] out, int[2] screen): a screen point in projected map pixels.
+inline constexpr uintptr_t kScreenToProjected = 0x006246a0;
 // CVXVisible::SetRect: thiscall(visual, rect): the rectangle it is drawn and looked for in.
 inline constexpr uintptr_t kVisibleSetRect = 0x00624c10;
 // CVXVisibleMgr::RenderToDC: thiscall with three arguments (it pops twelve bytes), the dc first.
@@ -390,6 +396,9 @@ inline constexpr uintptr_t kEmptyMenuOnShow = 0x006cc2d0;
 inline constexpr uintptr_t kCreateEmptySelectionMenu = 0x006cc5b0;
 inline constexpr uintptr_t kBuildQuickSavePath = 0x006cc700;
 inline constexpr uintptr_t kRequestQuitToMenu = 0x006cebf0;
+// Returns from kScreenToProjected in the inventory's item drop and its hover, before the game looks up the object.
+inline constexpr uintptr_t kItemDropAfterProjection = 0x006d3f71;
+inline constexpr uintptr_t kItemHoverAfterProjection = 0x006d4d0c;
 inline constexpr uintptr_t kCreateGameFromSettings = 0x007482c0;
 inline constexpr uintptr_t kRunMainMenuLoop = 0x00748600;
 inline constexpr uintptr_t kRequestLoadGame = 0x00749990;

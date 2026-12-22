@@ -582,12 +582,35 @@ int NoteHeight(const std::string &note)
 }
 
 namespace {
-constexpr int kEndW = 960, kEndTop = 124, kEndRowH = 64, kEndPad = 16;
+constexpr int kEndW = 960, kEndTop = 124, kEndRowH = 51, kEndTeamGap = 14, kEndPad = 16;
 constexpr int kEndWidths[] = {236, 98, 98, 104, 96, 98, 98, 100};
 constexpr COLORREF kLead = RGB(255, 242, 0), kWhite = RGB(255, 255, 255);
 constexpr UINT kCenter = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
 
-int EndTableHeight(const View &v) { return kEndTop + kEndRowH * static_cast<int>(v.end.rows.size()) + 8; }
+int EndTableHeight(const View &v)
+{
+	int h = kEndTop + 22;
+	for (size_t i = 0; i < v.end.rows.size(); ++i) h += kEndRowH + (v.end.TeamBreak(i) ? kEndTeamGap : 0);
+	return h;
+}
+
+void PaintUnitCount(Painter &p, const endstats::Row &row, int y)
+{
+	constexpr int size = 44;
+	if (row.portrait) PaintEndPortrait(p, *row.portrait, kEndPad, y + 4, size);
+	else p.Fill(kEndPad, y + 4, size, size, pal::well);
+	const std::string count = row.mostUsedCount ? std::to_string(row.mostUsedCount) : "—";
+	SelectObject(p.dc, BrandFont(BrandFace::Display, count.size() > 3 ? 23 : 29, p.s));
+	// A one-pixel shadow on each side keeps the count legible over both armour and sky.
+	const RECT rect = p.R(kEndPad, y + 4, size, size);
+	const std::wstring text = W(count);
+	for (int offset : {-1, 1, 0}) {
+		RECT at = rect;
+		OffsetRect(&at, offset, offset);
+		SetTextColor(p.dc, offset ? pal::shadow : kWhite);
+		DrawTextW(p.dc, text.c_str(), -1, &at, kCenter | DT_NOPREFIX);
+	}
+}
 
 void PaintEndControls(Painter &p, const View &v)
 {
@@ -616,10 +639,10 @@ void PaintEndTable(Painter &p, const View &v)
 	SelectObject(p.dc, BrandFont(BrandFace::UiStrong, 18, p.s));
 	p.Text(16, 9, 142, 22, StatsFormatTime(v.end.clockMs), kWhite);
 	SelectObject(p.dc, BrandFont(BrandFace::UiStrong, 14, p.s));
-	p.Text(16, 33, 142, 22, v.title, kWhite);
+	TextAsIs(p, 16, 33, 142, 22, v.title, kWhite);
 	PaintEndControls(p, v);
 
-	const std::string labels[] = {Tr("Player"), Tr("K / D"), Tr("Ratio"), Tr("Damage dealt in battle"),
+	const std::string labels[] = {Tr("Player"), Tr("K / D"), Tr("Ratio"), Tr("Damage\ndealt"),
 		Tr("Structures\ncaptured"), Tr("Highest\nlevel"), Tr("Gold\nused"), Tr("Food\nused")};
 	static_assert(std::size(labels) == std::size(kEndWidths));
 	SelectObject(p.dc, BrandFont(BrandFace::Display, 19, p.s));
@@ -633,19 +656,24 @@ void PaintEndTable(Painter &p, const View &v)
 		x += w;
 	}
 	int y = kEndTop;
-	const auto rule = [&] { PaintTint(p, kEndPad, y, kEndW - 2 * kEndPad, 1, kWhite, 70); };
+	const auto rule = [&] { PaintTint(p, kEndPad, y, kEndW - 2 * kEndPad, p.S(y + 1) > p.S(y) ? 1 : 2, kWhite, 70); };
 	rule();
-	for (const endstats::Row &row : rows) {
+	const endstats::Row *hovered = nullptr;
+	int tipY = 0;
+	for (size_t i = 0; i < rows.size(); ++i) {
+		if (v.end.TeamBreak(i)) {
+			y += kEndTeamGap;
+			rule();
+		}
+		const auto &row = rows[i];
 		const auto &s = row.sample.values;
 		const auto ink = [&](Column col) { return Leads(rows, row, col) ? kLead : kWhite; };
 		const auto value = [&](Column col) { return Grouped(static_cast<int>(Value(row, col))); };
 		const COLORREF color = ColorOf(row.player);
-		if (row.portrait) PaintEndPortrait(p, *row.portrait, kEndPad, y + 5, 48);
-		else {
-			p.Fill(kEndPad, y + 5, 48, 48, pal::well);
-			p.Frame(kEndPad, y + 5, 48, 48, color);
-			SelectObject(p.dc, BrandFont(BrandFace::Display, 30, p.s));
-			p.Text(kEndPad, y + 5, 48, 48, std::to_string(row.player.index + 1), kWhite, kCenter);
+		PaintUnitCount(p, row, y);
+		if (!row.mostUsedUnit.empty() && p.Hover(kEndPad, y, 48, kEndRowH, v.mouseX, v.mouseY)) {
+			hovered = &row;
+			tipY = y;
 		}
 		const int nameX = kEndPad + 52;
 		SelectObject(p.dc, BrandFont(BrandFace::UiStrong, 17, p.s));
@@ -661,21 +689,26 @@ void PaintEndTable(Painter &p, const View &v)
 		x = kEndPad + kEndWidths[0];
 		const int mid = x + kEndWidths[1] / 2;
 		if (row.recorded) {
-			p.Text(mid - 47, y, 42, 54, value(Kills), ink(Kills), DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-			p.Text(mid - 5, y, 10, 54, "/", kWhite, kCenter);
-			p.Text(mid + 5, y, 42, 54, value(Losses), ink(Losses));
+			p.Text(mid - 47, y, 42, kEndRowH, value(Kills), ink(Kills), DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+			p.Text(mid - 5, y, 10, kEndRowH, "/", kWhite, kCenter);
+			p.Text(mid + 5, y, 42, kEndRowH, value(Losses), ink(Losses));
 		}
-		else p.Text(x, y, kEndWidths[1], 54, "—", kWhite, kCenter);
+		else p.Text(x, y, kEndWidths[1], kEndRowH, "—", kWhite, kCenter);
 		x += kEndWidths[1];
 		int col = 2;
 		for (Column field : {KillRatio, Damage, Captures, Level, Gold, Food}) {
 			const auto text = field == KillRatio ? (row.recorded ? Ratio(s[kStatKilled], s[kStatLost]) : "—") : value(field);
-			p.Text(x + 2, y, kEndWidths[col] - 4, 54, text, ink(field), kCenter);
+			p.Text(x + 2, y, kEndWidths[col] - 4, kEndRowH, text, ink(field), kCenter);
 			x += kEndWidths[col++];
 		}
-		y += kEndRowH - 12;
+		y += kEndRowH;
 		rule();
-		y += 12;
+	}
+	if (hovered) {
+		p.raw = true;
+		PaintTipBox(p, kEndPad + 50, tipY, 0, Tr("Most used unit"), kWhite,
+			{{hovered->mostUsedUnit + "  × " + std::to_string(hovered->mostUsedCount)}}, kEndW, EndTableHeight(v));
+		p.raw = false;
 	}
 }
 }
@@ -689,12 +722,13 @@ bool BeginEndTable(PanelRender &r, const View &v, bool cleanFrame)
 	if (!r.Begin(kEndW, h, 16, false, scale)) return false;
 	r.p.Fill(0, 0, kEndW, h, RGB(14, 11, 8));
 	int y = kEndTop;
-	for (const auto &row : v.end.rows) {
+	for (size_t row = 0; row < v.end.rows.size(); ++row) {
+		if (v.end.TeamBreak(row)) y += kEndTeamGap;
 		for (int i = 0; i < 48; ++i) {
 			const int weight = 48 - i;
 			const auto shade = [weight](int c) { return static_cast<BYTE>(12 + (c * weight) / 132); };
-			const auto rgb = row.player.rgb;
-			r.p.Fill(kEndPad + i * 5, y + 1, 5, 51, RGB(shade(rgb >> 16 & 255), shade(rgb >> 8 & 255), shade(rgb & 255)));
+			const auto rgb = v.end.rows[row].player.rgb;
+			r.p.Fill(kEndPad + i * 5, y + 1, 5, kEndRowH - 1, RGB(shade(rgb >> 16 & 255), shade(rgb >> 8 & 255), shade(rgb & 255)));
 		}
 		y += kEndRowH;
 	}

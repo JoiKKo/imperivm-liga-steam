@@ -13,7 +13,10 @@
 #include "addr/ui.h"
 #include "addr/world.h"
 #include "core/log.h"
+#include "game/bigmap.h"
+#include "game/chat.h"
 #include "game/gamehook.h"
+#include "game/gamelayout.h"
 #include "hooks/gamestate.h"
 
 namespace {
@@ -32,6 +35,7 @@ ConfirmSetup_t g_origConfirmSetup = nullptr;
 void *g_confirm = nullptr;
 std::string g_confirmText;
 void *g_coveredStatistics = nullptr;
+void *g_coveredEnd = nullptr;
 std::vector<void *> g_hiddenStatsChildren;
 
 int __fastcall HookConfirmSetup(void *dlg, void *edx, const char *text, void *owner)
@@ -57,7 +61,8 @@ bool IsVisibleOfKind(char *w, uintptr_t nameAddr)
 		char *obj = w + 4 + *reinterpret_cast<int *>(*reinterpret_cast<char **>(w + 4) + 4);
 		const char *cls = *reinterpret_cast<const char *const *>(nameAddr);
 		if (reinterpret_cast<IsKindOf_t>((*reinterpret_cast<void ***>(obj))[1])(obj, nullptr, cls) == 0) return false;
-		return HasFlags(w, kFlagVisible);
+		// Still attached to the desktop, but hidden so the transparent end menu cannot intercept map clicks.
+		return (nameAddr == addr::kClassNameCVXUIEndGameMenu && w == g_coveredEnd) || HasFlags(w, kFlagVisible);
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER) {
 		return false;
@@ -84,15 +89,6 @@ bool LogicallyVisible(void *dlg, void *child)
 {
 	return HasFlags(child, kFlagVisible) || (dlg == g_coveredStatistics &&
 		std::find(g_hiddenStatsChildren.begin(), g_hiddenStatsChildren.end(), child) != g_hiddenStatsChildren.end());
-}
-
-void *StatisticsDialog()
-{
-	void *dlg = StatisticsOpen();
-#ifdef IMPERIVM_STEAM_LEAGUE
-	if (!dlg) dlg = EndMenuVisible();
-#endif
-	return dlg;
 }
 
 int ReadWide(void *text, wchar_t *out, int size)
@@ -125,20 +121,42 @@ void *GameMenuVisible() { return VisibleWindowOfKind(addr::kClassNameCVXUIGameMe
 
 void *EndMenuVisible() { return VisibleWindowOfKind(addr::kClassNameCVXUIEndGameMenu); }
 
+bool EndMenuCovered() { return g_coveredEnd != nullptr; }
+
+bool EndMenuCanSelect(int x, int y)
+{
+	// A command still waiting for its target must not turn a selection into an order.
+	const char *manager = *reinterpret_cast<const char **>(addr::kSelectionManager);
+	return manager && !Field<void *>(manager, layout::kManagerArmed) && (BigMapShown() || GameMapWindowAt(x, y));
+}
+
 void *StatisticsOpen() { return *reinterpret_cast<void **>(addr::kStatisticsDlg); }
 
 StatisticsPaintArea CoveredStatistics()
 {
-	if (!g_coveredStatistics || g_coveredStatistics != StatisticsDialog()) return {};
+	void *covered = g_coveredEnd ? g_coveredEnd : g_coveredStatistics;
+	if (!covered || covered != (g_coveredEnd ? EndMenuVisible() : StatisticsOpen())) return {};
 	// The native window stores four inclusive screen coordinates.
-	const short *bounds = reinterpret_cast<const short *>(static_cast<const char *>(g_coveredStatistics) + 0x10);
-	return {g_coveredStatistics, bounds[0], bounds[1], bounds[2] + 1, bounds[3] + 1};
+	const short *bounds = reinterpret_cast<const short *>(static_cast<const char *>(covered) + 0x10);
+	return {covered, bounds[0], bounds[1], bounds[2] + 1, bounds[3] + 1};
 }
 
 void SetCoveredStatistics(void *dlg)
 {
+#ifdef IMPERIVM_STEAM_LEAGUE
+	if (g_coveredEnd && g_coveredEnd != dlg) {
+		if (EndMenuVisible() == g_coveredEnd) SetVisible(g_coveredEnd, true);
+		g_coveredEnd = nullptr;
+	}
+	if (dlg && !StatisticsOpen() && dlg == EndMenuVisible()) {
+		// ENDGAMEMENU is non-modal. Hide the parent, leaving the children's visibility intact for NativeButton and NativeText.
+		g_coveredEnd = dlg;
+		if (HasFlags(dlg, kFlagVisible)) SetVisible(dlg, false);
+		dlg = nullptr;
+	}
+#endif
 	if (!dlg && !g_coveredStatistics) return;
-	void *current = StatisticsDialog();
+	void *current = StatisticsOpen();
 	if (current != g_coveredStatistics) {
 		g_hiddenStatsChildren.clear();
 		g_coveredStatistics = nullptr;

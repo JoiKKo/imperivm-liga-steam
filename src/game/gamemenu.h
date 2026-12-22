@@ -8,6 +8,8 @@ void InstallGameMenuHooks(bool knownExe);
 
 void *GameMenuVisible();
 void *EndMenuVisible();
+bool EndMenuCovered();
+bool EndMenuCanSelect(int x, int y);
 void *StatisticsOpen();
 void SetCoveredStatistics(void *dlg);
 struct StatisticsPaintArea {

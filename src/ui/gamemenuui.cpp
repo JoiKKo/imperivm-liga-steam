@@ -16,6 +16,7 @@
 #include "game/gamestats.h"
 #include "game/options.h"
 #include "game/enddetails.h"
+#include "game/profiles.h"
 #include "game/settlementstats.h"
 #include "mods/modvars.h"
 #include "net/spectator.h"
@@ -227,9 +228,16 @@ void ReadEndSummary(View &v)
 		}
 		r.settlements = GameSettlementsTaken(i);
 		GameRecordFacts facts;
-		if (GameStatsRecordOf(i, facts) && !facts.bestUnit.empty()) r.portrait = EndPortrait(facts.bestUnit);
+		if (GameStatsRecordOf(i, facts, true) && facts.mostUsedCount) {
+			r.mostUsedUnit = ProfileUnitName(facts.mostUsedUnit);
+			r.mostUsedCount = facts.mostUsedCount;
+			r.portrait = EndPortrait(facts.mostUsedId);
+			if (!r.portrait) r.portrait = EndPortrait(facts.mostUsedHelp);
+			if (!r.portrait) r.portrait = EndPortrait(facts.mostUsedUnit);
+		}
 		v.end.rows.push_back(std::move(r));
 	}
+	v.end.GroupTeams();
 	endstats::MarkMvp(v.end.rows);
 }
 #endif
@@ -300,9 +308,11 @@ void GameMenuUiGameTick(bool rendererAvailable)
 			opened = screen == kScreenStats;
 		}
 	}
-	if (rendererAvailable && (screen == kScreenMenu || screen == kScreenConfirm || screen == kScreenEnd)) HideNativeDialog(dlg, screen == kScreenEnd);
+	if (rendererAvailable && (screen == kScreenMenu || screen == kScreenConfirm)) HideNativeDialog(dlg, false);
 #ifdef IMPERIVM_STEAM_LEAGUE
 	if (rendererAvailable && screen == kScreenEnd) covered = true;
+#else
+	if (rendererAvailable && screen == kScreenEnd) HideNativeDialog(dlg, true);
 #endif
 	SetCoveredStatistics(covered ? dlg : nullptr);
 	if (!refresh) return;
@@ -413,6 +423,10 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 	if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) g_swallowUp = false;
 	void *dlg = nullptr;
 	const Screen screen = CurrentScreen(dlg);
+#ifdef IMPERIVM_STEAM_LEAGUE
+	// If the renderer is unavailable, the game's visible end menu still owns the input.
+	if (screen == kScreenEnd && !EndMenuCovered()) return false;
+#endif
 	if (screen == kScreenStats) {
 		std::lock_guard<std::mutex> lock(g_lock);
 		if (g_s.dlg != dlg || !g_s.statsShown) return false;
@@ -426,6 +440,16 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		return false;
 	}
 	const POINT at = {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
+	if (screen == kScreenEnd && msg != WM_MOUSEMOVE) {
+		bool pass = false;
+		{
+			std::lock_guard<std::mutex> lock(g_lock);
+			if (g_s.screen == screen && g_s.dlg == dlg && g_s.view.ShowEndTable())
+				pass = EndTablePasses(msg, wp, TopHitAt(g_s.hits, at) != nullptr);
+		}
+		const bool press = msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK;
+		if (pass && (!press || EndMenuCanSelect(at.x, at.y))) return false;
+	}
 	int clickId = 0;
 	bool consumed = true;
 	switch (msg) {

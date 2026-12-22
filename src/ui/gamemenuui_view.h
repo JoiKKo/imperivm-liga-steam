@@ -56,6 +56,23 @@ constexpr int kMenuW = 460, kConfirmW = 560, kConfirmH = 220, kStatsW = 1040, kS
 constexpr int kStatsClose = 8;
 constexpr int kEndStatistics = 0x1005;
 
+// A release belonging to a summary button has already been consumed before this check.
+inline bool EndTablePasses(UINT msg, WPARAM wp, bool overControl)
+{
+	switch (msg) {
+	case WM_LBUTTONDOWN:
+	case WM_LBUTTONDBLCLK: return !overControl;
+	case WM_LBUTTONUP:
+	case WM_MOUSEWHEEL:
+	case WM_MBUTTONDOWN:
+	case WM_MBUTTONDBLCLK:
+	case WM_MBUTTONUP: return true;
+	case WM_KEYDOWN:
+	case WM_KEYUP: return wp == VK_SNAPSHOT;
+	default: return false;
+	}
+}
+
 bool BeginEndTable(ui::PanelRender &r, const View &v, bool cleanFrame = true);
 void FinishEndTable(ui::PanelRender &r);
 int MenuHeight(const View &v);

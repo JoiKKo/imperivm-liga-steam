@@ -411,6 +411,17 @@ bool WorldCamToWorld(const WorldCamSample &s, float lx, float ly, float &wx, flo
 	return wx >= s.bounds[0] && wy >= s.bounds[1] && wx < s.bounds[2] && wy < s.bounds[3];
 }
 
+WorldPointer WorldCamPointer(const WorldCamSample &s, int sx, int sy)
+{
+	WorldPointer p;
+	if (!s.on || s.zx <= 0 || s.zy <= 0) return p;
+	p.onMap = WorldCamToWorld(s, static_cast<float>(sx), static_cast<float>(sy), p.wx, p.wy) &&
+		sx >= s.mcx - s.mw * 0.5f && sx < s.mcx + s.mw * 0.5f && sy >= s.mcy - s.mh * 0.5f && sy < s.mcy + s.mh * 0.5f;
+	p.x = static_cast<int>(std::floor(p.wx));
+	p.y = static_cast<int>(std::floor(p.wy));
+	return p;
+}
+
 void WorldMapVisit::Open(const WorldCamSample &ground, float mapZoom, int64_t now)
 {
 	CancelClick();
