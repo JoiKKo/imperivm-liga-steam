@@ -49,9 +49,11 @@ Deja `CreateBoards=0` en la sección `[SteamLeague]` de `imperivm-mod.ini`. Si f
 
 En 1 contra 1 se empieza con 1000 de Gloria y cada partida cambia el saldo en un máximo de 32 puntos. La Liga descarta las puntuaciones que superan lo posible según las victorias y derrotas. Por ejemplo, con una victoria y ninguna derrota, el máximo es 1032. La clasificación completa, la portada y «Mi puesto» usan el mismo orden. Los amigos conservan su puesto global.
 
-El mod lee la tabla completa de cada modalidad antes de asignar puestos. Para entrar en la clasificación, la última partida debe tener al menos un rival que también haya registrado el mismo identificador de partida, los participantes y un resultado compatible. En 2 contra 2 se comprueba la composición de los dos equipos. Un jugador que abandone puede perder aunque su compañero gane.
+La versión 1.2.5 conserva los resultados válidos que ya figuraban en las tablas de la temporada I al preparar la actualización. Se comprueba que coincidan la modalidad, la cuenta, la Gloria y los datos de la partida. El nombre y el puesto pueden cambiar. Si se altera la puntuación de una partida anterior, la Liga descarta esa entrada.
 
-Si falta la confirmación, no se muestra Gloria ni se asigna un puesto. Puedes volver a buscar partida. El resultado se comprueba de nuevo al actualizar la tabla. Una partida antigua puede quedar pendiente si la versión que se usó no guardó el rival o si su informe ya no está disponible. Quien tenga una puntuación imposible o una exclusión de 1 contra 1 puede consultar la tabla y seguir jugando en otras modalidades.
+Para las partidas nuevas, el mod lee la tabla completa y comprueba que al menos un rival haya registrado el mismo identificador de partida, los mismos participantes y un resultado compatible. En 2 contra 2 se comprueba la composición de los dos equipos. Un jugador que abandone puede perder aunque su compañero gane.
+
+Si falta la confirmación de la última partida, la Gloria y el puesto quedan pendientes. Puedes volver a buscar partida. El resultado se comprueba de nuevo al actualizar la tabla. Quien tenga una puntuación imposible o una exclusión de 1 contra 1 puede consultar la tabla y seguir jugando en otras modalidades.
 
 El filtro se aplica en el mod. Steam sigue guardando el total que envía cada cuenta. El cruce comprueba la última partida, no reconstruye todos los cambios históricos de Gloria ni impide que varias cuentas se pongan de acuerdo para enviar resultados falsos.
 

@@ -8,10 +8,45 @@
 #include "check.h"
 
 #include "net/steamleague_board.h"
+#include "net/steamleague_evidence.h"
 #include "steamleague_receipts.h"
 
 namespace {
 using namespace steamleague_board;
+
+void OnlyUnchangedPreUpdateScoresKeepTheirRank()
+{
+	SteamLeagueRow old{kIndividual | 23, "Before", 1016, 1, 0, 3, 80};
+	SteamLeagueRow rival{kIndividual | 24, "Rival", 984, 0, 1, 4, 80, {old.id}};
+	const auto first = BaselineDigest(old, false);
+	const auto second = BaselineDigest(rival, false);
+	const BaselineEntry snapshot[] = {{80, first.c_str()}, {80, second.c_str()}};
+	old.name = "After";
+	old.rank = 7;
+	const auto kept = Standings({old, rival}, false, snapshot);
+	CHECK(kept.size() == 2 && kept[0].rank == 1 && kept[1].rank == 2);
+	CHECK(Standings({old, rival}, true, snapshot).empty());
+	for (int change = 0; change < 5; ++change) {
+		auto altered = old;
+		if (change == 0) ++altered.score;
+		if (change == 1) ++altered.wins;
+		if (change == 2) ++altered.losses;
+		if (change == 3) altered.id += 10;
+		if (change == 4) altered.lastOpponents[0] = rival.id;
+		const auto rows = Standings({altered, rival}, false, snapshot);
+		CHECK(rows.size() == 1 && rows[0].id == rival.id && rows[0].rank == 1);
+	}
+	old.lastMatch++;
+	old.wins++;
+	old.score += 15;
+	CHECK(Standings({old, rival}, false, snapshot).size() == 1);
+	old.lastOpponents[0] = rival.id;
+	CHECK(Standings({old}, false, snapshot).empty());
+	rival.lastMatch++;
+	rival.losses++;
+	rival.score -= 15;
+	CHECK(Standings({old, rival}, false, snapshot).size() == 2);
+}
 
 void DetailsKeepTheEntireMatchId()
 {
@@ -599,6 +634,7 @@ void TeamOpponentOnAnotherSteamPage()
 int main()
 {
 	TestSteamReceipts();
+	OnlyUnchangedPreUpdateScoresKeepTheirRank();
 	DetailsKeepTheEntireMatchId();
 	RivalsDoNotChangeScoreCompatibility();
 	LastMatchKeepsCivilizationsInPlayerOrder();

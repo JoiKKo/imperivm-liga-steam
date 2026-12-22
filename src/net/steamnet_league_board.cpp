@@ -294,7 +294,7 @@ void OnStandings(std::vector<SteamLeagueRow> &rows, int received, int total)
 		return Start(Step::Top);
 	}
 	if (r.mine.rank && !r.seen.count(r.mine.id)) return Fail("own entry disappeared during refresh");
-	b.standings = Standings(r.top, r.team);
+	b.standings = Standings(r.top, r.team, kSeasonOneBaseline);
 	v.reports = std::make_shared<const std::vector<SteamLeagueRow>>(std::move(r.top));
 	v.total = static_cast<int>(b.standings.size());
 	v.ownRejected = (!r.team && SteamDuelExcluded(g_steam.me)) || (r.ownRejected && !r.mine.rank);

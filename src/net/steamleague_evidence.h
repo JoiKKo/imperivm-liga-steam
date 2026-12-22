@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
+#include "net/steamleague_baseline.h"
 #include "net/steamleague_board.h"
 
 namespace steamleague_board {
@@ -59,20 +60,30 @@ inline bool Reciprocal(const SteamLeagueRow &row, const SteamLeagueRow &other, b
 		!(a.game.known && a.game.won && b.game.known && b.game.won);
 }
 
-inline std::vector<SteamLeagueRow> Standings(const std::vector<SteamLeagueRow> &reports, bool team)
+template <size_t N>
+inline std::vector<SteamLeagueRow> Standings(const std::vector<SteamLeagueRow> &reports, bool team,
+	const BaselineEntry (&baseline)[N])
 {
 	std::unordered_map<uint64_t, const SteamLeagueRow *> accounts;
-	for (const auto &row : reports) accounts.emplace(row.id, &row);
-	std::vector<SteamLeagueRow> ranked;
+	std::vector<Baseline> states;
 	for (const auto &row : reports) {
-		if (!HasOpposition(row, team)) continue;
-		for (const auto id : row.lastOpponents) {
-			const auto it = accounts.find(id);
-			if (!id || it == accounts.end() || !Reciprocal(row, *it->second, team)) continue;
-			ranked.push_back(row);
-			ranked.back().rank = static_cast<int>(ranked.size());
-			break;
+		states.push_back(CheckBaseline(row, team, baseline));
+		if (states.back() != Baseline::Altered) accounts.emplace(row.id, &row);
+	}
+	std::vector<SteamLeagueRow> ranked;
+	for (size_t i = 0; i < reports.size(); ++i) {
+		const auto &row = reports[i];
+		if (states[i] == Baseline::Altered || !Valid(row, team) || row.wins + row.losses == 0) continue;
+		if (states[i] == Baseline::NewMatch) {
+			bool confirmed = false;
+			for (const auto id : row.lastOpponents) {
+				const auto it = accounts.find(id);
+				if (id && it != accounts.end() && Reciprocal(row, *it->second, team)) confirmed = true;
+			}
+			if (!confirmed) continue;
 		}
+		ranked.push_back(row);
+		ranked.back().rank = static_cast<int>(ranked.size());
 	}
 	return ranked;
 }
