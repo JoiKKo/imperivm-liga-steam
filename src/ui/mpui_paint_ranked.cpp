@@ -666,7 +666,8 @@ bool PaintRankCard(Painter &p, const State &st, const HubLayout &h, const League
 	// While the standing is read, the shape of a rank; when it can't be read, that: never a "Placement" and a 0-0 that are not this player's.
 	const bool loaded = SteamLeagueEnabled() ? v.boardLoaded && rk.present : me.loaded;
 	const bool failed = SteamLeagueEnabled() ? v.boardFailed : me.failed;
-	const bool waiting = !loaded && !failed && (SteamLeagueEnabled() || me.loading);
+	const bool rejected = SteamLeagueEnabled() && v.boardLoaded && !rk.present;
+	const bool waiting = !loaded && !failed && !rejected && (SteamLeagueEnabled() || me.loading);
 	if (loaded) {
 		p.TextCaps(x, nameY, w, nameH, placing ? Tr("Placement") : RankName(tier, rk.division), Ink(placing ? LeagueTier::None : tier),
 			DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, 1);
@@ -675,7 +676,11 @@ bool PaintRankCard(Painter &p, const State &st, const HubLayout &h, const League
 	p.raw = false;
 	p.Font(0);
 	if (!loaded) {
-		if (!waiting) {
+		if (rejected) {
+			p.Text(x + 16, lineY, w - 32, 48, Tr("Your 1v1 score is invalid. Ranked play will resume when it is corrected."),
+				pal::caption, DT_CENTER | DT_WORDBREAK);
+		}
+		else if (!waiting) {
 			p.Text(x + 16, lineY, w - 32, 48, failed ? (SteamLeagueEnabled() ? "Steam leaderboard unavailable." : "No connection to the league.") : "",
 				pal::caption, DT_CENTER | DT_WORDBREAK);
 		}

@@ -8,11 +8,12 @@
 #include <vector>
 
 #include "core/leaguelastmatch.h"
+#include "net/steamleague.h"
 
 struct SteamLeagueRow {
 	uint64_t id = 0;
 	std::string name;
-	int score = 1000, wins = 0, losses = 0, rank = 0;
+	int score = kSteamInitialGlory, wins = 0, losses = 0, rank = 0;
 	int64_t lastMatch = 0;
 	std::array<uint64_t, 2> lastOpponents{};
 	LeagueLastMatch lastGame;
@@ -20,6 +21,7 @@ struct SteamLeagueRow {
 
 struct SteamLeagueBoardView {
 	bool loaded = false, loading = false, failed = false;
+	bool ownRejected = false;
 	SteamLeagueRow me;
 	int total = 0;
 	std::vector<SteamLeagueRow> top, around, page;
@@ -165,10 +167,13 @@ inline void ReadSummary(SteamLeagueRow &row, const Details &d, bool team)
 	}
 }
 
-inline bool Valid(const SteamLeagueRow &row)
+inline bool Valid(const SteamLeagueRow &row, bool team = false)
 {
-	return row.id && row.score >= 0 && row.score <= 1000000 && row.wins >= 0 && row.wins <= 10000000 &&
-		row.losses >= 0 && row.losses <= 10000000 && row.lastMatch > 0;
+	if (!row.id || row.score < 0 || row.score > 1000000 || row.wins < 0 || row.wins > 10000000 ||
+		row.losses < 0 || row.losses > 10000000 || row.lastMatch <= 0) return false;
+	// Steam stores client-supplied totals. Even against an extreme favourite, a win cannot earn more than K.
+	return team || (row.score <= kSteamInitialGlory + kSteamEloFactor * row.wins &&
+		row.score >= kSteamInitialGlory - kSteamEloFactor * row.losses);
 }
 
 inline bool Decode(SteamLeagueRow &row, const Details &details, int count, bool team = false)
@@ -185,18 +190,19 @@ inline bool Decode(SteamLeagueRow &row, const Details &details, int count, bool 
 		if (!OpponentsValid(row, team)) row.lastOpponents = {};
 		else if (count == (team ? kTeamCount : kDuelCount)) ReadSummary(row, details, team);
 	}
-	return Valid(row);
+	return Valid(row, team);
 }
 
 enum class Update { Reject, AlreadyApplied, Write };
 
-inline Update Compare(const SteamLeagueRow &current, const SteamLeagueRow &next)
+inline Update Compare(const SteamLeagueRow &current, const SteamLeagueRow &next, bool team = false)
 {
-	if (!Valid(next) || current.id != next.id) return Update::Reject;
+	if (!Valid(next, team) || current.id != next.id) return Update::Reject;
 	if (next.lastMatch == current.lastMatch) {
 		return current.wins == next.wins && current.losses == next.losses && current.score == next.score ?
 			Update::AlreadyApplied : Update::Reject;
 	}
+	if (!team && (next.score > current.score + kSteamEloFactor || next.score < current.score - kSteamEloFactor)) return Update::Reject;
 	const bool won = next.wins == current.wins + 1 && next.losses == current.losses && next.score >= current.score;
 	const bool lost = next.losses == current.losses + 1 && next.wins == current.wins && next.score <= current.score;
 	return won || lost ? Update::Write : Update::Reject;

@@ -338,6 +338,7 @@ void LastRatedDuel()
 	auto opponent = old;
 	opponent.id = user + 1;
 	std::swap(opponent.wins, opponent.losses);
+	opponent.score = 984;
 	opponent.lastOpponents[0] = user;
 	b.around = {opponent};
 	v = Frame();
@@ -502,6 +503,23 @@ void RequireCommunityMod()
 	}
 }
 
+void InvalidOwnDuelDoesNotHideTheBoard()
+{
+	Fresh(false);
+	boards[0].ownRejected = true;
+	boards[0].top = {{user + 1, "Leader", 1048, 3, 0, 1, 999}};
+	const auto v = Frame();
+	CHECK(v.boardLoaded && !v.boardFailed && v.top.rows.size() == 1);
+	CHECK(!LeagueMeShared()->me.ranked.present);
+	LeagueQueueJoin();
+	CHECK(Frame().phase == LeagueRankedPhase::Idle && !uploads);
+	LeagueRankedSelectQueue("2v2");
+	CHECK(LeagueMeShared()->me.ranked2v2.present);
+	boards[0].ownRejected = false;
+	LeagueRankedSelectQueue("1v1");
+	CHECK(LeagueMeShared()->me.ranked.present);
+}
+
 void CheckLeague()
 {
 	auto v = Frame();
@@ -590,6 +608,7 @@ int main()
 	LastRatedTeam();
 	LegacySteamRows();
 	RequireCommunityMod();
+	InvalidOwnDuelDoesNotHideTheBoard();
 	for (auto id = kMe; id <= user + 1; ++id) DeleteFileA(leagueclient_impl::SteamLeagueFile(std::to_string(id)).c_str());
 	DeleteFileA(file);
 	return test::Summary("steamleague_client");

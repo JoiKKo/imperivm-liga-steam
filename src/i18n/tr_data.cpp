@@ -53,6 +53,7 @@ extern const TrRow kTrRows[] = {
 	{"Community leaderboard", "Clasificación de la comunidad", "Classifica della comunità"},
 	{"Each player submits their own score to Steam. Results are not independently verified.", "Cada jugador envía su puntuación a Steam. Los resultados no tienen verificación independiente.", "Ogni giocatore invia il proprio punteggio a Steam. I risultati non sono verificati in modo indipendente."},
 	{"Steam leaderboard unavailable.", "Clasificación de Steam no disponible.", "Classifica di Steam non disponibile."},
+	{"Your 1v1 score is invalid. Ranked play will resume when it is corrected.", "Tu puntuación de 1 contra 1 no es válida. Podrás volver a jugar en esta modalidad cuando se corrija.", "Il tuo punteggio 1 contro 1 non è valido. Potrai tornare a giocare in questa modalità quando sarà corretto."},
 	{"Steam score updated.", "Puntuación actualizada en Steam.", "Punteggio aggiornato su Steam."},
 	{"Waiting to upload your score to Steam.", "Tu puntuación está pendiente de envío a Steam.", "Il tuo punteggio è in attesa di invio a Steam."},
 	{"You start with 1,000 Glory in each mode. Beating stronger rivals earns you more points.", "Empiezas con 1.000 puntos de Gloria en cada modalidad. Ganar a rivales más fuertes te da más puntos.", "Inizi con 1.000 punti Gloria in ogni modalità. Battere avversari più forti ti fa guadagnare più punti."},
