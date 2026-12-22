@@ -4,6 +4,10 @@ Mod de la comunidad para **Imperivm HD · Great Battles of Rome** en Steam. Incl
 
 Consulta la [guía del jugador](README.es.md) para instalarlo, configurar el mapa y utilizar los controles.
 
+En **Multijugador → Liga** puedes ver cuántas personas están conectadas y cuántas buscan partida en 1v1 o 2v2. El [chat de la Liga](docs/steam-league.md#actividad-y-chat) sigue visible mientras esperas rival.
+
+En **Multijugador → Salas** puedes acordar quién crea una partida en el chat público antes de entrar en una sala. Este canal está separado del chat de la Liga y del chat de cada partida.
+
 ## Actualizar el mod
 
 1. Abre [la última versión](https://github.com/JoiKKo/imperivm-liga-steam/releases/latest) y descarga el ZIP cuyo nombre empieza por `imperivm-liga-steam-`. Los dos archivos «Source code» contienen el código para desarrolladores.

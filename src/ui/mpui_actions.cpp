@@ -16,6 +16,7 @@
 #include "mods/modoptions.h"
 #include "net/rejoin.h"
 #include "net/steamleague.h"
+#include "net/steamleague_hub.h"
 #include "net/vnet.h"
 
 #include "ui/mainmenuui.h"
@@ -71,7 +72,8 @@ void DoAction(int action, int arg)
 		ModUiToast("Leave your room first.");
 		return;
 	}
-	if (action != kChatFocus && action != kEmojiOpen && action != kEmojiClose && action != kEmojiTab && action != kEmojiPick && action != kEmojiForget && action != kFieldName && action != kFieldPass && action != kChatSend &&
+	if (action != kHubChatFocus && action != kHubChatSend &&
+		action != kChatFocus && action != kEmojiOpen && action != kEmojiClose && action != kEmojiTab && action != kEmojiPick && action != kEmojiForget && action != kFieldName && action != kFieldPass && action != kChatSend &&
 		action != kFieldJoinPass && action != kJoin && action != kFieldSearch && action != kPassShow && action != kFieldRoomName && action != kFieldTourney &&
 		action != kFieldCupName && action != kFieldCupDescription && action != kFieldCupCode && action != kFieldRanked && action != kFieldTeamName &&
 		action != kFieldTeamSearch && action != kFieldCupTime) {
@@ -332,6 +334,25 @@ void DoAction(int action, int arg)
 		break;
 	}
 	case kChatFocus: FocusField(kChatField); break;
+	case kHubChatFocus:
+		if (HubChatVisible(g_s)) FocusField(kHubChatField);
+		break;
+	case kHubChatSend: {
+		if (arg != g_s.view || !HubChatVisible(g_s)) break;
+		const bool rooms = g_s.view == kViewList;
+		std::string &draft = rooms ? g_s.roomsChatInput : g_s.ranked.chatInput;
+		const std::string message = steamhub::Clean(draft);
+		if (message.empty()) break;
+		if (!SteamHubSend(message, rooms ? SteamHubChannel::Rooms : SteamHubChannel::League)) {
+			ModUiToast(Tr("Could not send your message. Try again in a moment."), true);
+			break;
+		}
+		draft.clear();
+		FocusField(kHubChatField);
+		std::lock_guard<std::mutex> lock(g_chat.mx);
+		if (g_chat.room == HubChatLogId(g_s)) g_chat.scroll = g_chat.unread = 0;
+		break;
+	}
 	case kChatBottom: {
 		std::lock_guard<std::mutex> lock(g_chat.mx);
 		g_chat.scroll = 0;
@@ -1036,6 +1057,7 @@ std::string &FocusedText()
 	case kClanTagField: return g_s.clans.tag;
 	case kClanAccountField: return g_s.clans.account;
 	case kChatField: return g_s.chatInput;
+	case kHubChatField: return g_s.view == kViewList ? g_s.roomsChatInput : g_s.ranked.chatInput;
 	case kNameField: return g_s.nameInput;
 	case kJoinPassField: return g_s.joinPassInput;
 	case kSearchField: return g_s.searchInput;
@@ -1056,6 +1078,7 @@ std::string &FocusedText()
 
 int FieldOfAction(int action)
 {
+	if (action == kHubChatFocus) return kHubChatField;
 	if (action == kFieldClanTag) return kClanTagField;
 	if (action == kFieldClanAccount) return kClanAccountField;
 	return action == kChatFocus ? kChatField : action == kFieldName ? kNameField : action == kFieldPass ? kPassField
@@ -1068,6 +1091,7 @@ int FieldOfAction(int action)
 
 int ActionOfField(int field)
 {
+	if (field == kHubChatField) return kHubChatFocus;
 	if (field == kClanTagField) return kFieldClanTag;
 	if (field == kClanAccountField) return kFieldClanAccount;
 	return field == kChatField ? kChatFocus : field == kNameField ? kFieldName : field == kPassField ? kFieldPass
@@ -1124,7 +1148,12 @@ void FieldKey(UINT msg, WPARAM wp)
 {
 	std::string &text = FocusedText();
 	const int field = g_s.focus;
-	const size_t limit = field == kChatField ? kRoomChatBytes : TourneyOwnsField(field) ? TourneyFieldBytes(field) : field == kSetupNameField ? 48 : 200;
+	if (field == kHubChatField && !HubChatVisible(g_s)) {
+		FocusField(kNoField);
+		return;
+	}
+	const size_t limit = field == kHubChatField ? steamhub::kMessageBytes : field == kChatField ? kRoomChatBytes :
+		TourneyOwnsField(field) ? TourneyFieldBytes(field) : field == kSetupNameField ? 48 : 200;
 	if (msg == WM_CHAR) {
 		const bool typed = EditChar(text, g_s.edit, wp, limit);
 		if (typed && g_s.focus == kPickSearchField) g_s.pick.scroll = 0;
@@ -1139,6 +1168,7 @@ void FieldKey(UINT msg, WPARAM wp)
 		if (g_s.focus == kPickSearchField && TourneyChooserOpen()) g_s.focus = kNoField;
 		else if (g_s.focus == kPickSearchField) DoAction(kPickOk, 0);
 		else if (g_s.focus == kChatField) DoAction(kChatSend, 0);
+		else if (g_s.focus == kHubChatField) DoAction(kHubChatSend, g_s.view);
 		else if (g_s.focus == kJoinPassField) DoAction(kPassOk, 0);
 		else if (g_s.focus == kSetupNameField) DoAction(kSetupSave, 0);
 		else if (g_s.focus == kClanTagField) DoAction(kClanSave, 0);
@@ -1161,7 +1191,7 @@ void FieldKey(UINT msg, WPARAM wp)
 		}
 	}
 	else {
-		const int edited = EditKey(text, g_s.edit, wp, limit, field == kChatField);
+		const int edited = EditKey(text, g_s.edit, wp, limit, field == kChatField || field == kHubChatField);
 		if (edited == 2 && g_s.focus == kPickSearchField) g_s.pick.scroll = 0;
 		if (edited == 2 && g_s.focus == kSearchField) SearchChanged();
 		if (edited == 2 && TourneyOwnsField(field)) TourneyFieldEdited(field);

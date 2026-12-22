@@ -6,6 +6,22 @@ struct TrRow {
 };
 
 extern const TrRow kTrRows[] = {
+	{"In the league", "En la Liga", "In Lega"},
+	{"In queue", "Buscando", "In coda"},
+	{"League activity", "Actividad de la Liga", "Attività della Lega"},
+	{"Players with the league open or searching for a match, including you. Queue counts are players, not teams.", "Incluye a quienes tienen la Liga abierta o buscan partida, también a ti. Cada jugador cuenta por separado en la cola.", "Include chi ha la Lega aperta o cerca una partita, te compreso. La coda conta ogni giocatore singolarmente."},
+	{"League chat", "Chat de la Liga", "Chat della Lega"},
+	{"Public rooms chat", "Chat público de Salas", "Chat pubblica delle stanze"},
+	{"Connecting to rooms chat...", "Conectando al chat de Salas…", "Connessione alla chat delle stanze…"},
+	{"Ask who can host a game or invite others to join yours.", "Pregunta quién crea la partida o invita a otros a unirse a la tuya.", "Chiedi chi crea la partita o invita gli altri a unirsi alla tua."},
+	{"Chat full", "Chat lleno", "Chat piena"},
+	{"Reconnecting...", "Reconectando…", "Riconnessione…"},
+	{"No messages yet", "Todavía no hay mensajes", "Nessun messaggio"},
+	{"Invite someone to play 1v1 or 2v2.", "Propón una partida 1v1 o 2v2.", "Proponi una partita 1v1 o 2v2."},
+	{"The chat is full. We will retry automatically.", "Chat lleno. Reintentando…", "Chat piena. Nuovo tentativo…"},
+	{"Connecting to league chat...", "Conectando al chat de la Liga…", "Connessione alla chat della Lega…"},
+	{"Message not sent. Try again.", "Mensaje sin enviar. Inténtalo de nuevo.", "Invio non riuscito. Riprova."},
+	{"Could not send your message. Try again in a moment.", "No se pudo enviar el mensaje. Vuelve a intentarlo en unos segundos.", "Invio del messaggio non riuscito. Riprova tra qualche secondo."},
 	{"Last rated match", "Última partida puntuable", "Ultima partita a punti"},
 	{"Activate Community Mod in Content and restart before searching.", "Activa Community Mod en Contenido y reinicia el juego antes de buscar partida.", "Attiva Community Mod in Contenuti e riavvia il gioco prima di cercare una partita."},
 	{"Competitive Conquest is missing. Check Community Mod and restart the game.", "Falta Conquista competitiva. Revisa Community Mod y reinicia el juego.", "Manca Conquista competitiva. Verifica Community Mod e riavvia il gioco."},

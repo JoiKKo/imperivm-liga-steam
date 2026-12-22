@@ -602,6 +602,7 @@ void RequestLobbySearch()
 {
 	// A second RequestLobbyList cancels the outstanding one, including an unrelated league search.
 	if (SteamLeagueEnabled() && SteamQueueDelayLobbySearch()) return;
+	++g_lobbySearchEpoch;
 	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListStringFilter(g_steam.mm, "imperivm", "1", k_ELobbyComparisonEqual);
 	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListDistanceFilter(g_steam.mm, k_ELobbyDistanceFilterWorldwide);
 	S.SteamAPI_ISteamMatchmaking_AddRequestLobbyListResultCountFilter(g_steam.mm, 100);
@@ -661,6 +662,7 @@ void ResolvePendingJoin()
 void Join(uint64 lobby)
 {
 	if (g_lobby == lobby && !g_leave.active) return;
+	if (SteamLeagueEnabled() && (SteamHubOwnsLobby(lobby) || !Data(lobby, kHubKey).empty())) return;
 	g_leave.skipRefresh = true;
 	Leave();
 	g_leave.skipRefresh = false;

@@ -22,7 +22,9 @@
 #include "net/patrons.h"
 #include "net/steamleague.h"
 #include "net/steamleague_board.h"
+#include "net/steamleague_hub.h"
 #include "net/steamnet.h"
+#include "ui/hovertip.h"
 #include "ui/leaguemastery.h"
 #include "ui/leaguemodsprep.h"
 #include "ui/leaguerewards.h"
@@ -249,29 +251,60 @@ HubLayout HubFor(const State &st)
 	return h;
 }
 
-void PaintSeasonBand(Painter &p, const State &st, const HubLayout &h)
+void PaintSteamActivity(Painter &p, const State &st, const SteamHubView &hub, int x, int y, int w)
+{
+	const bool ready = hub.status == SteamHubStatus::Ready;
+	const int values[] = {hub.online, hub.duels + hub.teams, hub.duels, hub.teams};
+	const std::string labels[] = {Tr("In the league"), Tr("In queue"), "1v1", "2v2"};
+	const int left = w * 3 / 10;
+	const int edges[] = {0, left, 2 * left, (2 * left + w) / 2, w};
+	for (int i = 0; i < 4; ++i) {
+		const int tx = x + edges[i], tw = edges[i + 1] - edges[i];
+		if (i) p.Fill(tx, y + 10, 1, 42, pal::lineStrong);
+		Display(p, 34);
+		RawText(p, tx, y, tw, 36, ready ? std::to_string(values[i]) : "\xE2\x80\x94", !ready ? pal::caption :
+			i == 0 ? pal::ok : i == 1 && values[i] ? pal::warn : pal::text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+		Body(p, w < 480 ? 14 : 16, true);
+		RawText(p, tx, y + 36, tw, 22, labels[i], pal::body, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+	}
+	HoverTip(p, x, y, w, 62, st.mouseX, st.mouseY, Tr("League activity"),
+		Tr("Players with the league open or searching for a match, including you. Queue counts are players, not teams."));
+}
+
+void PaintSeasonBand(Painter &p, const State &st, const HubLayout &h, const SteamHubView &hub)
 {
 	const LeagueRankedView &v = st.ranked.view;
 	const int x = h.m, y = h.top, w = h.inner;
 	PaintGlassCard(p, x, y, w, kBandH);
 	if (SteamLeagueEnabled()) {
-		DrawSteamMark(p, x + 24, y + (kBandH - 64) / 2, 64, pal::text);
-		const int tx = x + 112, tw = w - 392;
-		Caps(p, tx, y + 14, tw, 18, "Community leaderboard", pal::redText);
-		Display(p, 46);
-		p.TextCaps(tx, y + 30, tw, 50, "Steam League", pal::text, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
+		DrawSteamMark(p, x + 24, y + 17, 52, pal::text);
+		const int nameW = w < 1300 ? 180 : 240;
+		const int room = w - nameW - 96 - 320;
+		const int activityW = std::min(room, 660);
+		const int activityX = x + 320 + (room - activityW) / 2;
+		Display(p, 44);
+		const int titleW = activityX - x - 106;
+		if (p.CapsWidth("Steam League", 1) > titleW) Display(p, 34);
+		p.TextCaps(x + 94, y + 17, titleW, 52, "Steam League", pal::text, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
+		PaintSteamActivity(p, st, hub, activityX, y + 12, activityW);
 		p.Font(3);
-		p.Text(tx, y + 79, w - 144, 24, "Each player submits their own score to Steam. Results are not independently verified.",
+		p.Text(x + 24, y + 78, w - 238, 24, "Each player submits their own score to Steam. Results are not independently verified.",
 			pal::caption, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		const int helpX = x + w - 212;
+		p.Text(helpX, y + 78, 188, 24, "How it works", p.Hover(helpX, y + 78, 188, 24, st.mouseX, st.mouseY) ? pal::text : pal::textDim,
+			DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		HoverTip(p, helpX, y + 78, 188, 24, st.mouseX, st.mouseY, Tr("How it works"),
+			Tr("You start with 1,000 Glory in each mode. Beating stronger rivals earns you more points.") + " " +
+			Tr("In 2 vs 2, the game assigns you a teammate. Points depend on the average rating of each team."));
 		if (v.boardFailed) Ghost(p, x + w - 224, y + 22, 196, 44, "Retry", kRkReconnect, true, st.mouseX, st.mouseY);
 		else if (v.linked) {
 			const int av = 48, ax = x + w - av - 24;
 			const std::string name = SteamOnlinePlayerName();
 			Avatar(p, ax, y + 20, av, SteamOwnId(), name);
 			p.Font(1);
-			RawText(p, ax - 248, y + 20, 232, 24, name, pal::text, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+			RawText(p, ax - nameW - 16, y + 20, nameW, 24, name, pal::text, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 			p.Font(3);
-			RawText(p, ax - 248, y + 44, 232, 22, TrFmt("Season %s", {LeagueRoman(v.season.number)}), pal::caption, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+			RawText(p, ax - nameW - 16, y + 44, nameW, 22, TrFmt("Season %s", {LeagueRoman(v.season.number)}), pal::caption, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 		}
 		return;
 	}
@@ -366,7 +399,7 @@ void PaintPopulation(Painter &p, const LeagueRankedView &v, const LeagueBan &ban
 		RawText(p, x, y, w, 22, why, pal::bad, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 		return;
 	}
-	if (!v.statsLoaded) return;
+	if (SteamLeagueEnabled() || !v.statsLoaded) return;
 	const LeagueQueueStats s = LeagueStatsOf(v.stats, v.queue);
 	if (s.searching == 0) return;
 	const std::string line = (s.searching == 1 ? Tr("1 searching") : TrFmt("%s searching", {std::to_string(s.searching)})) + "  \xC2\xB7  " +
@@ -503,7 +536,7 @@ int PaintSearchWindow(Painter &p, const LeagueSearchWindow &win, const LeagueRan
 }
 
 // The player's card on the left. In 2v2 the duo goes in it too, over the search button, when it fits there; returns whether it did.
-bool PaintRankCard(Painter &p, const State &st, const HubLayout &h, const LeagueMeView &me, const LeagueDuoView &duo)
+bool PaintRankCard(Painter &p, const State &st, const HubLayout &h, const LeagueMeView &me, const LeagueDuoView &duo, const SteamHubView &hub)
 {
 	const int mx = st.mouseX, my = st.mouseY;
 	const LeagueRankedView &v = st.ranked.view;
@@ -534,7 +567,11 @@ bool PaintRankCard(Painter &p, const State &st, const HubLayout &h, const League
 		std::string wait = v.phase == LeagueRankedPhase::Joining ? Tr("Entering the queue...")
 															   : TrFmt("Estimated wait ~%s", {LeagueClockText(static_cast<int64_t>(v.estimateSec) * 1000)}) + "  \xC2\xB7  " +
 				(v.searching == 1 ? Tr("1 searching now") : TrFmt("%s searching now", {std::to_string(v.searching)}));
-		if (SteamLeagueEnabled() && v.phase == LeagueRankedPhase::Searching) wait = Tr("Waiting for players");
+		if (SteamLeagueEnabled() && v.phase == LeagueRankedPhase::Searching) {
+			const int waiting = LeagueQueueIsTeam(v.searchQueue) ? hub.teams : hub.duels;
+			wait = hub.status == SteamHubStatus::Ready && waiting > 0 ?
+				(waiting == 1 ? Tr("1 searching now") : TrFmt("%s searching now", {std::to_string(waiting)})) : Tr("Waiting for players");
+		}
 		int ly = clockY + clockH;
 		RawText(p, x, ly, w, 24, wait, pal::body, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 		ly += 28;
@@ -1119,21 +1156,60 @@ void PaintMiniBoard(Painter &p, const State &st, const HubLayout &h, int y, int 
 	Ghost(p, ix, y + cardH - 52, iw, 36, "Full leaderboard", kRkBoard, !SteamLeagueEnabled() || v.boardLoaded, mx, my);
 }
 
-void PaintSteamRules(Painter &p, const HubLayout &h, int y, int cardH)
-{
-	const int x = h.midX + 24, w = h.midW - 48;
-	PaintGlassCard(p, h.midX, y, h.midW, cardH);
-	Caps(p, x, y + 16, w, 22, "How it works", pal::redText);
-	p.Fill(h.midX + 1, y + 50, h.midW - 2, 1, pal::hairline);
-	p.Font(0);
-	const char *first = "You start with 1,000 Glory in each mode. Beating stronger rivals earns you more points.";
-	const char *second = "In 2 vs 2, the game assigns you a teammate. Points depend on the average rating of each team.";
-	const int room = cardH - 86;
-	if (p.Measure(w, first) + 16 + p.Measure(w, second) > room) p.Font(3);
-	const int firstH = std::min(p.Measure(w, first) + 4, (room - 16) / 2);
-	p.TextWrapped(x, y + 66, w, firstH, first, pal::body);
-	p.TextWrapped(x, y + 82 + firstH, w, room - firstH - 16, second, pal::caption);
 }
+
+void PaintHubChat(Painter &p, const State &st, const SteamHubView &hub, int cardX, int y, int cardW, int cardH)
+{
+	const bool rooms = st.view == kViewList;
+	const std::string &draft = rooms ? st.roomsChatInput : st.ranked.chatInput;
+	const bool ready = hub.status == SteamHubStatus::Ready;
+	const bool compact = cardH < 220;
+	const int pad = cardW >= 440 ? 20 : 14;
+	const int x = cardX + pad, w = cardW - 2 * pad, heading = compact ? 36 : 48;
+	PaintGlassCard(p, cardX, y, cardW, cardH);
+	const bool offline = hub.status == SteamHubStatus::Offline;
+	const std::string status = ready ? Tr("Connected") : offline ? Tr("Offline") : hub.status == SteamHubStatus::Full ? Tr("Chat full") :
+		hub.status == SteamHubStatus::Retry ? Tr("Reconnecting...") : Tr("Connecting...");
+	p.Font(3);
+	const int statusW = std::min(w / 2, p.TextWidth(status) + 6), centerY = y + heading / 2;
+	Caps(p, x, centerY - 11, w - statusW - 22, 22, rooms ? Tr("Public rooms chat") : Tr("League chat"), pal::redText, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
+	p.Ellipse(x + w - statusW - 13, centerY - 4, 8, 8, ready ? pal::ok : pal::warn);
+	p.Font(3);
+	RawText(p, x + w - statusW, centerY - 12, statusW, 24, status, ready ? pal::body : pal::warn, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+	p.Fill(cardX + 1, y + heading, cardW - 2, 1, pal::lineStrong);
+	const int fieldH = compact ? 34 : 40, sendW = w >= 390 ? 102 : 80, inputY = y + cardH - fieldH - (compact ? 8 : 14);
+	const int logY = y + heading + 5, logH = inputY - logY - (hub.sendFailed ? 38 : 10);
+	std::vector<OnlineChatLine> lines;
+	lines.reserve(hub.lines.size());
+	for (const auto &line : hub.lines) lines.push_back({line.sender, line.name, line.text, line.minute});
+	const uint32_t serial = hub.lines.empty() ? 0u : static_cast<uint32_t>(hub.lines.back().id);
+	PaintChatLog(p, st, x - 8, logY, w + 16, logH, lines, HubChatLogId(st), serial);
+	if (lines.empty()) {
+		std::string empty;
+		if (ready) empty = Tr("No messages yet");
+		else if (offline) empty = rooms ? Tr("Steam is not available. Open Steam and try again.") : Tr("No connection to the league.");
+		else if (hub.status == SteamHubStatus::Full) empty = Tr("The chat is full. We will retry automatically.");
+		else empty = rooms ? Tr("Connecting to rooms chat...") : Tr("Connecting to league chat...");
+		const bool hint = ready && logH >= 54;
+		p.Font(1);
+		RawText(p, x, logY + logH / 2 - (hint ? 27 : 14), w, 28, empty, pal::body, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		if (hint) {
+			p.Font(3);
+			const std::string invite = rooms ? Tr("Ask who can host a game or invite others to join yours.") : Tr("Invite someone to play 1v1 or 2v2.");
+			RawText(p, x, logY + logH / 2 + 2, w, 24, invite, pal::textDim,
+				DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		}
+	}
+	if (hub.sendFailed) {
+		p.Font(3);
+		RawText(p, x, inputY - 32, w, 24, Tr("Message not sent. Try again."), pal::warn);
+	}
+	PaintField(p, st, x, inputY, w - sendW - 10, fieldH, draft, Tr("Type a message…"), st.focus == kHubChatField, kHubChatFocus);
+	const bool canSend = ready && HubChatVisible(st) && !steamhub::Clean(draft).empty();
+	p.Button(x + w - sendW, inputY, sendW, fieldH, Tr("Send"), kHubChatSend, st.view, st.mouseX, st.mouseY, canSend, true, 4);
+}
+
+namespace {
 
 void PaintHub(Painter &p, const State &st)
 {
@@ -1143,17 +1219,20 @@ void PaintHub(Painter &p, const State &st)
 	const LeagueMeView &me = *meView;
 	const bool team = LeagueQueueIsTeam(st.ranked.view.queue);
 	const LeagueDuoView duo = team && !SteamLeagueEnabled() ? LeagueDuoState() : LeagueDuoView();
-	PaintSeasonBand(p, st, h);
+	const auto hub = SteamLeagueEnabled() ? SteamHubState() : SteamHubView{};
+	PaintSeasonBand(p, st, h, hub);
 	if (SteamLeagueEnabled() && (!st.ranked.view.linked || !SteamOwnId())) {
 		PaintGlassCard(p, h.m, h.cardY, h.inner, h.cardH);
 		PaintHubEmpty(p, h.m, h.cardY, h.inner, h.cardH, "Steam is not available. Open Steam and try again.");
 		return;
 	}
-	const bool duoInCard = PaintRankCard(p, st, h, me, duo);
+	const bool duoInCard = PaintRankCard(p, st, h, me, duo, hub);
 	if (SteamLeagueEnabled()) {
-		const int recentH = std::max(120, std::min(kRecentTop + kLeagueRecentGames * (kRecentRowH + 1) + 8, h.cardH - kGap - 246));
-		PaintRecent(p, st, h, me, h.cardY, recentH);
-		PaintSteamRules(p, h, h.cardY + recentH + kGap, h.cardH - recentH - kGap);
+		const int recentRows = std::clamp((h.cardH / 3 - kRecentTop) / (kRecentRowH + 1), 1, kLeagueRecentGames);
+		const int recentH = kRecentTop + recentRows * (kRecentRowH + 1) + 10;
+		const int chatH = h.cardH - recentH - kGap;
+		PaintHubChat(p, st, hub, h.midX, h.cardY, h.midW, chatH);
+		PaintRecent(p, st, h, me, h.cardY + chatH + kGap, recentH);
 		PaintMiniBoard(p, st, h, h.cardY, h.cardH);
 		return;
 	}

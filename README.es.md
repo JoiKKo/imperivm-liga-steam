@@ -16,6 +16,8 @@ Consulta [cómo actualizar la DLL manualmente](README.md#actualizar-el-mod) si y
 
 Activa Community Mod antes de buscar un rival. La Liga usa Conquista competitiva en 1 contra 1 y 2 contra 2. En **Multijugador → Clanes** puedes consultar el directorio y gestionar la plantilla. La [guía de Liga Steam](docs/steam-league.md) explica cómo se registran los resultados.
 
+En **Multijugador → Liga**, **En la Liga** cuenta a quienes tienen abierta la sección o buscan partida, incluido tú. **Buscando** suma a los jugadores de las colas de 1v1 y 2v2. Usa el chat central para organizar una partida mientras esperas. Pulsa **Intro** para escribir y otra vez para enviar. El mensaje lo reciben los demás jugadores conectados al chat de la Liga.
+
 ## Controles
 
 **Ctrl + rueda** ajusta el zoom. La rueda sola cambia de héroe. **Espacio** abre y cierra el mapa estratégico. **Alt** oculta o muestra las rutas de comercio.
@@ -30,7 +32,9 @@ En el mapa animado, el recuadro blanco señala el centro de la vista que recuper
 
 Si está instalado el archivo opcional `imperivm-liga-steam/RHastatus-x4.irhd`, usa **Ctrl + rueda** para acercarte por encima de 1×. El legionario romano y su sombra usan las imágenes de mayor resolución con la paleta del juego. A 1×, al alejarte y en el mapa estratégico se usa el dibujo original. Para comparar a igual zoom, cierra el juego, cambia la extensión del archivo a `.off` y vuelve a entrar. Restaura la extensión para reactivar el detalle.
 
-### Chat de sala y de partida
+### Chat de Salas, Liga y partida
+
+Usa **Multijugador → Salas** para preguntar quién crea partida o avisar de que tu sala está abierta. El chat del buscador es público. Cuando entras en una sala, el chat de esa partida se dirige solo a sus participantes. El chat público de la Liga tiene su propia conversación.
 
 Con el chat abierto, haz clic derecho en un mensaje para copiar su texto. En el campo de escritura, **Ctrl+C** copia la selección o el borrador completo si no hay selección. Puedes seleccionar texto arrastrando el ratón o con **Ctrl+A**. **Ctrl+X** corta la selección y **Ctrl+V** pega en una sola línea. Pulsa **Intro** para enviar el mensaje.
 

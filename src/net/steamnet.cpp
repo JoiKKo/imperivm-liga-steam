@@ -264,6 +264,7 @@ void SteamTick()
 	if (SteamLeagueEnabled()) {
 		SteamLeagueBoardTick();
 		SteamQueueTick();
+		SteamHubTick();
 	}
 	for (;;) {
 		std::function<void()> fn;

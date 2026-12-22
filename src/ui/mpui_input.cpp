@@ -9,11 +9,21 @@
 #include "core/log.h"
 #include "core/uiport.h"
 #include "i18n/tr.h"
+#include "net/steamleague_hub.h"
 
 #include "ui/mpui_internal.h"
 #include "ui/mpui_tourney.h"
 
 using namespace mpui_impl;
+
+namespace {
+
+bool RoomChatVisible(const State &st)
+{
+	return st.game.active && st.roomTab == 0 && !RoomAway(st) && !st.dropOpen && !st.setupDialog && !st.changingHost;
+}
+
+}
 
 void DropKeyMove(WPARAM vk)
 {
@@ -191,11 +201,14 @@ bool MpUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		if (g_s.view == kViewTournaments && !g_s.dropOpen && !g_s.room.id && TourneyWheel(GET_WHEEL_DELTA_WPARAM(wp), (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT) != 0, (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL) != 0)) return true;
 	}
 		{
+			const bool hub = HubChatVisible(g_s);
 			std::lock_guard<std::mutex> lock(g_chat.mx);
 			const POINT pt = {g_s.mouseX, g_s.mouseY};
 			if (!g_s.dropOpen && g_s.scrolls.Wheel(g_s.paneAreas, pt, GET_WHEEL_DELTA_WPARAM(wp))) return true;
-			if (!g_s.dropOpen && g_chat.rectValid && PtInRect(&g_chat.rect, pt)) {
-				g_chat.scroll = std::max(0, g_chat.scroll + GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * 40);
+			const bool chat = hub ? g_chat.room == HubChatLogId(g_s) : RoomChatVisible(g_s) && g_chat.room == g_s.room.id;
+			if (chat && g_chat.rectValid && PtInRect(&g_chat.rect, pt)) {
+				const int steps = WheelSteps(g_chat.wheelRest, GET_WHEEL_DELTA_WPARAM(wp));
+				g_chat.scroll = std::max(0, std::min(g_s.chatGeom.maxScroll, g_chat.scroll + steps * 40));
 				return true;
 			}
 			if (!g_s.dropOpen && g_s.game.active && !RoomAway(g_s) && PtInRect(&g_optRect, pt) && g_s.optGeom.maxScroll > 0) {
@@ -245,13 +258,14 @@ bool MpUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		return true;
 	case WM_RBUTTONDOWN: {
 		const POINT at = {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
-		if (!g_s.game.active || g_s.roomTab != 0 || RoomAway(g_s) || g_s.dropOpen || g_s.setupDialog ||
-			g_s.changingHost || TopHitAt(g_s.hits, at)) return true;
-		if (std::none_of(g_s.hits.begin(), g_s.hits.end(), [](const Hit &h) { return h.action == kChatFocus; })) return true;
+		const bool hub = HubChatVisible(g_s);
+		if ((!hub && !RoomChatVisible(g_s)) || TopHitAt(g_s.hits, at)) return true;
+		const int field = hub ? kHubChatFocus : kChatFocus;
+		if (std::none_of(g_s.hits.begin(), g_s.hits.end(), [field](const Hit &h) { return h.action == field; })) return true;
 		std::string text;
 		{
 			std::lock_guard<std::mutex> chatLock(g_chat.mx);
-			if (!g_chat.rectValid || g_chat.room != g_s.room.id) return true;
+			if (!g_chat.rectValid || g_chat.room != (hub ? HubChatLogId(g_s) : g_s.room.id)) return true;
 			for (const auto &row : g_chat.messages) {
 				if (PtInRect(&row.rect, at)) {
 					text = row.text;
@@ -271,6 +285,10 @@ bool MpUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 	case WM_COPY:
 	case WM_CUT:
 	case WM_PASTE:
+		if (g_s.focus == kHubChatField) {
+			if (HubChatVisible(g_s)) EditClipboard(FocusedText(), g_s.edit, msg, steamhub::kMessageBytes, true);
+			return true;
+		}
 		if (g_s.focus != kChatField) return false;
 		EditClipboard(g_s.chatInput, g_s.edit, msg, kRoomChatBytes, true);
 		return true;
@@ -320,6 +338,10 @@ bool MpUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 				DropFocusCombo();
 			}
 			WakeGameThread();
+		}
+		else if (wp == VK_RETURN && HubChatVisible(g_s) &&
+			std::any_of(g_s.hits.begin(), g_s.hits.end(), [](const Hit &h) { return h.action == kHubChatFocus; })) {
+			FocusField(kHubChatField);
 		}
 		else if (g_s.game.picker && !SaveMapPicking(g_s) && !TourneyRoomHiddenHeld(g_s) && !RankedRoomHidden(g_s) && !RoomAway(g_s) && g_s.pickDelete >= 0) {
 			if (wp == VK_ESCAPE) DoAction(kPickDeleteNo, 0);
