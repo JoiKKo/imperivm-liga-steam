@@ -94,7 +94,7 @@ void FixesOnlyTheGameGaulTactic()
 	CHECK_EQ(data, std::string("\tbool bHorseshoe = false;\r\n\tint nIncPop = 0;\r\n\twhile(!bHorseshoe || nIncPop<2)\r\n\t{\r\n"));
 }
 
-void GathersEachArmyBeforeMovingItsHero()
+void HeroWaitsInsideForItsOwnArmy()
 {
 	CHECK(Find("data/subai/unit_teleport.vs") == nullptr);
 	CHECK(Find("data/subai/teleport_force_exit.vs") == nullptr);
@@ -104,22 +104,43 @@ void GathersEachArmyBeforeMovingItsHero()
 	CHECK_EQ(std::string(fix->gameFileSha256), "824a22ae4b47eb123d96eacd287dd78c36a412b4d0c03a8086f5c64fa7f5b61a");
 
 	const std::string approach = "while(!.GotoEnter(pt, 0, 1000, false, 2500));\r\n";
-	const std::string solo = "// solo\r\n" + approach;
+	const std::string solo = "// solo\r\n" + approach + "ptGoto.SetLen(len);\r\nptGoto.Rot(angle);\r\n";
 	std::string data = "Hero this;\r\nptGoto.SetLen(len);\r\n.army().SetCommand(\"enter\", tel); //the army enters\r\n" + approach +
-		"tel.settlement.AddUnit(this);\r\nbReady = true;\r\n//if (.army()[i].command == \"enter\")\r\nif (!.army()[i].AsUnit.InHolder)\r\n"
-		".army().SetCommand(\"enter\", tel);\r\nSleep(500);\r\ntel.destination.settlement.AddUnit(this);\r\n"
+		"tel.settlement.AddUnit(this);\r\nbReady = true;\r\n//if (.army()[i].command == \"enter\")\r\n"
+		"if (!.army()[i].AsUnit.InHolder)\r\n{\r\nbReady = false;\r\n.army().SetCommand(\"enter\", tel);\r\nbreak;\r\n}\r\n"
+		"Sleep(500);\r\ntel.destination.settlement.AddUnit(this);\r\n"
 		"for(i = 0; i < .army().count; i += 1)\r\ntel.destination.settlement.AddUnit(.army()[i].AsUnit);\r\n" + solo;
 	std::vector<std::string> errors;
 	CHECK(PatchScriptText(data, fix->text, errors, true));
 	CHECK(errors.empty());
-	CHECK(data.find("if (soldier.command == \"enter\") continue;") < data.find("soldier.SetCommand("));
-	const size_t arrived = data.find("if (!atEntrance.Contains(soldier))");
-	const size_t copy = data.find("convoy.AddList(.army())");
+	const size_t approachArmy = data.find("while (!.GotoEnter(pt, 0, 1000, false, 2500)) {");
+	CHECK(data.find("ptGoto.SetLen(len);\r\n\tptGoto.Rot(angle);") < approachArmy);
+	CHECK(data.find(".army().SetCommand(\"enter\"") == std::string::npos);
+	CHECK(data.find(".army.SetCommand(\"enter\"") == std::string::npos);
 	const size_t enter = data.find("tel.settlement.AddUnit(this)");
+	const size_t entrance = data.find("atEntrance = tel.settlement.Units()");
+	const size_t snapshot = data.find("convoy.Clear()");
+	const size_t alive = data.find("!soldier.IsAlive || soldier.hero != this");
+	const size_t arrived = data.find("if (atEntrance.Contains(soldier))");
+	const size_t copy = data.find("convoy.Add(soldier)");
+	const size_t command = data.find("soldier.SetCommand(\"enter\", tel)");
+	const size_t blocked = data.find("if (stalled >= 8)");
+	CHECK(approachArmy < blocked && blocked < data.find("return;", blocked) && data.find("return;", blocked) < enter);
+	CHECK(enter < entrance && entrance < snapshot);
+	CHECK(entrance < data.find("!atEntrance.Contains(this)") && data.find("!atEntrance.Contains(this)") < snapshot);
+	CHECK(snapshot < alive && alive < arrived && arrived < copy && copy < command);
+	CHECK(data.find("soldier.command != \"enter\" || stalled == 20") < command);
+	const size_t timeout = data.find("if (stalled >= 40)\r\nbreak;");
+	const size_t regroup = data.find(".AddCommand(true, \"move\", tel.GetExitPoint(this, pt))", command);
+	const size_t progress = data.find("pending != previousPending || remaining < bestDistance");
+	const size_t wait = data.find("Sleep(500);");
+	CHECK(command < timeout && timeout < regroup && regroup < progress && progress < wait);
+	CHECK(data.find("return;", regroup) < progress && data.find("stalled = 0;", progress) < wait);
 	const size_t exit = data.find("tel.destination.settlement.AddUnit(this)");
+	const size_t iterate = data.find("i < convoy.count");
 	const size_t troops = data.find("tel.destination.settlement.AddUnit(convoy[i].AsUnit)");
-	CHECK(arrived < copy && copy < enter && enter < exit && exit < troops && troops != std::string::npos);
-	CHECK(data.find("Sleep(", copy) == std::string::npos);
+	CHECK(wait < exit && exit < iterate && iterate < troops && troops != std::string::npos);
+	CHECK(data.find("Sleep(", exit) == std::string::npos && data.find(".army", exit) == std::string::npos);
 	CHECK_EQ(data.substr(data.size() - solo.size()), solo);
 }
 
@@ -228,7 +249,7 @@ int main()
 {
 	AppliesAnywhere();
 	FixesOnlyTheGameGaulTactic();
-	GathersEachArmyBeforeMovingItsHero();
+	HeroWaitsInsideForItsOwnArmy();
 	UsesTheRoomRuleForOriginalAttachment();
 	FixesPathOfTheDeadInCommunityMod12();
 	HonorsFandTrainingInCapturedArenas();

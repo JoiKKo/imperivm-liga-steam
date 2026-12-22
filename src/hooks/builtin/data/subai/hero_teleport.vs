@@ -2,35 +2,71 @@
 @after Hero this;
 ObjList atEntrance, convoy;
 Unit soldier;
-bool heroAtEntrance;
+int pending, previousPending, remaining, bestDistance, stalled;
 @after ptGoto.SetLen(len);
 	ptGoto.Rot(angle);
+@replace .army().SetCommand("enter", tel); //the army enters
 @replace while(!.GotoEnter(pt, 0, 1000, false, 2500));
-	heroAtEntrance = false;
-@replace tel.settlement.AddUnit(this);
+	stalled = 0;
+	bestDistance = .DistTo(pt);
+	while (!.GotoEnter(pt, 0, 1000, false, 2500)) {
+		if (.DistTo(pt) < bestDistance) {
+			bestDistance = .DistTo(pt);
+			stalled = 0;
+		} else stalled += 1;
+		if (stalled >= 8) {
+			.SetEntering(false);
+			.AddCommand(true, "move", tel.GetExitPoint(this, pt));
+			return;
+		}
+		Sleep(250);
+	}
+@after tel.settlement.AddUnit(this);
+	previousPending = -1;
+	bestDistance = 0;
+	stalled = 0;
 @after bReady = true;
 		.army().ClearDead();
 		atEntrance = tel.settlement.Units();
+		if (!atEntrance.Contains(this)) {
+			.SetEntering(false);
+			return;
+		}
+		// The entrance is shared. Only move this hero's current soldiers, even if another army arrives.
+		convoy.Clear();
+		pending = 0;
+		remaining = 0;
 @replace //if (.army()[i].command == "enter")
 			soldier = .army()[i].AsUnit;
+			if (!soldier.IsValid) continue;
+			if (!soldier.IsAlive || soldier.hero != this) continue;
 @replace if (!.army()[i].AsUnit.InHolder)
-			if (!atEntrance.Contains(soldier))
-@replace .army().SetCommand("enter", tel); //the army enters
-	.army.SetCommand("enter", tel);
+			if (atEntrance.Contains(soldier))
+				convoy.Add(soldier);
+			else
 @replace .army().SetCommand("enter", tel);
-				if (soldier.command == "enter") continue;
-				soldier.SetCommand("enter", tel);
+				pending += 1;
+				remaining += soldier.DistTo(pt);
+				// Reissuing enter cancels pathfinding. Allow one retry after ten seconds without progress.
+				if (soldier.command != "enter" || stalled == 20)
+					soldier.SetCommand("enter", tel);
+				if (stalled >= 40)
 @replace Sleep(500);
-		if (!bReady) Sleep(500);
-		else if (!heroAtEntrance) {
-			// Leave the mouth free for the soldiers and recheck the army after the approach yields.
-			heroAtEntrance = .GotoEnter(pt, 0, 1000, false, 2500);
-			bReady = false;
+		if (!bReady) {
+			if (stalled >= 40) {
+				// Regroup on the entrance side instead of splitting the army across the map.
+				.army.SetCommand("idle");
+				.SetEntering(false);
+				.AddCommand(true, "move", tel.GetExitPoint(this, pt));
+				return;
+			}
+			if (pending != previousPending || remaining < bestDistance) {
+				previousPending = pending;
+				bestDistance = remaining;
+				stalled = 0;
+			} else stalled += 1;
+			Sleep(500);
 		}
-@before tel.destination.settlement.AddUnit(this);
-	// Moving the hero can change the live army list.
-	convoy.AddList(.army());
-	tel.settlement.AddUnit(this);
 @replace for(i = 0; i < .army().count; i += 1)
 	for (i = 0; i < convoy.count; i += 1)
 @replace tel.destination.settlement.AddUnit(.army()[i].AsUnit);
