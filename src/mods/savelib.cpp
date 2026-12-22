@@ -371,16 +371,6 @@ void SaveLibCleanOrphans(const std::string &profile)
 	CleanOrphansIn(OnlineDir(profile));
 }
 
-void SaveLibPruneAutosaves(const std::string &profile, const std::string &session, int keep)
-{
-	if (session.empty() || keep < 0) return;
-	std::vector<SaveRec> mine;
-	for (SaveRec &r : SaveLibScan(profile)) {
-		if (r.autosave && r.session == session) mine.push_back(std::move(r));
-	}
-	for (size_t i = static_cast<size_t>(keep); i < mine.size(); i++) SaveLibDelete(mine[i]);
-}
-
 std::map<std::string, std::string> SaveLibLoadGameNames(const std::string &profile)
 {
 	std::map<std::string, std::string> out;

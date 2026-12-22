@@ -29,6 +29,7 @@ constexpr size_t kManagerArmed = 0x11c;
 // CVXGame: the live pace (1000 = real time), its clock in ms, the local player and the 16 players.
 constexpr size_t kGameSpeed = 0x1244;
 constexpr size_t kGameClock = 0x1258, kGameLocalPlayer = 0x12c8, kGamePlayers = 0x12cc, kPlayerSize = 800;
+constexpr size_t kGameTurn = 0x1264;
 constexpr int kPlayerCount = 16;
 
 // CVXPlayer: its id (its index among the 16), the mask of its enemies, the permissions it grants each id (4 bytes each,

@@ -72,10 +72,6 @@ struct Config {
 	int alertVolume = 50;
 
 	float scrollSpeed = 1.0f;
-	bool autosave = true;
-	int autosaveMinutes = 10;
-	bool autosaveOnExit = false;
-	int autosaveSlots = 3;
 	bool crashFix = true;
 	int healthBarOwners = 0;
 	bool healthBarHeroesOnly = false;

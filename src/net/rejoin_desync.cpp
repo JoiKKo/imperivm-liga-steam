@@ -244,6 +244,12 @@ void NoteLocalTimerTouch(const char *what, void *from)
 }
 }
 
+bool RejoinDesyncReported()
+{
+	std::lock_guard<std::mutex> lock(g_syncMx);
+	return g_seen.fileStarted;
+}
+
 void RejoinNetworkStarted()
 {
 #if IMPERIVM_COORDINATED_TURNS

@@ -12,6 +12,8 @@ void InstallRejoin(bool knownExe);
 bool RejoinHooksReady();
 // An online game's network starts (its transport is built): the sync snapshots of the game before are forgotten.
 void RejoinNetworkStarted();
+// A local or remote desync was reported on this transport.
+bool RejoinDesyncReported();
 
 void RejoinGameThreadTick();
 // Game thread only. The network match's own local exit; ignores a deferred request for a game that already ended.

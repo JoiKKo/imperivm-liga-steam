@@ -58,7 +58,6 @@ std::string SaveLibRename(const SaveRec &rec, const std::string &newName);
 void SaveLibCleanOrphans(const std::string &profile);
 bool SaveLibValidName(const std::string &name);
 bool SaveLibExists(const SaveRec &rec, const std::string &newName);
-void SaveLibPruneAutosaves(const std::string &profile, const std::string &session, int keep);
 
 std::map<std::string, std::string> SaveLibLoadGameNames(const std::string &profile);
 bool SaveLibSetGameName(const std::string &profile, const std::string &key, const std::string &name);

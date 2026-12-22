@@ -8,7 +8,6 @@
 #include "core/guard.h"
 #include "core/log.h"
 #include "game/allycolors.h"
-#include "game/autosave.h"
 #include "game/cheats.h"
 #include "game/controls.h"
 #include "game/loadcurtain.h"
@@ -50,7 +49,6 @@ void RunGameQueue()
 {
 	MpUiWakeHandled();
 	Guard("game queue", [] {
-		AutosaveQuitIfReady();
 		TweaksResolutionTick();
 		MpUiGameThreadTick();
 		GameMenuUiSyncStatisticsControls();

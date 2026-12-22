@@ -25,9 +25,9 @@ unsigned RoomRules()
 	return SteamCurrentRoom().info.rules;
 }
 
-bool IsLockstepHost()
+bool CanSaveFinishedMatch()
 {
-	return VnetActive() && VnetMyNumber() == 1;
+	return VnetActive() && VnetMyNumber() == 1 && !RejoinLoading() && !RejoinBusy() && !RejoinHosting() && !RejoinDesyncReported();
 }
 
 const bool g_registered = [] {
@@ -35,7 +35,7 @@ const bool g_registered = [] {
 	link.multiplayerSaveLoading = &MultiplayerSaveLoading;
 	link.rejoinLoading = &RejoinLoading;
 	link.roomRules = &RoomRules;
-	link.isLockstepHost = &IsLockstepHost;
+	link.canSaveFinishedMatch = &CanSaveFinishedMatch;
 	link.sendRoomCountdown = &SteamSendRoomCountdown;
 	link.roomName = &SteamCurrentRoomName;
 	link.renameRoom = &SteamRenameRoom;
