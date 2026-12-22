@@ -708,6 +708,8 @@ void ExecuteLoad(const SaveRec &rec)
 {
 	LogI("saves", "load \"%s\"%s", rec.vfsPath.c_str(), rec.online ? " (online)" : "");
 	if (rec.online && rec.kind == kSaveStrategy && !InGame() && MpUiHostSave(rec.vfsPath)) return;
+	// The engine uses the same path for both requests and processes the save first.
+	CancelPendingFinalSave();
 	const std::string &path = rec.vfsPath;
 	reinterpret_cast<Assign_t>(addr::kStringAssign)(reinterpret_cast<void *>(addr::kSaveName), nullptr, path.c_str(), static_cast<unsigned>(path.size()));
 	*reinterpret_cast<int *>(rec.kind == kSaveReplay ? addr::kReplayRequest : addr::kLoadRequest) = 1;

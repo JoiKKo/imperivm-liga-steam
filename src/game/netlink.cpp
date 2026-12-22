@@ -29,9 +29,9 @@ unsigned NetRoomRules()
 	return g_link.roomRules ? g_link.roomRules() : 0;
 }
 
-bool NetIsLockstepHost()
+bool NetCanSaveFinishedMatch()
 {
-	return g_link.isLockstepHost && g_link.isLockstepHost();
+	return g_link.canSaveFinishedMatch && g_link.canSaveFinishedMatch();
 }
 
 bool NetSendRoomCountdown(unsigned seq, int ms)

@@ -214,16 +214,6 @@ void LoadConfig()
 	if (g_config.scrollSpeed < 0.25f || g_config.scrollSpeed > 8.0f) {
 		g_config.scrollSpeed = 1.0f;
 	}
-	g_config.autosave = ini.Flag("Game", "Autosave", true);
-	g_config.autosaveMinutes = ini.Number("Game", "AutosaveMinutes", 10);
-	if (g_config.autosaveMinutes < 1 || g_config.autosaveMinutes > 240) {
-		g_config.autosaveMinutes = 10;
-	}
-	g_config.autosaveOnExit = ini.Flag("Game", "AutosaveOnExit", false);
-	g_config.autosaveSlots = ini.Number("Game", "AutosaveSlots", 3);
-	if (g_config.autosaveSlots < 1 || g_config.autosaveSlots > 20) {
-		g_config.autosaveSlots = 3;
-	}
 	g_config.crashFix = ini.Flag("Game", "CrashFix", true);
 	g_config.healthBarOwners = ini.Clamped("Game", "HealthBarOwners", 0, 0, 3);
 	g_config.healthBarHeroesOnly = ini.Flag("Game", "HealthBarHeroesOnly", false);
@@ -268,11 +258,10 @@ void LoadConfig()
 	}
 
 	LogI("boot", "config: Render(Enabled=%d VSync=%d Brightness=%d FakeModeChange=%d) Display(Mode=%s "
-		"Resolution=%dx%d TrapMouse=%d ExtendedView=%d) Game(ScrollSpeed=%.2f Autosave=%d every %d min, %d slots) Online(RejoinMode=%s)",
+		"Resolution=%dx%d TrapMouse=%d ExtendedView=%d) Game(ScrollSpeed=%.2f) Online(RejoinMode=%s)",
 		g_config.renderEnabled, g_config.vsync, g_config.brightness, g_config.fakeModeChange,
 		g_config.windowed ? "windowed" : "fullscreen", g_config.resolutionW, g_config.resolutionH, g_config.trapMouse,
-		g_config.extendedView, g_config.scrollSpeed, g_config.autosave, g_config.autosaveMinutes,
-		g_config.autosaveSlots, g_config.rejoinReload ? "reload" : "hot");
+		g_config.extendedView, g_config.scrollSpeed, g_config.rejoinReload ? "reload" : "hot");
 }
 
 SavedSize ConfigSavedSize(const Config &c, bool windowed)
@@ -334,10 +323,10 @@ void SaveConfig()
 	ini.WriteNumber("Sound", "MovieVolume", g_config.movieVolume);
 	ini.WriteFlag("Sound", "MovieMute", g_config.movieMute);
 	ini.WriteFlag("Game", "Use4GB", g_config.largeAddress);
-	ini.WriteFlag("Game", "Autosave", g_config.autosave);
-	ini.WriteNumber("Game", "AutosaveMinutes", g_config.autosaveMinutes);
-	ini.WriteNumber("Game", "AutosaveSlots", g_config.autosaveSlots);
-	ini.WriteFlag("Game", "AutosaveOnExit", g_config.autosaveOnExit);
+	ini.Remove("Game", "Autosave");
+	ini.Remove("Game", "AutosaveMinutes");
+	ini.Remove("Game", "AutosaveSlots");
+	ini.Remove("Game", "AutosaveOnExit");
 	ini.WriteNumber("Game", "HealthBarOwners", g_config.healthBarOwners);
 	ini.WriteFlag("Game", "HealthBarHeroesOnly", g_config.healthBarHeroesOnly);
 	ini.WriteFlag("Game", "AllyColors", g_config.allyColors);

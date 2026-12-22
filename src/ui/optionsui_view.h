@@ -16,8 +16,8 @@ namespace optionsui {
 enum ControlId {
 	kResolution = 0x1004, kMusicOn = 0x100B, kMusicVolume = 0x100F, kEffectsOn = 0x1010, kNatureOn = 0x1011, kEffectsVolume = 0x1013, kSpeechOn = 0x1015,
 	kConversationsOn = 0x1016, kSpeechVolume = 0x1018, kGameSpeed = 0x101D, kScrollSpeed = 0x101E, kWindowed = 0x1101, kVSync = 0x1102, kTrapMouse = 0x1104,
-	kMuteBackground = 0x1105, kShowPerf = 0x1106, kAutosave = 0x1109, kAutosaveEvery = 0x110A, kBrightness = 0x110C, kMovieVolume = 0x1110, kMovieOn = 0x1111,
-	kAlerts = 0x1113, kAutosaveCopies = 0x1116, kSaveOnExit = 0x1119, kShowNet = 0x111A, kLanguage = 0x111C, kMonitor = 0x111D, kUpdates = 0x111E,
+	kMuteBackground = 0x1105, kShowPerf = 0x1106, kBrightness = 0x110C, kMovieVolume = 0x1110, kMovieOn = 0x1111,
+	kAlerts = 0x1113, kShowNet = 0x111A, kLanguage = 0x111C, kMonitor = 0x111D, kUpdates = 0x111E,
 	kPanelCompact = 0x9001, kPanelOpacity = 0x9002, kPanelCorner = 0x9004, kPanelScale = 0x9005, kPerfWindow = 0x9006, kOpenLogs = 0x9101, kCreateReport = 0x9102,
 	kHealthBars = 0x9030, kPauseInBackground = 0x9031, kHealthBarHeroes = 0x9035, kAllyColors = 0x9036, kAllyPalette = 0x9037, kAllySelf = 0x9038, kAllyAllies = 0x9039, kAllyEnemies = 0x903A, kRespawnTimers = 0x903B, kZoomSpeed = 0x903C, kOwnerOutlines = 0x903D, kAnimatedOverview = 0x903E,
 	kFpsLimit = 0x9012,

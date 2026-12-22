@@ -182,10 +182,6 @@ const char *TipOf(const Row &r)
 	case kAllyPalette: return "The three colors of the sides. There is a set for colour blindness, and you can choose your own.";
 	case kAllySelf: return "The color of each side. With the custom palette, click one to change it.";
 	case kResetChatPlace: return "The chat can be dragged to any place. This puts it back in its own.";
-	case kAutosave: return "The game saves itself every so often, in case something happens. Online, only the host saves.";
-	case kAutosaveEvery: return "The time between one autosave and the next.";
-	case kAutosaveCopies: return "How many autosaves are kept. When there are no more places, the newest replaces the oldest.";
-	case kSaveOnExit: return "Saves the game when you leave it, so you can go on later from there. Autosave has to be on.";
 	case kChatBadges: return "The league badge of each player after their name in the chat.";
 	case kAlertFront: return "When a match is found, or the countdown of your room starts, the game comes over the other windows.";
 	case kRespawnTimers: return "Marks on the map how long until the mushrooms, healing water and ruins you have seen have their item again.";
@@ -508,10 +504,6 @@ Page GamePage(const Values &v)
 	page.cards.push_back({"Pace", {speed, Toggle(v, "Pause in the background", kPauseInBackground)}});
 	page.cards.push_back({"Camera and mouse", {Slider(v, "Scroll speed", kScrollSpeed, 1, 100), Slider(v, "Zoom speed", kZoomSpeed, 50, 200),
 		Toggle(v, "Trap the mouse", kTrapMouse)}});
-	std::vector<Row> saves = {Toggle(v, "Autosave", kAutosave)};
-	if (Check(v, kAutosave)) AddSub(saves, {Combo(v, "Every", kAutosaveEvery), Combo(v, "Copies", kAutosaveCopies)});
-	saves.push_back(Toggle(v, "Save when leaving the game", kSaveOnExit));
-	page.cards.push_back({"Saved games", saves});
 	page.cards.push_back({"Multiplayer", {Toggle(v, "Bring the game to the front", kAlertFront)}});
 	return page;
 }

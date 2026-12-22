@@ -34,10 +34,6 @@ const int kIdTrapMouse = 0x1104;
 const int kIdMute = 0x1105;
 const int kIdPerf = 0x1106;
 const int kIdNet = 0x111A;
-const int kIdAutosave = 0x1109;
-const int kIdAutosaveCombo = 0x110a;
-const int kIdAutosaveSlots = 0x1116;
-const int kIdSaveOnExit = 0x1119;
 const int kIdAlerts = 0x1113;
 const int kIdOk = 0x1002;
 const int kResolutionSlot = 0xd;
@@ -57,11 +53,6 @@ const int kIdMovieScroll = 0x1110;
 const int kIdMovieMute = 0x1111;
 const int kIdLargeAddress = 0x110d;
 
-const int kAutosaveMinutes[] = {5, 10, 15, 20, 30, 45, 60};
-const char *kAutosaveLabels[] = {"5 minutes", "10 minutes", "15 minutes", "20 minutes", "30 minutes", "45 minutes",
-	"60 minutes"};
-const int kAutosaveSlotValues[] = {1, 2, 3, 5, 10};
-const char *kAutosaveSlotLabels[] = {"1 copy", "2 copies", "3 copies", "5 copies", "10 copies"};
 const char *kUpdateLabels[] = {"Notify", "Automatic", "Never"};
 const int kBrightMin = 80, kBrightMax = 130;
 
@@ -169,15 +160,6 @@ int GetComboIndex(void *dlg, int id)
 	return combo ? reinterpret_cast<ComboGetSelected_t>(addr::kComboGetSelected)(combo) : -1;
 }
 
-template <size_t N> int NearestIndex(const int (&values)[N], int value)
-{
-	int best = 0;
-	for (size_t i = 0; i < N; i++) {
-		if (abs(values[i] - value) < abs(values[best] - value)) best = static_cast<int>(i);
-	}
-	return best;
-}
-
 template <size_t N> std::vector<std::string> Items(const char *(&labels)[N])
 {
 	std::vector<std::string> items;
@@ -241,12 +223,8 @@ void __fastcall HookPopulateControls(void *dlg)
 	SetCheck(dlg, kIdMute, c.muteInBackground);
 	SetCheck(dlg, kIdPerf, c.showPerf);
 	SetCheck(dlg, kIdNet, c.showNet);
-	SetCheck(dlg, kIdAutosave, c.autosave);
 	SetCheck(dlg, kIdAlerts, c.onlineAlerts);
-	SetCheck(dlg, kIdSaveOnExit, c.autosaveOnExit);
 	SetCheck(dlg, kIdLargeAddress, ModsExeIsLargeAddressAware());
-	FillCombo(dlg, kIdAutosaveCombo, Items(kAutosaveLabels), NearestIndex(kAutosaveMinutes, c.autosaveMinutes));
-	FillCombo(dlg, kIdAutosaveSlots, Items(kAutosaveSlotLabels), NearestIndex(kAutosaveSlotValues, c.autosaveSlots));
 	FillCombo(dlg, kIdUpdate, Items(kUpdateLabels), UpdaterModeGet());
 	{
 		const std::vector<std::string> monitors = DisplayMonitorLabels();
@@ -291,18 +269,8 @@ void ApplyModOptions(void *dlg)
 	c.muteInBackground = GetCheck(dlg, kIdMute, c.muteInBackground);
 	c.showPerf = GetCheck(dlg, kIdPerf, c.showPerf);
 	c.showNet = GetCheck(dlg, kIdNet, c.showNet);
-	c.autosave = GetCheck(dlg, kIdAutosave, c.autosave);
 	c.onlineAlerts = GetCheck(dlg, kIdAlerts, c.onlineAlerts);
-	c.autosaveOnExit = GetCheck(dlg, kIdSaveOnExit, c.autosaveOnExit);
-	int sel = GetComboIndex(dlg, kIdAutosaveCombo);
-	if (sel >= 0 && sel < static_cast<int>(sizeof(kAutosaveMinutes) / sizeof(kAutosaveMinutes[0]))) {
-		c.autosaveMinutes = kAutosaveMinutes[sel];
-	}
-	sel = GetComboIndex(dlg, kIdAutosaveSlots);
-	if (sel >= 0 && sel < static_cast<int>(sizeof(kAutosaveSlotValues) / sizeof(kAutosaveSlotValues[0]))) {
-		c.autosaveSlots = kAutosaveSlotValues[sel];
-	}
-	sel = GetComboIndex(dlg, kIdUpdate);
+	int sel = GetComboIndex(dlg, kIdUpdate);
 	if (sel >= 0 && sel < 3) UpdaterModeSet(sel);
 	sel = GetComboIndex(dlg, kIdMonitor);
 	if (sel >= 0 && sel < static_cast<int>(DisplayMonitorLabels().size()) && sel != c.monitor) {
@@ -314,8 +282,7 @@ void ApplyModOptions(void *dlg)
 	c.movieVolume = GetScroll(dlg, kIdMovieScroll, c.movieVolume);
 	c.movieMute = !GetCheck(dlg, kIdMovieMute, !c.movieMute);
 	SaveConfig();
-	LogI("options", "mod options: window=%d vsync=%d brightness=%d trap=%d autosave=%d every %d min",
-		c.windowed, c.vsync, c.brightness, c.trapMouse, c.autosave, c.autosaveMinutes);
+	LogI("options", "mod options: window=%d vsync=%d brightness=%d trap=%d", c.windowed, c.vsync, c.brightness, c.trapMouse);
 	DisplayApplySettings(wasWindowed != c.windowed || wasMonitor != c.monitor);
 	g_brightOriginal = c.brightness;
 	sel = GetComboIndex(dlg, kIdLanguage);

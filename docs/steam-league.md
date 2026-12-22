@@ -16,6 +16,12 @@ Cada chat guarda en memoria sus últimos 60 mensajes y recuerda por dónde ibas 
 
 El historial dura lo que dura la sesión del canal. Se borra al salir de Multijugador sin una búsqueda activa, al entrar en una partida o al desconectarte de Steam. Steam no descarga mensajes anteriores a tu conexión. El chat privado de cada sala sigue siendo independiente.
 
+## Guardado de partidas
+
+El mod guarda una única copia automática cuando el motor ha terminado de simular la partida. En línea la guarda el anfitrión, en la carpeta `Online` de su perfil. Para verla, activa **Mostrar autoguardados** en la lista de partidas guardadas.
+
+Ya no se crean copias por tiempo ni al salir antes del final, tampoco al jugar en solitario. Si quieres retomar una partida más tarde, guárdala a mano antes de salir. La reconexión conserva su propia copia de sincronización, que se crea con la partida detenida.
+
 ## Clanes en Steam
 
 En **Multijugador → Clanes**, elige una etiqueta o acepta una invitación. El líder invita por SteamID64 y asigna cada cuenta a la plantilla principal o a la academia. Puede cambiar su puesto, retirar una invitación o expulsar al jugador. La plantilla admite al líder y otras 16 plazas, incluidas las invitaciones pendientes. Para ver cambios de otros jugadores pulsa **Actualizar**. Tras una expulsión o una salida hace falta una nueva invitación.

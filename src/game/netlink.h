@@ -8,7 +8,7 @@ struct NetLink {
 	bool (*multiplayerSaveLoading)() = nullptr;
 	bool (*rejoinLoading)() = nullptr;
 	unsigned (*roomRules)() = nullptr;
-	bool (*isLockstepHost)() = nullptr;
+	bool (*canSaveFinishedMatch)() = nullptr;
 	bool (*sendRoomCountdown)(unsigned seq, int ms) = nullptr;
 	std::string (*roomName)() = nullptr;
 	bool (*renameRoom)(const std::string &name) = nullptr;
@@ -19,7 +19,7 @@ void NetLinkSet(const NetLink &link);
 bool NetMultiplayerSaveLoading();
 bool NetRejoinLoading();
 unsigned NetRoomRules();
-bool NetIsLockstepHost();
+bool NetCanSaveFinishedMatch();
 // The host tells the other players of a Steam room that the start countdown began (ms > 0) or stopped (ms < 0). False when
 // the room has no channel of the mod (a local network room).
 bool NetSendRoomCountdown(unsigned seq, int ms);
