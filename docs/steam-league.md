@@ -49,7 +49,11 @@ Deja `CreateBoards=0` en la sección `[SteamLeague]` de `imperivm-mod.ini`. Si f
 
 En 1 contra 1 se empieza con 1000 de Gloria y cada partida cambia el saldo en un máximo de 32 puntos. La Liga descarta las puntuaciones que superan lo posible según las victorias y derrotas. Por ejemplo, con una victoria y ninguna derrota, el máximo es 1032. La clasificación completa, la portada y «Mi puesto» usan el mismo orden. Los amigos conservan su puesto global.
 
-La comprobación se repite al actualizar la tabla. Quien tenga una puntuación inválida puede consultar la clasificación y jugar en las demás modalidades. Cuando se corrija su puntuación en Steam, volverá a aparecer y podrá buscar partidas de 1 contra 1. Este filtro actúa en las copias actualizadas del mod y deja intactos los datos de Steam. Un resultado inventado que esté dentro de los límites todavía podría pasar el filtro.
+El mod lee la tabla completa de cada modalidad antes de asignar puestos. Para entrar en la clasificación, la última partida debe tener al menos un rival que también haya registrado el mismo identificador de partida, los participantes y un resultado compatible. En 2 contra 2 se comprueba la composición de los dos equipos. Un jugador que abandone puede perder aunque su compañero gane.
+
+Si falta la confirmación, no se muestra Gloria ni se asigna un puesto. Puedes volver a buscar partida. El resultado se comprueba de nuevo al actualizar la tabla. Una partida antigua puede quedar pendiente si la versión que se usó no guardó el rival o si su informe ya no está disponible. Quien tenga una puntuación imposible o una exclusión de 1 contra 1 puede consultar la tabla y seguir jugando en otras modalidades.
+
+El filtro se aplica en el mod. Steam sigue guardando el total que envía cada cuenta. El cruce comprueba la última partida, no reconstruye todos los cambios históricos de Gloria ni impide que varias cuentas se pongan de acuerdo para enviar resultados falsos.
 
 Queda por verificar el envío de puntuaciones al terminar partidas reales con varias cuentas. Esta edición requiere que Steam acepte las escrituras desde el cliente. Si Steam rechaza la consulta o falta una tabla, la búsqueda de esa modalidad queda bloqueada. Si falla el envío del resultado, el mod lo guarda y lo reintenta. Los registros de `Logs/imperivm` permiten distinguir errores de Steam y tablas ausentes.
 
@@ -57,11 +61,13 @@ Queda por verificar el envío de puntuaciones al terminar partidas reales con va
 
 Activa **Community Mod** en **Contenido** y reinicia el juego antes de buscar partida. La Liga comprueba que el mod está cargado y que incluye **Conquista competitiva**. La sala de Liga elige automáticamente este modo en 1 contra 1 y 2 contra 2. Las salas normales conservan su propio tipo de partida.
 
-## Última partida puntuable
+## Historial de cada jugador
 
-Selecciona una fila de la clasificación para ver el resultado, la duración, el mapa y las civilizaciones de los participantes. En 2 contra 2 también se muestra el compañero. Si el nombre de una cuenta aún no está disponible, se muestra su identificador de Steam.
+Selecciona una fila de la clasificación y usa las flechas de la ficha para recorrer sus partidas. La primera es la más reciente. Cada encuentro conserva su propio identificador, incluso cuando vuelves a jugar contra el mismo rival. La ficha muestra los datos disponibles sobre el resultado, duración, mapa y civilizaciones. En 2 contra 2 también se muestra el compañero.
 
-La puntuación nueva incluye el resumen de la última partida de esa modalidad. El historial completo queda en cada PC. Para las partidas anteriores, la ficha busca el mismo encuentro en el historial confirmado y en los datos de sus participantes. Si un jugador ganó o perdió todas sus partidas, su balance permite confirmar el resultado. Una raya indica que falta ese dato. En 2 contra 2 el resultado corresponde al jugador seleccionado, porque un abandono puede afectar solo a quien se marcha.
+El mod combina los informes de los participantes con el historial confirmado de este equipo. Si hay menos informes que partidas jugadas, la ficha indica cuántas se han podido recuperar. Una raya indica que falta un dato. El balance permite deducir el resultado cuando todas las partidas fueron victorias o todas fueron derrotas.
+
+Cada entrada de Steam admite el resumen completo de la última partida y registros abreviados de hasta 13 anteriores en 1 contra 1 o 5 en 2 contra 2. Cada PC conserva las partidas que va viendo en archivos separados por cuenta y modalidad en `imperivm-liga-steam\league-steam`. El archivo local sirve para consultar la ficha. Solo los informes descargados de Steam permiten obtener un puesto. Un equipo nuevo puede mostrar menos partidas si ya no quedan informes de ellas en Steam.
 
 Las versiones anteriores pueden dejar de reconocer las filas con el resumen ampliado. Usad la misma DLL para jugar en Liga.
 

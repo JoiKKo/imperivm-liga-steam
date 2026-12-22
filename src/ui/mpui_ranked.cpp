@@ -928,10 +928,23 @@ void RankedAction(int arg)
 	}
 	if (arg >= kRkRow && arg < kRkDisputeHistory) {
 		const size_t row = static_cast<size_t>(arg - kRkRow);
-		if (row < r.view.page.rows.size()) r.boardPick = r.view.page.rows[row].steamId;
+		if (row < r.view.page.rows.size()) {
+			r.boardPick = r.view.page.rows[row].steamId;
+			r.boardMatch = 0;
+		}
 		return;
 	}
 	switch (arg) {
+	case kRkCardNewer:
+	case kRkCardOlder: {
+		if (!SteamLeagueEnabled() || r.sub != kRankedBoard) break;
+		const auto card = SelectedSteamCard(g_s);
+		const int index = card.index + (arg == kRkCardOlder ? 1 : -1);
+		if (!card.row || index < 0 || index >= static_cast<int>(card.row->matches.size())) break;
+		r.boardPick = card.row->steamId;
+		r.boardMatch = index ? card.row->matches[index].matchId : 0;
+		break;
+	}
 	case kRkHistory:
 		r.sub = kRankedHistory;
 		r.detailMatch = 0;

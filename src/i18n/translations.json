@@ -16,6 +16,8 @@
 {"en":"Message not sent. Try again.","es":"Mensaje sin enviar. Inténtalo de nuevo.","it":"Invio non riuscito. Riprova."},
 {"en":"Could not send your message. Try again in a moment.","es":"No se pudo enviar el mensaje. Vuelve a intentarlo en unos segundos.","it":"Invio del messaggio non riuscito. Riprova tra qualche secondo."},
 {"en":"Last rated match","es":"Última partida puntuable","it":"Ultima partita a punti"},
+{"en":"%s of %s available","es":"%s de %s disponibles","it":"%s su %s disponibili"},
+{"en":"Waiting for a matching result from an opponent.","es":"Falta que un rival confirme la partida.","it":"In attesa che un avversario confermi la partita."},
 {"en":"Activate Community Mod in Content and restart before searching.","es":"Activa Community Mod en Contenido y reinicia el juego antes de buscar partida.","it":"Attiva Community Mod in Contenuti e riavvia il gioco prima di cercare una partita."},
 {"en":"Competitive Conquest is missing. Check Community Mod and restart the game.","es":"Falta Conquista competitiva. Revisa Community Mod y reinicia el juego.","it":"Manca Conquista competitiva. Verifica Community Mod e riavvia il gioco."},
 {"en":"By abandonment","es":"Abandono","it":"Abbandono"},

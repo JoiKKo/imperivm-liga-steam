@@ -8,6 +8,7 @@
 #include "check.h"
 
 #include "net/steamleague_board.h"
+#include "steamleague_receipts.h"
 
 namespace {
 using namespace steamleague_board;
@@ -224,6 +225,8 @@ using namespace steamnet_impl;
 
 constexpr uint64_t kMe = 76561198000000005ull;
 constexpr SteamLeaderboard_t kBoard = 23;
+constexpr SteamLeaderboard_t kTeamBoard = 24;
+SteamLeaderboard_t g_downloadBoard = 0;
 SteamAPICall_t g_call = 0;
 int g_uploads = 0;
 uint32 g_app = 0;
@@ -240,14 +243,16 @@ void FakeSteam()
 	S.SteamAPI_ISteamUserStats_GetLeaderboardSortMethod = [](ISteamUserStats *, SteamLeaderboard_t) {
 		return k_ELeaderboardSortMethodDescending;
 	};
-	S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntriesForUsers = [](ISteamUserStats *, SteamLeaderboard_t, CSteamID *users, int n) {
+	S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntriesForUsers = [](ISteamUserStats *, SteamLeaderboard_t board, CSteamID *users, int n) {
 		CHECK(n == 1 && users[0].ConvertToUint64() == kMe);
+		g_downloadBoard = board;
 		g_download.clear();
 		for (const auto &row : g_entries) if (row.id == kMe) g_download.push_back(row);
 		return ++g_call;
 	};
-	S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries = [](ISteamUserStats *, SteamLeaderboard_t,
+	S.SteamAPI_ISteamUserStats_DownloadLeaderboardEntries = [](ISteamUserStats *, SteamLeaderboard_t board,
 		ELeaderboardDataRequest request, int first, int last) {
+		g_downloadBoard = board;
 		g_download.clear();
 		if (request == k_ELeaderboardDataRequestGlobalAroundUser) {
 			for (const auto &row : g_entries) {
@@ -268,22 +273,26 @@ void FakeSteam()
 		LeaderboardEntry_t *entry, int32 *out, int size) {
 		if (i < 0 || i >= static_cast<int>(g_download.size())) return false;
 		const auto &row = g_download[i];
-		if (size < DetailCount(row, false)) return false;
+		const int count = DetailCount(row, g_downloadBoard == kTeamBoard);
+		if (size < count) return false;
 		entry->m_steamIDUser = CSteamID(row.id);
 		entry->m_nScore = row.score;
 		entry->m_nGlobalRank = row.rank;
-		entry->m_cDetails = DetailCount(row, false);
+		entry->m_cDetails = count;
 		const Details details = Encode(row);
 		for (int j = 0; j < entry->m_cDetails; ++j) out[j] = details[j];
 		return true;
 	};
 	S.SteamAPI_ISteamUserStats_UploadLeaderboardScore = [](ISteamUserStats *, SteamLeaderboard_t board,
 		ELeaderboardUploadScoreMethod method, int32 score, const int32 *details, int n) {
-		CHECK(board == kBoard && method == k_ELeaderboardUploadScoreMethodForceUpdate && (n == 5 || n == 6 || n == kDuelCount));
+		CHECK(board == kBoard && method == k_ELeaderboardUploadScoreMethodForceUpdate);
+		CHECK(n >= 6 && n <= k_cLeaderboardDetailsMax);
+		if (n < 6 || n > k_cLeaderboardDetailsMax) return SteamAPICall_t{};
 		g_entries = {{kMe, "Me", score, 0, 0, 1}};
 		Details copy = {};
 		for (int i = 0; i < n; ++i) copy[i] = details[i];
 		CHECK(Decode(g_entries.front(), copy, n));
+		CHECK(OpponentsValid(g_entries.front(), false) && DetailCount(g_entries.front(), false) == n);
 		++g_uploads;
 		return ++g_call;
 	};
@@ -298,7 +307,7 @@ void Complete(const Answer &answer)
 void Entries()
 {
 	LeaderboardScoresDownloaded_t answer = {};
-	answer.m_hSteamLeaderboard = kBoard;
+	answer.m_hSteamLeaderboard = g_downloadBoard;
 	answer.m_cEntryCount = static_cast<int>(g_download.size());
 	Complete(answer);
 }
@@ -328,7 +337,15 @@ void SimulateCallbacks()
 	Entries();
 	const auto first = SteamLeagueBoardState(false);
 	CHECK(first.loaded && first.me.score == 1000 && first.me.id == kMe && first.top.empty());
-	SteamLeagueRow win{kMe, "Me", 1016, 1, 0, 0, 1234567899876LL, {kMe + 1, 0}};
+	CHECK(!first.awaitingOpponent && !first.ownRejected);
+	SteamLeagueRow win{kMe, "Me", 1016, 1, 0, 0, 1234567899876LL, {kMe + 2, 0}};
+	SteamLeagueRow legacy = win;
+	legacy.lastOpponents = {};
+	CHECK(Valid(legacy) && !SteamLeagueBoardUpload(false, legacy));
+	CHECK(!SteamLeagueBoardUpload(false, {kMe, "Me", 1000, 0, 0, 0, 42, {kMe + 2, 0}}));
+	CHECK(!SteamLeagueBoardUpload(false, {kMe, "Me", 1016, 1, 0, 0, 42, {kMe, 0}}));
+	CHECK(!SteamLeagueBoardUpload(true, win));
+	CHECK(!SteamLeagueBoardUpload(true, {kMe, "Me", 1000, 0, 0, 0, 42, {kMe + 1, kMe + 2}}));
 	win.lastGame.known = win.lastGame.won = true;
 	win.lastGame.myCiv = "ImperialRome";
 	win.lastGame.opponentCivs[0] = "Britain";
@@ -348,9 +365,12 @@ void SimulateCallbacks()
 	SteamLeagueBoardTick();
 	Entries();
 	Entries();
-	CHECK(SteamLeagueBoardState(false).top.size() == 1);
-	CHECK(SteamLeagueBoardState(false).top.front().lastOpponents == win.lastOpponents);
-	CHECK(SteamLeagueBoardState(false).top.front().lastGame.myCiv == "ImperialRome");
+	const auto waiting = SteamLeagueBoardState(false);
+	CHECK(waiting.loaded && waiting.awaitingOpponent && !waiting.ownRejected);
+	CHECK(waiting.total == 0 && waiting.top.empty() && waiting.around.empty() && !waiting.me.rank);
+	CHECK(waiting.me.score == win.score && waiting.me.lastMatch == win.lastMatch);
+	g_entries.push_back({kMe + 2, "Opponent", 984, 0, 1, 2, win.lastMatch, {kMe, 0}});
+	g_entries.back().lastGame.known = true;
 	CHECK(SteamLeagueBoardUpload(false, win));
 	SteamLeagueBoardTick();
 	Entries();
@@ -358,6 +378,10 @@ void SimulateCallbacks()
 	SteamLeagueBoardTick();
 	Entries();
 	Entries();
+	const auto confirmed = SteamLeagueBoardState(false);
+	CHECK(confirmed.top.size() == 2 && confirmed.me.rank == 1 && !confirmed.awaitingOpponent && !confirmed.ownRejected);
+	CHECK(!confirmed.top.empty() && confirmed.top.front().lastOpponents == win.lastOpponents);
+	CHECK(!confirmed.top.empty() && confirmed.top.front().lastGame.myCiv == "ImperialRome");
 	// Friends still go through Steam, so the first reply can arrive after the second request.
 	SteamLeagueBoardPage(false, 0, 10, false, true);
 	SteamLeagueBoardTick();
@@ -366,11 +390,13 @@ void SimulateCallbacks()
 	CHECK(SteamLeagueBoardState(false).pageLoading);
 	SteamLeagueBoardTick();
 	Entries();
-	CHECK(SteamLeagueBoardState(false).pageLoaded && SteamLeagueBoardState(false).page.size() == 1);
-	CHECK(SteamLeagueBoardState(false).page.front().lastOpponents == win.lastOpponents);
-	CHECK(SteamLeagueBoardState(false).page.front().lastGame.durationMs == 961123);
-	CHECK(SteamLeagueBoardState(false).page.front().lastGame.opponentCivs[0] == "Britain");
-	const SteamLeagueRow loss{kMe, "Me", 1000, 1, 1, 0, 1234567899877LL};
+	const auto friends = SteamLeagueBoardState(false);
+	CHECK(friends.pageLoaded && friends.page.size() == 1 && friends.pageTotal == 1);
+	CHECK(!friends.page.empty() && friends.page.front().lastOpponents == win.lastOpponents);
+	CHECK(!friends.page.empty() && friends.page.front().lastGame.durationMs == 961123);
+	CHECK(!friends.page.empty() && friends.page.front().lastGame.opponentCivs[0] == "Britain");
+	SteamLeagueRow loss{kMe, "Me", 1000, 1, 1, 0, 1234567899877LL, {kMe + 1, 0}};
+	loss.lastGame.known = true;
 	CHECK(SteamLeagueBoardUpload(false, loss));
 	SteamLeagueBoardTick();
 	Entries();
@@ -381,14 +407,15 @@ void SimulateCallbacks()
 	Complete(found);
 	Entries();
 	CHECK(g_uploads == 2 && SteamLeagueBoardState(false).uploadedMatch == loss.lastMatch);
+	CHECK(g_entries.front().prior.size() == 1 && g_entries.front().prior.front().matchId == win.lastMatch);
 }
 
-SteamLeagueBoardView Page(int offset, int limit, bool friends = false)
+SteamLeagueBoardView Page(int offset, int limit, bool friends = false, bool team = false)
 {
-	SteamLeagueBoardPage(false, offset, limit, false, friends);
+	SteamLeagueBoardPage(team, offset, limit, false, friends);
 	SteamLeagueBoardTick();
-	if (SteamLeagueBoardState(false).pageLoading) Entries();
-	const auto view = SteamLeagueBoardState(false);
+	if (SteamLeagueBoardState(team).pageLoading) Entries();
+	const auto view = SteamLeagueBoardState(team);
 	CHECK(view.pageLoaded && !view.pageLoading && !view.pageFailed);
 	return view;
 }
@@ -397,11 +424,15 @@ void ImpossibleLeaderDoesNotTakeAPlace()
 {
 	const int uploads = g_uploads;
 	g_entries = {
-		{kMe + 1, "Invalid", 1000000, 1, 0, 1, 101},
-		{kMe + 2, "Leader", 1048, 3, 0, 2, 102},
-		{kMe + 3, "Friend", 1031, 2, 0, 3, 103},
-		{kMe, "Me", 986, 1, 2, 4, 104},
+		{kMe + 1, "Invalid", 1000000, 1, 0, 1, 101, {kMe + 2, 0}},
+		{kMe + 2, "Leader", 1048, 3, 1, 2, 104, {kMe, 0}},
+		{kMe + 3, "Friend", 1031, 2, 0, 3, 103, {kMe, 0}},
+		{kMe, "Me", 986, 1, 2, 4, 104, {kMe + 2, 0}},
 	};
+	g_entries[1].lastGame.known = g_entries[1].lastGame.won = true;
+	g_entries[1].prior.push_back({101, {kMe + 1, 0}, {true, false}});
+	g_entries[3].lastGame.known = true;
+	g_entries[3].prior.push_back({103, {kMe + 3, 0}, {true, false}});
 	SteamLeagueBoardRefresh(false, true);
 	SteamLeagueBoardTick();
 	Entries();
@@ -434,12 +465,9 @@ void ImpossibleLeaderDoesNotTakeAPlace()
 	CHECK(shorter.page.size() == 3 && shorter.page[0].rank == 1);
 
 	// A correction for the same Steam account must take effect on the next refresh.
-	g_entries = {
-		{kMe + 2, "Leader", 1048, 3, 0, 1, 102},
-		{kMe + 3, "Friend", 1031, 2, 0, 2, 103},
-		{kMe + 1, "Invalid", 1016, 1, 0, 3, 101},
-		{kMe, "Me", 986, 1, 2, 4, 104},
-	};
+	g_entries[0].score = 1016;
+	g_entries = {g_entries[1], g_entries[2], g_entries[0], g_entries[3]};
+	for (int i = 0; i < 4; ++i) g_entries[i].rank = i + 1;
 	SteamLeagueBoardRefresh(false, true);
 	SteamLeagueBoardTick();
 	Entries();
@@ -449,13 +477,19 @@ void ImpossibleLeaderDoesNotTakeAPlace()
 	CHECK(corrected.page.size() == 4 && corrected.page[2].id == kMe + 1 && corrected.page[2].rank == 3);
 	CHECK(g_uploads == uploads);
 
-	g_entries = {{kMe, "Me", 1000000, 1, 0, 1, 105}, {kMe + 2, "Leader", 1048, 3, 0, 2, 102}};
+	g_entries = {
+		{kMe, "Me", 1000000, 1, 0, 1, 105, {kMe + 2, 0}},
+		{kMe + 2, "Leader", 1048, 3, 0, 2, 102, {kMe + 3, 0}},
+		{kMe + 3, "Waiting", 1000, 1, 1, 3, 103, {kMe + 4, 0}},
+	};
+	g_entries[2].lastGame.known = g_entries[2].lastGame.won = true;
+	g_entries[2].prior.push_back({102, {kMe + 2, 0}, {true, false}});
 	SteamLeagueBoardRefresh(false, true);
 	SteamLeagueBoardTick();
 	Entries();
 	Entries();
 	const auto readOnly = SteamLeagueBoardState(false);
-	CHECK(readOnly.loaded && readOnly.ownRejected && !readOnly.me.rank && readOnly.me.id == kMe);
+	CHECK(readOnly.loaded && readOnly.ownRejected && !readOnly.awaitingOpponent && !readOnly.me.rank && readOnly.me.id == kMe);
 	CHECK(readOnly.top.size() == 1 && readOnly.top[0].rank == 1 && readOnly.top[0].id == kMe + 2);
 	CHECK(!SteamLeagueBoardUpload(false, g_entries.front()) && g_uploads == uploads);
 }
@@ -464,18 +498,23 @@ void GlobalRanksSpanSteamRequests()
 {
 	const int uploads = g_uploads;
 	g_entries = {{kMe + 1, "Invalid", 1000000, 1, 0, 1, 101}};
-	for (int rank = 2; rank <= 101; ++rank) {
-		g_entries.push_back({kMe + rank, "Player", 1016, 1, 0, rank, 100 + rank});
+	for (int rank = 2; rank <= 100; rank += 2) {
+		g_entries.push_back({kMe + rank, "Winner", 1016, 2, 0, rank, 300 + rank, {kMe + rank + 1, 0}});
+		g_entries.push_back({kMe + rank + 1, "Loser", 1016, 2, 1, rank + 1, 300 + rank, {kMe + rank, 0}});
 	}
-	g_entries.push_back({kMe, "Me", 984, 0, 1, 102, 202});
+	// Steam splits the final pair across requests. My match is in the first player's history.
+	g_entries[1].lastGame.known = g_entries[1].lastGame.won = true;
+	g_entries[1].prior.push_back({202, {kMe, 0}, {true, true}});
+	g_entries.push_back({kMe, "Me", 984, 0, 1, 102, 202, {kMe + 2, 0}});
 	SteamLeagueBoardRefresh(false, true);
 	SteamLeagueBoardTick();
 	Entries();
 	Entries();
+	CHECK(SteamLeagueBoardState(false).loading && g_download.size() == 2);
 	Entries();
 	const auto view = SteamLeagueBoardState(false);
 	CHECK(view.loaded && !view.loading && !view.failed && view.total == 101);
-	CHECK(view.me.id == kMe && view.me.rank == 101 && !view.ownRejected);
+	CHECK(view.me.id == kMe && view.me.rank == 101 && !view.ownRejected && !view.awaitingOpponent);
 	CHECK(!view.around.empty() && view.around.back().id == kMe && view.around.back().rank == 101);
 	const auto tail = Page(98, 3);
 	CHECK(tail.pageTotal == 101 && tail.page.size() == 3);
@@ -483,11 +522,83 @@ void GlobalRanksSpanSteamRequests()
 	CHECK(tail.page.size() == 3 && tail.page[0].id == kMe + 100 && tail.page[1].id == kMe + 101 && tail.page[2].id == kMe);
 	CHECK(g_uploads == uploads);
 }
+
+void UnconfirmedDuelDoesNotBlockTheAccount()
+{
+	const int uploads = g_uploads;
+	g_entries = {
+		{kMe, "Me", 1016, 1, 0, 1, 77},
+		{kMe + 1, "Friend", 1000, 1, 1, 2, 77, {kMe, 0}},
+	};
+	auto checkWaiting = [] {
+		SteamLeagueBoardRefresh(false, true);
+		SteamLeagueBoardTick();
+		Entries();
+		Entries();
+		const auto view = SteamLeagueBoardState(false);
+		CHECK(view.loaded && !view.failed && view.awaitingOpponent && !view.ownRejected);
+		CHECK(view.me.id == kMe && view.me.score == 1016 && !view.me.rank && view.me.lastMatch == 77);
+		CHECK(!view.total && view.top.empty() && view.around.empty() && view.page.empty());
+	};
+	checkWaiting(); // Legacy totals are readable even when the opponent was never stored.
+	g_entries[0].lastOpponents[0] = kMe + 1;
+	g_entries[1].lastMatch += 1LL << 32;
+	checkWaiting();
+	g_entries[1].lastMatch = 77;
+	g_entries[1].lastOpponents[0] = kMe + 2;
+	checkWaiting();
+	g_entries[1].lastOpponents[0] = kMe;
+	for (auto &row : g_entries) row.lastGame.known = row.lastGame.won = true;
+	checkWaiting();
+	const auto friends = Page(0, 10, true);
+	CHECK(friends.page.empty() && friends.pageTotal == 0 && g_uploads == uploads);
+}
+
+void TeamOpponentOnAnotherSteamPage()
+{
+	const int uploads = g_uploads;
+	g_entries = {{kMe, "Me", 1016, 1, 0, 1, 488, {kMe + 3, kMe + 4}}};
+	g_entries[0].lastGame = {true, true, 0, kMe + 1};
+	for (int rank = 2; rank <= 100; ++rank) {
+		g_entries.push_back({kMe + 100 + rank, "Legacy", 1000, 1, 1, rank, 500 + rank});
+	}
+	g_entries.push_back({kMe + 4, "Opponent", 984, 0, 1, 101, 488, {kMe + 1, kMe}});
+	g_entries.back().lastGame = {true, false, 0, kMe + 2};
+	SteamLeagueBoardRefresh(true, true);
+	SteamLeagueBoardTick();
+	LeaderboardFindResult_t found = {};
+	found.m_hSteamLeaderboard = kTeamBoard;
+	found.m_bLeaderboardFound = 1;
+	Complete(found);
+	Entries();
+	Entries();
+	CHECK(SteamLeagueBoardState(true).loading && g_download.size() == 1);
+	Entries();
+	const auto waiting = SteamLeagueBoardState(true);
+	CHECK(waiting.loaded && waiting.awaitingOpponent && !waiting.ownRejected && !waiting.me.rank);
+	CHECK(waiting.total == 0 && waiting.top.empty() && waiting.around.empty());
+
+	g_entries.back().lastGame.partnerId = kMe + 3;
+	SteamLeagueBoardRefresh(true, true);
+	SteamLeagueBoardTick();
+	Entries();
+	Entries();
+	Entries();
+	const auto confirmed = SteamLeagueBoardState(true);
+	CHECK(confirmed.loaded && !confirmed.awaitingOpponent && !confirmed.ownRejected && confirmed.me.rank == 1);
+	CHECK(confirmed.total == 2 && confirmed.top.size() == 2 && confirmed.around.size() == 2);
+	const auto last = Page(1, 1, false, true);
+	CHECK(last.pageTotal == 2 && last.page.size() == 1 && last.page[0].id == kMe + 4 && last.page[0].rank == 2);
+	const auto friends = Page(0, 10, true, true);
+	CHECK(friends.pageTotal == 1 && friends.page.size() == 1 && friends.page.front().id == kMe);
+	CHECK(g_uploads == uploads);
+}
 }
 #endif
 
 int main()
 {
+	TestSteamReceipts();
 	DetailsKeepTheEntireMatchId();
 	RivalsDoNotChangeScoreCompatibility();
 	LastMatchKeepsCivilizationsInPlayerOrder();
@@ -500,6 +611,8 @@ int main()
 	SimulateCallbacks();
 	ImpossibleLeaderDoesNotTakeAPlace();
 	GlobalRanksSpanSteamRequests();
+	UnconfirmedDuelDoesNotBlockTheAccount();
+	TeamOpponentOnAnotherSteamPage();
 #endif
 	return test::Summary("steamleague_board");
 }

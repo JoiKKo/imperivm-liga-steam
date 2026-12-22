@@ -5,6 +5,7 @@
 #include <windows.h>
 #include "check.h"
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "game/gametypes.h"
 #include "net/leagueclient.h"
 #include "net/leagueclient_internal.h"
+#include "net/steamleague_archive.h"
 #include "net/steamleague_board.h"
 #include "net/steamleague_queue.h"
 #include "net/steamnet.h"
@@ -477,6 +479,111 @@ void LegacySteamRows()
 	CHECK(!uploads);
 }
 
+void AllAvailableGames()
+{
+	Fresh(false);
+	auto &b = boards[0];
+	const auto player = user + 11, first = user + 12, second = user + 13;
+	SteamLeagueRow winner{player, "Player", 1031, 2, 0, 1, 402, {second, 0}};
+	winner.lastGame = {true, true, 1345000};
+	SteamLeagueRow loser{first, "First", 984, 0, 1, 2, 401, {player, 0}};
+	loser.lastGame = {true, false, 738000};
+	loser.lastGame.myCiv = "Briton";
+	loser.lastGame.opponentCivs[0] = "Gaul";
+	SteamLeagueRow peer{second, "Second", 985, 0, 1, 3, 402, {player, 0}};
+	peer.lastGame = {true, false, 1344000};
+	auto publish = [&](std::vector<SteamLeagueRow> rows) {
+		b.top = b.around = b.page = {winner};
+		b.reports = std::make_shared<const std::vector<SteamLeagueRow>>(std::move(rows));
+	};
+	publish({winner, loser, peer});
+	auto check = [&](const LeagueBoard &view) {
+		CHECK(view.rows.size() == 1);
+		if (view.rows.empty()) return;
+		const auto &games = view.rows[0].matches;
+		CHECK(games.size() == 2);
+		if (games.size() != 2) return;
+		CHECK(games[0].matchId == 402 && games[0].opponents[0] == second && games[0].game.won);
+		CHECK(games[1].matchId == 401 && games[1].opponents[0] == first && games[1].game.won);
+		CHECK(games[1].game.durationMs == 738000 && games[1].game.myCiv == "Gaul");
+		CHECK(games[1].game.opponentCivs[0] == "Briton");
+	};
+	const auto v = Frame();
+	check(v.top);
+	check(v.around);
+	check(v.page);
+	publish({winner, peer});
+	check(Restart(1000).page);
+	winner.wins++;
+	winner.lastMatch = 403;
+	winner.prior.push_back({402, {second, 0}, {true, true}});
+	publish({winner, peer});
+	const auto games = Frame().page.rows[0].matches;
+	CHECK(games.size() == 3 && games[0].matchId == 403 && games[1].matchId == 402 && games[2].matchId == 401);
+	CHECK(games.size() == 3 && games[0].opponents == games[1].opponents);
+	winner.wins = 6;
+	SteamLeagueRow legacy{user + 15, "Legacy", 1000, 1, 1, 0, 399, {player, 0}};
+	publish({winner, peer, legacy});
+	const auto partial = Frame().page.rows[0].matches;
+	CHECK(partial.size() == 4 && partial.back().opponents[0] == legacy.id);
+	CHECK(partial.size() == 4 && partial.back().game.known && partial.back().game.won);
+	CHECK(!uploads);
+}
+
+void OpponentConfirmsAfterUpload()
+{
+	Fresh(false);
+	CHECK(!LeagueMeShared()->me.ranked.gloryKnown);
+	auto report = Play(321);
+	RankedGameReported(report, OwnId(), {}, false);
+	auto &b = boards[0];
+	b.me = uploaded;
+	b.uploadedMatch = 321;
+	b.uploading = false;
+	b.awaitingOpponent = true;
+	b.reports = std::make_shared<const std::vector<SteamLeagueRow>>(std::vector<SteamLeagueRow>{uploaded});
+	auto v = Frame();
+	CHECK(v.awaitingOpponent && !LeagueMeShared()->me.ranked.gloryKnown);
+	CHECK(v.result.answer.status == "awaiting_opponent" && v.result.state == LeagueResultState::Awaiting);
+	CHECK(!v.recent.empty() && !v.recent[0].hasDelta && v.recent[0].result == LeagueGameResult::Pending);
+	SteamLeagueRow other{user + 1, "Other", 984, 0, 1, 2, 321, {user, 0}};
+	other.lastGame.known = true;
+	b.awaitingOpponent = false;
+	b.me.rank = 1;
+	b.top = {b.me, other};
+	b.reports = std::make_shared<const std::vector<SteamLeagueRow>>(b.top);
+	v = Frame();
+	CHECK(!v.awaitingOpponent && LeagueMeShared()->me.ranked.gloryKnown);
+	CHECK(v.result.answer.status == "confirmed" && v.result.state == LeagueResultState::Ready);
+	CHECK(!v.recent.empty() && v.recent[0].hasDelta && v.recent[0].gloryDelta == 16);
+	CHECK(uploads == 1);
+}
+
+void RememberTeamHistory()
+{
+	using namespace steamleague_board;
+	Archive archive;
+	LeagueMatchEntry game{999999999999999LL, {user + 1, user + 2}, {true, false, 0, user + 3}};
+	CHECK(Remember(archive, user, game, true));
+	CHECK(!Remember(archive, user, game, true));
+	std::swap(game.opponents[0], game.opponents[1]);
+	game.game.opponentCivs = {"Gaul", "Briton"};
+	CHECK(Remember(archive, user, game, true));
+	Json copy;
+	CHECK(Json::Parse(SaveArchive(archive).Dump(), copy));
+	Archive restored;
+	LoadArchive(restored, copy, true);
+	const auto &games = restored[user];
+	CHECK(games.size() == 1 && games[0].matchId == game.matchId && games[0].opponents[0] == user + 1);
+	CHECK(games.size() == 1 && games[0].game.opponentCivs[0] == "Briton" && games[0].game.opponentCivs[1] == "Gaul");
+	game.game.won = true;
+	CHECK(!Remember(restored, user, game, true));
+	game.opponents[0] = user;
+	CHECK(!Remember(restored, user, game, true));
+	LoadArchive(restored, copy, false);
+	CHECK(restored.empty());
+}
+
 void RequireCommunityMod()
 {
 	for (bool pairs : {false, true}) {
@@ -609,7 +716,15 @@ int main()
 	LegacySteamRows();
 	RequireCommunityMod();
 	InvalidOwnDuelDoesNotHideTheBoard();
-	for (auto id = kMe; id <= user + 1; ++id) DeleteFileA(leagueclient_impl::SteamLeagueFile(std::to_string(id)).c_str());
+	AllAvailableGames();
+	OpponentConfirmsAfterUpload();
+	RememberTeamHistory();
+	for (auto id = kMe; id <= user + 1; ++id) {
+		const auto name = leagueclient_impl::SteamLeagueFile(std::to_string(id));
+		DeleteFileA(name.c_str());
+		DeleteFileA((name + ".1v1.history.json").c_str());
+		DeleteFileA((name + ".2v2.history.json").c_str());
+	}
 	DeleteFileA(file);
 	return test::Summary("steamleague_client");
 }
