@@ -8,9 +8,13 @@ En **Multijugador → Liga** se muestra la actividad de quienes usan una versió
 
 Cuando cancelas una búsqueda y mantienes abierta la Liga, sigues contando como conectado. Al encontrar partida sales del canal y de la cola. Si sales de la sección mientras buscas, sigues en la cola y puedes volver para leer el chat. Steam puede tardar unos segundos en reflejar un cambio. Un guion indica que el recuento todavía no está disponible.
 
-El chat es común para las dos modalidades. Pulsa **Intro** para escribir y vuelve a pulsarlo para enviar. Puedes copiar un mensaje con clic derecho y pegarlo con **Ctrl+V**. Los demás participantes ven tu nombre de Steam y tu mensaje. El mod conserva en memoria los últimos 60 mensajes recibidos mientras estás en el canal. No se descargan mensajes anteriores a tu llegada.
+El chat de Liga Steam es común para las dos modalidades. En **Multijugador → Salas** hay otro chat para organizar partidas antes de entrar. Pulsa **Intro** para escribir y vuelve a pulsarlo para enviar. Puedes copiar un mensaje con clic derecho y pegarlo con **Ctrl+V**. Los dos canales son públicos. Los demás participantes ven tu nombre de Steam y tu mensaje. No compartas contraseñas ni datos privados.
 
-En **Multijugador → Salas** hay otro chat para organizar partidas antes de entrar. Los dos canales son públicos y usan una conexión compartida de Steam. El mod muestra los mensajes de cada canal en su sección. No compartas contraseñas ni datos privados en ellos. Abrir Salas sin buscar partida en la Liga no te suma a sus contadores.
+Salas y Liga Steam comparten una conexión. Mientras navegas por Multijugador en línea, incluso en Clanes o en la clasificación, sigues recibiendo mensajes de ambos canales. El filtro **Local** oculta el chat de Salas sin borrar el historial. Escuchar en segundo plano no te suma a los contadores de la otra sección. Si buscas partida, sigues contando en la Liga.
+
+Cada chat guarda en memoria sus últimos 60 mensajes y recuerda por dónde ibas leyendo. Si ese mensaje ya ha salido del historial, vuelves al más antiguo disponible. Las pestañas indican cuántos mensajes de otras personas quedan sin leer, o muestran un punto si falta espacio. Pulsa el indicador para volver al chat. Si ya lo tienes abierto, el indicador y la flecha hacia abajo te llevan al final y marcan el chat como leído.
+
+El historial dura lo que dura la sesión del canal. Se borra al salir de Multijugador sin una búsqueda activa, al entrar en una partida o al desconectarte de Steam. Steam no descarga mensajes anteriores a tu conexión. El chat privado de cada sala sigue siendo independiente.
 
 ## Clanes en Steam
 

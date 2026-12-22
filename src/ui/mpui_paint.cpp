@@ -161,6 +161,19 @@ void PaintHeader(Painter &p, const State &st)
 	const int right = PaintHeaderActions(p, l, {{"Back", kBack, true, true}}, mx, my);
 	std::vector<TabSpec> tabs = {{"Rooms", kListView, 0, st.view == kViewList || st.view == kViewCreate || st.view == kViewWar, true},
 		{SteamLeagueEnabled() ? "Steam League" : "Ranked", kRanked, 0, st.view == kViewRanked, true}};
+	if (SteamLeagueEnabled()) {
+		const bool visible = HubChatVisible(st);
+		std::lock_guard<std::mutex> lock(g_chat.mx);
+		if (!visible || st.view != kViewList || g_chat.rooms.scroll)
+			tabs[0].unread = SteamHubUnreadAfter(SteamHubChannel::Rooms, g_chat.rooms.readThrough);
+		if (!visible || st.view != kViewRanked || g_chat.league.scroll)
+			tabs[1].unread = SteamHubUnreadAfter(SteamHubChannel::League, g_chat.league.readThrough);
+		for (auto &tab : tabs) {
+			if (!tab.unread) continue;
+			if (tab.active && visible) tab.action = kChatBottom;
+			else tab.arg = kOpenHubChat;
+		}
+	}
 	if (!SteamLeagueEnabled()) tabs.push_back({"Tournaments", kTourney, kTourneyShowArg, st.view == kViewTournaments, true});
 	tabs.push_back({"Clans", kClans, 0, st.view == kViewClans, true});
 	const int tabsEnd = PaintScreenTitle(p, l, "Multiplayer", tabs, right, mx, my);
@@ -1400,19 +1413,20 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h)
 	PaintChatLog(p, st, x, y, w, h, st.room.chat, st.room.id, st.room.chatSerial);
 }
 
-void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h, const std::vector<OnlineChatLine> &chat, uint64_t channel, uint32_t serial)
+void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h, const std::vector<OnlineChatLine> &chat, uint64_t channel, uint64_t serial, uint64_t session)
 {
+	const bool hub = channel == kRoomsChatLog || channel == kLeagueChatLog;
+	const bool visible = !hub || HubChatVisible(st);
 	std::lock_guard<std::mutex> lock(g_chat.mx);
-	if (channel != g_chat.room || serial < g_chat.serial || chat.empty()) {
-		g_chat.room = channel;
-		g_chat.scroll = g_chat.wheelRest = g_chat.lastTotal = g_chat.unread = 0;
-		g_chat.serial = serial;
-	}
+	ChatPosition &position = g_chat.Select(channel);
 	g_chat.rect = p.R(x, y, w, h);
 	OffsetRect(&g_chat.rect, p.ox, p.oy);
 	g_chat.rectValid = true;
 	g_chat.messages.clear();
-	if (chat.empty()) return;
+	if (chat.empty()) {
+		position = {};
+		return;
+	}
 	// A margin on the left, past the patron's stripe, so the time does not touch it.
 	const int pad = 10, barW = 6, textW = w - pad * 2 - barW - 2;
 	struct Item {
@@ -1468,15 +1482,10 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h, const
 		items.push_back(it);
 	}
 	total += 2;
-	if (g_chat.scroll > 0 && total > g_chat.lastTotal) g_chat.scroll += total - g_chat.lastTotal;
-	if (g_chat.scroll > 0 && serial > g_chat.serial) g_chat.unread += static_cast<int>(serial - g_chat.serial);
-	g_chat.serial = serial;
-	g_chat.lastTotal = total;
+	position.Place(items, total, h, serial, session, visible);
 	const int maxScroll = std::max(0, total - h);
-	g_chat.scroll = std::max(0, std::min(g_chat.scroll, maxScroll));
-	if (g_chat.scroll == 0) g_chat.unread = 0;
 	// Below zero while the lines don't fill the box: the newest line stays at its bottom, by the field.
-	const int top = total - h - g_chat.scroll;
+	const int top = total - h - position.scroll;
 	p.Clip(x + 1, y + 1, w - 2, h - 2);
 	for (size_t i = 0; i < chat.size(); i++) {
 		const Item &it = items[i];
@@ -1555,15 +1564,17 @@ void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h, const
 	p.Unclip();
 	{
 		ListState view = st.chat;
-		view.scroll = std::max(0, maxScroll - g_chat.scroll);
+		view.scroll = std::max(0, maxScroll - position.scroll);
 		ListGeom geom;
 		ScrollbarPaint(p, x + w - barW - 3, y + 2, h - 4, total, h, view, geom, st.mouseX, st.mouseY);
 		g_chat.geomOut = geom;
 	}
-	if (g_chat.scroll > 0) {
-		const std::string label = g_chat.unread > 0 ? "\xE2\x86\x93 " + std::to_string(g_chat.unread) : "\xE2\x86\x93";
-		const int bw = g_chat.unread > 0 ? 46 : 30;
-		p.Button(x + w - bw - barW - 10, y + h - 28, bw, 22, label, kChatBottom, 0, st.mouseX, st.mouseY, true, g_chat.unread > 0, 3);
+	if (position.scroll > 0) {
+		const int unread = hub ? SteamHubUnreadAfter(channel == kRoomsChatLog ? SteamHubChannel::Rooms : SteamHubChannel::League, position.readThrough) :
+			static_cast<int>(serial - position.readThrough);
+		const std::string label = unread > 0 ? "\xE2\x86\x93 " + std::to_string(unread) : "\xE2\x86\x93";
+		const int bw = unread > 0 ? 46 : 30;
+		p.Button(x + w - bw - barW - 10, y + h - 28, bw, 22, label, kChatBottom, 0, st.mouseX, st.mouseY, true, unread > 0, 3);
 	}
 }
 }

@@ -109,6 +109,10 @@ void DoAction(int action, int arg)
 	case kClanPick: ClanAction(action, arg); break;
 	case kRanked:
 		g_s.view = kViewRanked;
+		if (arg == kOpenHubChat) {
+			g_s.ranked.detailMatch = 0;
+			g_s.ranked.sub = kRankedHub;
+		}
 		OfferLink();
 		break;
 	case kRankedAct: RankedAction(arg); break;
@@ -147,7 +151,10 @@ void DoAction(int action, int arg)
 		if (g_s.nameInput.empty()) g_s.nameInput = Tr("Game of ") + g_s.player;
 		g_s.view = kViewCreate;
 		break;
-	case kListView: g_s.view = kViewList; break;
+	case kListView:
+		g_s.view = kViewList;
+		if (arg == kOpenHubChat && g_s.filter == 8) DoAction(kRoomFilter, 0);
+		break;
 	case kBack:
 		if (g_s.view == kViewClans && g_s.clans.history.open) {
 			WarHistoryAction(kWarHistoryBack, 0);
@@ -343,6 +350,8 @@ void DoAction(int action, int arg)
 		std::string &draft = rooms ? g_s.roomsChatInput : g_s.ranked.chatInput;
 		const std::string message = steamhub::Clean(draft);
 		if (message.empty()) break;
+		// A draft can be sent on the new tab before the next 200 ms presence update.
+		RefreshHubChatWatch();
 		if (!SteamHubSend(message, rooms ? SteamHubChannel::Rooms : SteamHubChannel::League)) {
 			ModUiToast(Tr("Could not send your message. Try again in a moment."), true);
 			break;
@@ -350,13 +359,12 @@ void DoAction(int action, int arg)
 		draft.clear();
 		FocusField(kHubChatField);
 		std::lock_guard<std::mutex> lock(g_chat.mx);
-		if (g_chat.room == HubChatLogId(g_s)) g_chat.scroll = g_chat.unread = 0;
+		if (g_chat.room == HubChatLogId(g_s)) g_chat.Current().Bottom();
 		break;
 	}
 	case kChatBottom: {
 		std::lock_guard<std::mutex> lock(g_chat.mx);
-		g_chat.scroll = 0;
-		g_chat.unread = 0;
+		g_chat.Current().Bottom();
 		break;
 	}
 	case kFieldName: FocusField(kNameField); break;

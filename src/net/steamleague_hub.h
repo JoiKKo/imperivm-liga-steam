@@ -23,10 +23,13 @@ struct SteamHubView {
 	int online = 0, duels = 0, teams = 0;
 	std::vector<SteamHubLine> lines;
 	bool sendFailed = false;
+	uint64_t session = 0;
 };
 
-void SteamHubWatch(bool league, bool rooms = false);
+// The foreground tabs control presence and sending. Keep both feeds live on other multiplayer pages with browsing.
+void SteamHubWatch(bool league, bool rooms = false, bool browsing = false, bool sendAllowed = true);
 SteamHubView SteamHubState(SteamHubChannel channel = SteamHubChannel::League);
+int SteamHubUnreadAfter(SteamHubChannel channel, uint64_t readThrough);
 bool SteamHubSend(const std::string &text, SteamHubChannel channel = SteamHubChannel::League);
 
 namespace steamhub {

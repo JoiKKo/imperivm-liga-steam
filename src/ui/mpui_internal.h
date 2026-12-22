@@ -26,6 +26,7 @@
 #include "MinHook.h"
 #include "mods/mods.h"
 #include "ui/mpui.h"
+#include "ui/chatposition.h"
 #include "ui/roomexit.h"
 #include "game/gameroom.h"
 #include "game/gamespeed.h"
@@ -609,19 +610,13 @@ void CloseScreensOverMenus();
 extern std::mutex g_lock;
 extern State g_s;
 extern std::atomic<int> g_gameModal;
-struct ChatPaneState {
+struct ChatPaneState : ChatPositions {
 	std::mutex mx;
 	struct Message {
 		RECT rect;
 		std::string text;
 	};
 	std::vector<Message> messages;
-	int scroll = 0;
-	int wheelRest = 0;
-	int lastTotal = 0;
-	int unread = 0;
-	uint32_t serial = 0;
-	uint64_t room = 0;
 	RECT rect = {};
 	bool rectValid = false;
 	ListGeom geomOut;
@@ -857,11 +852,13 @@ extern RECT g_dropAnchor;
 void Combo(Painter &p, const State &st, int x, int y, int w, int h, const std::string &text, int kind, int index, bool enabled);
 void PaintDropList(Painter &p, const State &st);
 void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h);
-void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h, const std::vector<OnlineChatLine> &chat, uint64_t channel, uint32_t serial);
+void PaintChatLog(Painter &p, const State &st, int x, int y, int w, int h, const std::vector<OnlineChatLine> &chat, uint64_t channel, uint64_t serial, uint64_t session = 0);
+constexpr int kOpenHubChat = 1;
 // Keep scroll positions and copy targets separate from each other and from a real Steam room ID.
-inline uint64_t HubChatLogId(const State &st) { return st.view == kViewList ? UINT64_MAX - 1 : UINT64_MAX; }
+inline uint64_t HubChatLogId(const State &st) { return st.view == kViewList ? kRoomsChatLog : kLeagueChatLog; }
 bool RoomsChatShown(const State &st);
 bool HubChatVisible(const State &st);
+void RefreshHubChatWatch();
 void PaintHubChat(Painter &p, const State &st, const SteamHubView &hub, int x, int y, int w, int h);
 // The panel of emojis and gestures is open over a room that shows its chat.
 bool EmojiPanelShown(const State &st);
