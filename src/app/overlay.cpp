@@ -56,14 +56,16 @@ namespace {
 using overlay::Hit;
 using overlay::View;
 
-// The game thread's side: every image of the game, and what the game is doing.
+// During world rendering, game state still comes from GDI but the game thread need not wait for the frame history.
 std::mutex g_frameMx;
 perf::FrameTracker g_tracker(65536);
+std::atomic<bool> g_world{false};
 struct GameState {
-	bool match = false, multiplayer = false, paused = false, loading = false, continuous = false;
+	bool match = false, multiplayer = false, paused = false, loading = false;
 	uint32_t clock = 0;
+	bool Continuous() const { return match && !loading && !paused; }
 };
-GameState g_game;
+std::atomic<GameState> g_game{GameState{}};
 std::atomic<HANDLE> g_gameThread{nullptr};
 std::atomic<unsigned> g_blits{0}, g_frames{0};
 
@@ -155,7 +157,7 @@ struct Second {
 } g_second;
 
 struct Capture {
-	bool on = false;
+	bool on = false, initialWorld = false;
 	double start = 0, end = 0;
 	std::wstring toast;
 	DWORD toastUntil = 0;
@@ -250,11 +252,15 @@ std::string CaptureFileName()
 	return name;
 }
 
-void StartCapture(double now)
+void StartCapture()
 {
 	g_capture.on = true;
-	g_capture.start = now;
-	g_capture.end = now + GetConfig().perfCapture * 1000.0;
+	{
+		std::lock_guard<std::mutex> lock(g_frameMx);
+		g_capture.initialWorld = g_tracker.World();
+		g_capture.start = perf::QpcMs();
+	}
+	g_capture.end = g_capture.start + GetConfig().perfCapture * 1000.0;
 	perf::NoteEvent(perf::kEventCapture);
 	LogI("perf", "capture: recording %d s of frame times", GetConfig().perfCapture);
 }
@@ -267,21 +273,22 @@ void FinishCapture(double now)
 	{
 		std::lock_guard<std::mutex> lock(g_frameMx);
 		g_tracker.CopySince(g_capture.start, frames);
-		cut = g_tracker.Size() && g_tracker.At(0).t > g_capture.start;
+		cut = g_tracker.Wrapped() && g_tracker.At(0).t > g_capture.start;
 	}
 	std::vector<perf::PerfEvent> events;
 	perf::EventsSince(g_capture.start, events);
 	std::vector<float> scratch;
 	const perf::FrameSummary s = perf::Summarize(frames, g_capture.start, now, scratch);
-	std::string header = std::string("Imperivm Liga Steam ") + ModVersionText() + ", frame times of the game's images (SetDIBitsToDevice)";
+	std::string header = std::string("Imperivm Liga Steam ") + ModVersionText() + ", frame delivery intervals";
 	header += "\nimage " + std::to_string(g_builtW) + "x" + std::to_string(g_builtH) + ", " + std::to_string(g_second.cores) + " cores";
-	if (cut) header += "\nthe start was lost: the game sent more images than the panel keeps";
+	if (cut) header += "\nthe beginning of the history was lost, including any source changes there";
+	const bool initialWorld = g_capture.initialWorld;
 	const std::string name = CaptureFileName();
 	const std::string path = MakeLogPaths(LogGameDir()).modDir + "\\" + name;
 	const double start = g_capture.start;
 	// Tens of thousands of lines: written away from the panel's thread.
-	std::thread([path, header, s, start, now, frames = std::move(frames), events = std::move(events)] {
-		const std::string text = perf::CaptureCsv(frames, events, start, now, s, header);
+	std::thread([path, header, s, start, now, initialWorld, frames = std::move(frames), events = std::move(events)] {
+		const std::string text = perf::CaptureCsv(frames, events, start, now, s, header, initialWorld);
 		const std::string summary = perf::SummaryLine(s);
 		FILE *f = nullptr;
 		if (fopen_s(&f, path.c_str(), "wb") == 0 && f) {
@@ -327,11 +334,7 @@ void TakeSecond(double now, bool net)
 	sec.turn = NetTuneTakeSecond();
 	sec.lagMs = net && !SpectatorCovering() ? SpectatorLagMs() : -1;
 	sec.delaySec = net && !SpectatorCovering() ? SpectatorDelaySec() : 0;
-	GameState game;
-	{
-		std::lock_guard<std::mutex> lock(g_frameMx);
-		game = g_game;
-	}
+	const GameState game = g_game.load();
 	const unsigned turns = OrderDelayTurns();
 	const long long busy = g_updateTicks.exchange(0), worst = g_updateMaxTicks.exchange(0);
 	const int calls = g_updateLeafCalls.exchange(0);
@@ -345,7 +348,7 @@ void TakeSecond(double now, bool net)
 		sec.haveClock = true;
 		if (++sec.matchSeconds == 10 && !sec.logged) {
 			sec.logged = true;
-			LogD("perf", "panel: %u copies of the game's image a second make %u frames; CVXGame::Update ran %d times; the clock moved x%.2f",
+			LogD("perf", "panel: %u GDI copies and %u tracked frames per second; CVXGame::Update ran %d times; the clock moved x%.2f",
 				g_blits.load(), g_frames.load(), calls, sec.simSpeed);
 		}
 	}
@@ -380,19 +383,19 @@ void BuildView(View &v, double now, float s, bool hover, bool menuOpen, int menu
 	v.set = SettingsOf(c);
 	v.s = s;
 	const double window = v.set.window * 1000.0;
-	GameState game;
+	const GameState game = g_game.load();
 	perf::ScreenState state;
 	float threshold = 0;
 	{
 		std::lock_guard<std::mutex> lock(g_frameMx);
-		g_tracker.CopySince(now - window, g_window);
-		game = g_game;
-		state = g_tracker.State(now, game.continuous);
+		v.world = g_tracker.World();
+		g_tracker.CopySince(std::max(now - window, g_tracker.SourceSinceMs()), g_window);
+		state = g_tracker.State(now, game.Continuous());
 		if (g_tracker.MedianMs() > 0) threshold = g_tracker.HitchThresholdMs();
 	}
 	v.frames = perf::Summarize(g_window, now - window, now, g_scratch);
 	v.drawing = state == perf::ScreenState::kActive;
-	v.hitchLineMs = game.continuous ? threshold : 0;
+	v.hitchLineMs = game.Continuous() ? threshold : 0;
 	if (game.loading) v.screen = overlay::Screen::kLoading;
 	else if (!game.match) v.screen = overlay::Screen::kMenu;
 	else if (game.paused) v.screen = overlay::Screen::kPaused;
@@ -676,11 +679,19 @@ void OverlayNoteFrame()
 	state.multiplayer = game && *reinterpret_cast<const uintptr_t *>(game) == addr::kMultiplayerVtable;
 	state.loading = loading || rejoin;
 	state.paused = game && TweaksGamePaused(game);
-	state.continuous = state.match && !state.loading && !state.paused;
 	state.clock = game ? Field<uint32_t>(game, layout::kGameClock) : 0;
+	g_game.store(state);
+	if (g_world.load()) return;
 	std::lock_guard<std::mutex> lock(g_frameMx);
-	g_game = state;
-	if (g_tracker.AddFrame(now, state.continuous)) g_frames++;
+	if (g_tracker.AddFrame(now, state.Continuous())) g_frames++;
+}
+
+void OverlayNotePresent(bool world)
+{
+	if (!world && !g_world.load()) return;
+	std::lock_guard<std::mutex> lock(g_frameMx);
+	if (g_tracker.AddPresent(perf::QpcMs(), world, g_game.load().Continuous())) g_frames++;
+	if (g_world.load() != world) g_world.store(world);
 }
 
 bool OverlayNeedsRedraw()
@@ -884,7 +895,7 @@ void PaintTick()
 	}
 	if (capture) {
 		if (g_capture.on) FinishCapture(now);
-		else StartCapture(now);
+		else StartCapture();
 		dirty = true;
 	}
 	if (g_capture.on && now >= g_capture.end) {

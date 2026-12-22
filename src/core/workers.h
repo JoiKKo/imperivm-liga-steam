@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
+#include <exception>
 #include <mutex>
 #include <system_error>
 #include <thread>
@@ -27,11 +29,22 @@ public:
 		for (int i = 0; i < helpers_; i++) threads_[i].join();
 	}
 
+	static unsigned ProcessorsFor(unsigned reported, std::uintptr_t affinity);
+
+	// The caller takes a part too. Leave room for the renderer on machines with more than two logical processors.
+	static int HelpersFor(int parts, int wanted, unsigned processors)
+	{
+		if (parts <= 1 || wanted <= 0 || processors <= 1) return 0;
+		const unsigned spare = processors > 2 ? processors - 2 : 1;
+		const int limit = static_cast<int>((std::min)(spare, static_cast<unsigned>(kMost)));
+		return (std::min)({wanted, parts - 1, limit});
+	}
+
 	// part(i) for each i below `parts`, in any order and at once; back when all are done.
 	template <class Part> void Run(int parts, Part &&part)
 	{
-		if (parts > 1) Start();
-		if (parts <= 1 || !helpers_) {
+		const int count = parts > 1 ? Start(parts) : 0;
+		if (!count) {
 			for (int i = 0; i < parts; i++) part(i);
 			return;
 		}
@@ -44,42 +57,59 @@ public:
 			job_ = &job;
 			serial_++;
 		}
-		wake_.notify_all();
+		if (count == helpers_) wake_.notify_all();
+		else {
+			for (int i = 0; i < count; i++) wake_.notify_one();
+		}
 		Work(job);
-		std::unique_lock<std::mutex> lock(lock_);
-		// From here on no other thread takes it up.
-		job_ = nullptr;
-		done_.wait(lock, [&] { return inside_ == 0; });
+		{
+			std::unique_lock<std::mutex> lock(lock_);
+			// Even on failure the helpers must release the stack job before the caller unwinds.
+			job_ = nullptr;
+			done_.wait(lock, [&] { return inside_ == 0; });
+		}
+		if (job.failure) std::rethrow_exception(job.failure);
 	}
 
 private:
 	static const int kMost = 8;
+	static unsigned DetectProcessors();
 	struct Job {
 		std::atomic<int> next{0};
+		std::exception_ptr failure;
 		int parts = 0;
 		void *with = nullptr;
 		void (*call)(void *with, int i) = nullptr;
 	};
 
-	static void Work(Job &job)
+	void Work(Job &job)
 	{
-		for (int i = job.next++; i < job.parts; i = job.next++) job.call(job.with, i);
+		try {
+			for (int i = job.next++; i < job.parts; i = job.next++) job.call(job.with, i);
+		}
+		catch (...) {
+			job.next = job.parts;
+			std::lock_guard<std::mutex> lock(lock_);
+			if (!job.failure) job.failure = std::current_exception();
+		}
 	}
 
 	// With the first work, not with the object: one that is a global is made while the DLL loads.
-	void Start()
+	int Start(int parts)
 	{
-		if (started_) return;
-		started_ = true;
-		for (int i = 0; i < (std::min)(wanted_, static_cast<int>(kMost)); i++) {
+		static const unsigned processors = DetectProcessors();
+		const int count = HelpersFor(parts, wanted_, processors);
+		while (helpers_ < count) {
 			try {
-				threads_[i] = std::thread([this] { Help(); });
+				threads_[helpers_] = std::thread([this] { Help(); });
 			}
 			catch (const std::system_error &) {
-				return;
+				wanted_ = helpers_;
+				return helpers_;
 			}
 			helpers_++;
 		}
+		return count;
 	}
 
 	void Help()
@@ -105,5 +135,5 @@ private:
 	Job *job_ = nullptr;
 	unsigned serial_ = 0;
 	int wanted_, helpers_ = 0, inside_ = 0;
-	bool started_ = false, over_ = false;
+	bool over_ = false;
 };

@@ -44,17 +44,30 @@ WorldHd::WorldHd(const std::string &path) : file(path, std::ios::binary | std::i
 	if (next == length) entries.swap(index);
 }
 
-bool WorldHd::Read(int w, int h, int format, const std::vector<uint8_t> &packed, std::vector<uint8_t> &pixels)
+const WorldHd::Entry *WorldHd::Find(int w, int h, int format, const std::vector<uint8_t> &packed) const
 {
 	if (entries.empty() || w <= 0 || w > 150 || h <= 0 || h > 150 || packed.size() > 4096 ||
-		(format != 1 && format != 7)) return false;
+		(format != 1 && format != 7)) return nullptr;
 	const auto it = entries.find(Fingerprint(packed));
-	if (it == entries.end()) return false;
+	if (it == entries.end()) return nullptr;
 	const Entry &e = it->second;
 	if (e.w != static_cast<uint32_t>(w) || e.h != static_cast<uint32_t>(h) ||
-		e.format != static_cast<uint32_t>(format) || e.packed != packed.size()) return false;
-	pixels.resize(PixelBytes(e.w, e.h, e.format));
+		e.format != static_cast<uint32_t>(format) || e.packed != packed.size()) return nullptr;
+	return &e;
+}
+
+uint32_t WorldHd::Match(int w, int h, int format, const std::vector<uint8_t> &packed) const
+{
+	const Entry *e = Find(w, h, format, packed);
+	return e ? e->offset : 0;
+}
+
+bool WorldHd::Read(int w, int h, int format, const std::vector<uint8_t> &packed, std::vector<uint8_t> &pixels, uint32_t expected)
+{
+	const Entry *e = Find(w, h, format, packed);
+	if (!e || (expected && e->offset != expected)) return false;
+	pixels.resize(PixelBytes(e->w, e->h, e->format));
 	file.clear();
-	return file.seekg(e.offset) && file.read(reinterpret_cast<char *>(pixels.data()), pixels.size()) &&
-		mz_crc32(MZ_CRC32_INIT, pixels.data(), pixels.size()) == e.crc;
+	return file.seekg(e->offset) && file.read(reinterpret_cast<char *>(pixels.data()), pixels.size()) &&
+		mz_crc32(MZ_CRC32_INIT, pixels.data(), pixels.size()) == e->crc;
 }

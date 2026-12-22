@@ -7,6 +7,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -58,10 +59,12 @@ float3 Moved(float2 p, float2 shows) {
 	return by + (deep.Sample(tiled, float3(at, water.y)).rgb - deep.Sample(tiled, float3(at, 0)).rgb) * shows.y;
 }
 float4 PS(VSOut i) : SV_Target {
-	float2 p = i.uv * map.zw;
-	float3 by = Moved(p + map.xy, shown.Sample(smp, p * flow.xy));
 	float4 land = tex.SampleBias(smp, i.uv, -0.5);
-	if (water.z > 0) land.rgb = saturate(land.rgb + by * land.a);
+	[branch] if (water.z > 0) {
+		float2 p = i.uv * map.zw;
+		float3 by = Moved(p + map.xy, shown.Sample(smp, p * flow.xy));
+		land.rgb = saturate(land.rgb + by * land.a);
+	}
 	return float4(saturate(land.rgb * info.w), land.a);
 }
 )";
@@ -102,8 +105,10 @@ float3 Moved(float2 p, float2 shows) {
 }
 float4 PS(VOut i) : SV_Target {
 	float4 c = strips.Sample(smp, i.uv);
-	float3 by = Moved(i.p, shown.Sample(soft, i.uv));
-	if (water.z > 0) c.rgb = saturate(c.rgb + by * c.a);
+	[branch] if (water.z > 0) {
+		float3 by = Moved(i.p, shown.Sample(soft, i.uv));
+		c.rgb = saturate(c.rgb + by * c.a);
+	}
 	return float4(c.rgb * look.x, c.a);
 }
 )";
@@ -224,6 +229,55 @@ float4 Texel(int2 t, VOut i) {
 	if (i.look.x == 2) return float4(i.color.rgb, 1) * (v / 255.0);
 	return float4(palettes.Load(int3(v, i.cell.w, 0)).rgb, 1);
 }
+// Choose the array and the sprite format once for the whole footprint. The edge still
+// contributes transparent samples to the same divisor, in the same order as Texel.
+float4 IndexedBox(Texture2DArray<uint> sheet, VOut i, float2 from, float2 step, int2 n) {
+	float4 sum = 0;
+	[loop] for (int y = 0; y < n.y; y++) {
+		int ty = (int)floor(from.y + y * step.y);
+		if ((uint)ty >= (uint)i.size.y) continue;
+		[loop] for (int x = 0; x < n.x; x++) {
+			int tx = (int)floor(from.x + x * step.x);
+			uint v = sheet.Load(int4(i.cell.xy + uint2(tx, ty), i.cell.z & 31, 0));
+			float3 rgb = palettes.Load(int3(v, i.cell.w, 0)).rgb;
+			sum += ((uint)tx < (uint)i.size.x && v != i.look.z) ? float4(rgb, 1) : 0;
+		}
+	}
+	return sum;
+}
+float4 MaskBox(Texture2DArray<uint> sheet, VOut i, float2 from, float2 step, int2 n) {
+	uint hits = 0;
+	[loop] for (int y = 0; y < n.y; y++) {
+		int ty = (int)floor(from.y + y * step.y);
+		if ((uint)ty >= (uint)i.size.y) continue;
+		[loop] for (int x = 0; x < n.x; x++) {
+			int tx = (int)floor(from.x + x * step.x);
+			uint bits = sheet.Load(int4(i.cell.xy + uint2((uint)tx >> 3, ty), i.cell.z & 31, 0));
+			hits += (uint)tx < (uint)i.size.x ? (bits >> ((uint)tx & 7)) & 1 : 0;
+		}
+	}
+	return float4(0, 0, 0, hits * 0.5);
+}
+float4 FilterBox(VOut i, float2 from, float2 step, int2 n) {
+	uint a = i.cell.z >> 5;
+	float4 sum = 0;
+	[branch] if (i.look.x == 0 && i.look.y == 0 && a < 3) {
+		[branch] if (a == 0) sum = IndexedBox(atlas0, i, from, step, n);
+		else [branch] if (a == 1) sum = IndexedBox(atlas1, i, from, step, n);
+		else sum = IndexedBox(atlas2, i, from, step, n);
+	}
+	else [branch] if (i.look.y == 1 && a < 3) {
+		[branch] if (a == 0) sum = MaskBox(atlas0, i, from, step, n);
+		else [branch] if (a == 1) sum = MaskBox(atlas1, i, from, step, n);
+		else sum = MaskBox(atlas2, i, from, step, n);
+	}
+	else {
+		[loop] for (int y = 0; y < n.y; y++) {
+			[loop] for (int x = 0; x < n.x; x++) sum += Texel((int2)floor(from + float2(x, y) * step), i);
+		}
+	}
+	return sum;
+}
 // The HD plane starts just after the native row. Resolve player shades before filtering premultiplied samples.
 float4 HdPixel(int2 t, VOut i) {
 	if (any(t < 0) || any(t >= (int2)i.size * 4)) return 0;
@@ -296,9 +350,7 @@ float4 PS(VOut i) : SV_Target {
 		int2 n = (int2)clamp(ceil(span), 1, 6);
 		float2 step = span / n;
 		float2 from = i.at - span * 0.5 + step * 0.5;
-		[loop] for (int y = 0; y < n.y; y++) {
-			[loop] for (int x = 0; x < n.x; x++) c += Texel((int2)floor(from + float2(x, y) * step), i);
-		}
+		c = FilterBox(i, from, step, n);
 		c /= n.x * n.y;
 	}
 	[branch] if (i.look.w > 1) {
@@ -538,6 +590,9 @@ struct Resources {
 	bool waterTried = false, waterDirty = false;
 	ID3D11ShaderResourceView *shallowSrv = nullptr, *deepSrv = nullptr, *foamSrv = nullptr, *maskSrv = nullptr, *farWaterSrv = nullptr, *nearWaterSrv = nullptr;
 	ID3D11Texture2D *farWater = nullptr, *nearWater = nullptr;
+	// Only a slot explicitly cleared on this texture is known to be dry.
+	std::bitset<kWorldNearSlots> drySlots;
+	bool nearDry = false;
 	ID3D11Buffer *shores = nullptr;
 	UINT shoreCount = 0;
 	std::vector<WorldTerrainTile> landTaken;
@@ -547,6 +602,7 @@ struct Resources {
 	ID3D11ShaderResourceView *nearSrv = nullptr;
 	bool nearTried = false;
 	std::vector<WorldNearPiece> nearTaken;
+	WorldNearCoverage nearCoverage;
 	ID3D11Buffer *landInstances = nullptr;
 	UINT landRoom = 0, landCount = 0;
 	// The objects: the atlas of their pictures, an array at a time as they come, their palettes, whose they are (WorldSpritesEpoch), and
@@ -579,7 +635,9 @@ struct Resources {
 	// The fog: the explored grid and what is seen now, in its cells.
 	ID3D11Texture2D *explored = nullptr, *seen = nullptr;
 	ID3D11ShaderResourceView *exploredSrv = nullptr, *seenSrv = nullptr;
-	uint64_t fogId = 0, fogEpoch = 0;
+	std::shared_ptr<const WorldFogGrid> uploadedFog;
+	std::vector<uint8_t> fogSoft, fogAcross;
+	uint64_t fogEpoch = 0;
 	int fogCols = 0, fogRows = 0;
 	float fogGrid[4] = {};
 	// The match the textures above are of (game/worldzoom.h's WorldZoomMatchSerial).
@@ -607,6 +665,8 @@ Timing g_timing;
 
 void ReleaseWater()
 {
+	g.drySlots.reset();
+	g.nearDry = false;
 	SafeRelease(g.shores);
 	SafeRelease(g.nearWaterSrv);
 	SafeRelease(g.nearWater);
@@ -623,6 +683,7 @@ void ReleaseWater()
 
 void ReleaseLand()
 {
+	g.nearCoverage = {};
 	ReleaseWater();
 	SafeRelease(g.landSrv);
 	SafeRelease(g.land);
@@ -637,7 +698,8 @@ void ReleaseFog()
 	SafeRelease(g.seen);
 	SafeRelease(g.exploredSrv);
 	SafeRelease(g.explored);
-	g.fogId = g.fogEpoch = 0;
+	g.uploadedFog.reset();
+	g.fogEpoch = 0;
 	g.fogCols = g.fogRows = 0;
 }
 
@@ -670,12 +732,15 @@ void ReleaseAtlas()
 void ReleaseMatch()
 {
 	ReleaseFog();
+	g.fogSoft = std::vector<uint8_t>();
+	g.fogAcross = std::vector<uint8_t>();
 	ReleaseShapes();
 	ReleaseContours();
 	SafeRelease(g.armies);
 	g.armyRoom = g.armyCount = 0;
 	SafeRelease(g.nearSrv);
 	SafeRelease(g.nearLand);
+	g.nearCoverage = {};
 	g.nearTried = false;
 	SafeRelease(g.marks);
 	SafeRelease(g.routes);
@@ -1078,6 +1143,18 @@ void NoLand(const WorldTerrainLayout &layout)
 	WorldTerrainSetPresenter(g.landMaxSide, g.landTexelBytes, g.landBudget);
 }
 
+// Only needed on cards that cannot generate mipmaps for 555 textures.
+struct LandColors {
+	uint32_t bgra[65536] = {};
+	LandColors()
+	{
+		const auto five = [](unsigned v) { return (v * 255 + 15) / 31; };
+		for (unsigned p = 0x8000; p < 65536; p++) {
+			bgra[p] = 0xff000000u | (five((p >> 10) & 31) << 16) | (five((p >> 5) & 31) << 8) | five(p & 31);
+		}
+	}
+};
+
 // 555 texels with the top bit for land, as the land's texture keeps them.
 const void *LandTexels(const std::vector<uint16_t> &texels, UINT &pitchBytes, int w)
 {
@@ -1085,12 +1162,9 @@ const void *LandTexels(const std::vector<uint16_t> &texels, UINT &pitchBytes, in
 		pitchBytes = static_cast<UINT>(w * 2);
 		return texels.data();
 	}
+	static const LandColors colors;
 	g.landBgra.resize(texels.size());
-	const auto five = [](unsigned v) { return (v * 255 + 15) / 31; };
-	for (size_t i = 0; i < texels.size(); i++) {
-		const unsigned p = texels[i];
-		g.landBgra[i] = p & 0x8000 ? 0xff000000u | (five((p >> 10) & 31) << 16) | (five((p >> 5) & 31) << 8) | five(p & 31) : 0;
-	}
+	for (size_t i = 0; i < texels.size(); i++) g.landBgra[i] = colors.bgra[texels[i]];
 	pitchBytes = static_cast<UINT>(w * 4);
 	return g.landBgra.data();
 }
@@ -1274,7 +1348,7 @@ bool UpdateFog(ID3D11DeviceContext *ctx, const WorldFrame &frame)
 		ReleaseFog();
 		return !frame.fogShaded;
 	}
-	if (g.exploredSrv && g.fogId == grid->id && g.fogEpoch == frame.scene->fogEpoch) return true;
+	if (g.uploadedFog && g.uploadedFog->id == grid->id && g.fogEpoch == frame.scene->fogEpoch) return true;
 	if (grid->cols != g.fogCols || grid->rows != g.fogRows) {
 		ReleaseFog();
 		if (!MakeTexture(grid->cols, grid->rows, DXGI_FORMAT_R8_UNORM, g.explored, g.exploredSrv) ||
@@ -1286,15 +1360,20 @@ bool UpdateFog(ID3D11DeviceContext *ctx, const WorldFrame &frame)
 		g.fogCols = grid->cols;
 		g.fogRows = grid->rows;
 	}
-	std::vector<uint8_t> soft;
+	const WorldFogGrid *previous = g.fogEpoch == frame.scene->fogEpoch ? g.uploadedFog.get() : nullptr;
 	const auto upload = [&](ID3D11Texture2D *texture, const std::vector<uint8_t> &mask, bool explored) {
+		const WorldFogRows band = WorldFogChangedRows(*grid, previous, explored);
+		if (band.first == band.end) return;
 		// Native ground shades already include exploration, sight falloff and temporal blending.
-		if (grid->overview) WorldFogSoften(mask, grid->cols, grid->rows, explored, soft);
-		ctx->UpdateSubresource(texture, 0, nullptr, grid->overview ? soft.data() : mask.data(), static_cast<UINT>(grid->cols), 0);
+		if (grid->overview) WorldFogSoften(mask, grid->cols, grid->rows, explored, g.fogSoft, g.fogAcross, band);
+		const uint8_t *pixels = grid->overview ? g.fogSoft.data() : mask.data();
+		const UINT pitch = static_cast<UINT>(grid->cols);
+		const D3D11_BOX box = {0, static_cast<UINT>(band.first), 0, pitch, static_cast<UINT>(band.end), 1};
+		ctx->UpdateSubresource(texture, 0, &box, pixels + static_cast<size_t>(band.first) * pitch, pitch, 0);
 	};
 	upload(g.explored, grid->explored, true);
 	upload(g.seen, grid->seen, false);
-	g.fogId = grid->id;
+	g.uploadedFog = frame.scene->explored;
 	g.fogEpoch = frame.scene->fogEpoch;
 	g.fogGrid[0] = grid->x0;
 	g.fogGrid[1] = grid->y0;
@@ -1311,22 +1390,37 @@ void PrepareFrame(ID3D11DeviceContext *ctx, const WorldFrame &frame, const World
 	g.nearTaken.clear();
 	WorldTerrainTakeNear(frame.serial, g.nearTaken);
 	if (MakeNear()) {
-		for (const WorldNearPiece &p : g.nearTaken) {
-			if (p.slot < 0 || p.slot >= kWorldNearSlots || p.texels.size() != static_cast<size_t>(kWorldNearW) * kWorldNearH) continue;
+		// When several scenes queued a replacement for the same slot, only the last one can be drawn.
+		std::bitset<kWorldNearSlots> uploaded;
+		for (auto it = g.nearTaken.rbegin(); it != g.nearTaken.rend(); ++it) {
+			const WorldNearPiece &p = *it;
+			if (p.slot < 0 || p.slot >= kWorldNearSlots || p.texels.size() != static_cast<size_t>(kWorldNearW) * kWorldNearH) {
+				g.nearCoverage = {};
+				continue;
+			}
+			if (uploaded[p.slot]) continue;
+			uploaded.set(p.slot);
 			UINT pitch = 0;
 			const void *texels = LandTexels(p.texels, pitch, kWorldNearW);
 			ctx->UpdateSubresource(g.nearLand, D3D11CalcSubresource(0, p.slot, 1), nullptr, texels, pitch, 0);
+			g.nearCoverage.Uploaded(p);
 			g_timing.strips++;
 			if (!g.nearWater) continue;
 			static const std::vector<uint8_t> none(static_cast<size_t>(kWorldNearW / kWaterNearScale) * (kWorldNearH / kWaterNearScale) * 2);
-			ctx->UpdateSubresource(g.nearWater, D3D11CalcSubresource(0, p.slot, 1), nullptr, p.water.size() == none.size() ? p.water.data() : none.data(),
-				kWorldNearW / kWaterNearScale * 2, 0);
+			const bool dry = p.water.size() != none.size();
+			if (dry && g.drySlots[p.slot]) continue;
+			ctx->UpdateSubresource(g.nearWater, D3D11CalcSubresource(0, p.slot, 1), nullptr, dry ? none.data() : p.water.data(), kWorldNearW / kWaterNearScale * 2, 0);
+			g.drySlots.set(p.slot, dry);
 		}
 	}
 	g.nearTaken.clear();
 	if (frame.serial != g.frameSerial) {
 		g.frameSerial = frame.serial;
+		g.nearDry = g.nearWater && std::all_of(frame.land.begin(), frame.land.end(), [](const WorldLandStrip &s) {
+			return s.slot >= 0 && s.slot < kWorldNearSlots && g.drySlots[static_cast<size_t>(s.slot)];
+		});
 		if (!FillInstances(ctx, g.landInstances, g.landRoom, frame.land.data(), frame.land.size(), sizeof(WorldLandStrip), g.landCount)) g.landCount = 0;
+		g.nearCoverage.SetFrame(g.landLayout.id, frame.land, g.landCount);
 	}
 	if (!scene) {
 		g.spriteCount = g.armyCount = 0;
@@ -1358,18 +1452,18 @@ void CameraConstant(float *out, const WorldGpuTarget &t, const WorldCamSample &c
 float ShownAt(float z, float from, float whole) { return std::clamp((from - z) / (from - whole), 0.0f, 1.0f); }
 
 // The frames of the water, and whether it moves, for the land's shaders.
-void WaterConstant(float out[4], const WorldWaterNow &now)
+void WaterConstant(float out[4], const WorldWaterNow &now, bool dry = false)
 {
 	out[0] = static_cast<float>(now.shallow);
 	out[1] = static_cast<float>(now.deep);
-	out[2] = g.water ? 1.0f : 0.0f;
+	out[2] = g.water && !dry && (now.shallow || now.deep) ? 1.0f : 0.0f;
 }
 
 // The instances of `vb`: strips of land or (`sprites`) what WorldSprite says, `back` of the way to where each was before.
-void DrawInstances(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCamSample &cam, bool crisp, ID3D11Buffer *vb, UINT count, bool sprites,
+bool DrawInstances(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCamSample &cam, bool crisp, ID3D11Buffer *vb, UINT count, bool sprites,
 	float back = 0, bool army = false, const WorldWaterNow *water = nullptr, bool tracking = false)
 {
-	if (!vb || !count || (!sprites && !g.nearSrv)) return;
+	if (!vb || !count || (!sprites && !g.nearSrv)) return false;
 	SpriteConstants c = {};
 	CameraConstant(c.cam, t, cam, crisp);
 	c.ndc[0] = 2.0f / t.bbW;
@@ -1384,8 +1478,8 @@ void DrawInstances(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const Worl
 	c.army[1] = WorldWildlifeStrength(cam.z);
 	c.army[2] = tracking ? 1.0f : 0.0f;
 	c.army[3] = std::clamp(cam.mh * t.scale / 960.0f, 1.0f, 1.75f);
-	if (water) WaterConstant(c.army, *water);
-	if (!SetConstants(ctx, g.spriteCb, &c, sizeof(c))) return;
+	if (water) WaterConstant(c.army, *water, g.nearDry);
+	if (!SetConstants(ctx, g.spriteCb, &c, sizeof(c))) return false;
 	const UINT stride = sprites ? sizeof(WorldSprite) : sizeof(WorldLandStrip), offset = 0;
 	ctx->IASetInputLayout(sprites ? g.spriteLayout : g.stripLayout);
 	ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
@@ -1412,6 +1506,7 @@ void DrawInstances(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const Worl
 	const UINT zero = 0;
 	ctx->IASetVertexBuffers(0, 1, &nothing, &zero, &zero);
 	ctx->IASetInputLayout(nullptr);
+	return true;
 }
 
 // The foam of the shores, at the frame of now.
@@ -1603,10 +1698,15 @@ void DrawMarkers(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldC
 	ctx->PSSetShaderResources(1, 1, &none);
 }
 
-void DrawArmies(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCamSample &cam, bool crisp, bool fogged)
+void DrawArmies(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCamSample &cam, bool crisp, bool fogged,
+	const WorldArmyBounds &bounds, const D3D11_RECT &scissor)
 {
 	const float shown = ArmiesShown(cam);
 	const OwnedConstants c = OwnedAt(t, cam, crisp, fogged, shown);
+	const auto area = bounds.OnScreen(c.cam, c.opts[0]);
+	const D3D11_RECT box = {area.left, area.top, area.right, area.bottom};
+	D3D11_RECT clip;
+	if (!IntersectRect(&clip, &scissor, &box)) return;
 	if (!SetConstants(ctx, g.ownedCb, &c, sizeof(c))) return;
 	ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
 	ctx->VSSetShader(g.armyVs, nullptr, 0);
@@ -1616,7 +1716,10 @@ void DrawArmies(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCa
 	ctx->PSSetShaderResources(0, 2, srvs);
 	ctx->PSSetSamplers(0, 1, &g.linear);
 	ctx->OMSetBlendState(g.premultiplied, nullptr, 0xffffffffu);
+	const bool cropped = !EqualRect(&clip, &scissor);
+	if (cropped) ctx->RSSetScissorRects(1, &clip);
 	ctx->Draw(4, 0);
+	if (cropped) ctx->RSSetScissorRects(1, &scissor);
 	// Freed for the next frame's shapes.
 	ID3D11ShaderResourceView *none[2] = {};
 	ctx->PSSetShaderResources(0, 2, none);
@@ -1983,9 +2086,13 @@ bool WorldGpuDraw(ID3D11Device *dev, ID3D11DeviceContext *ctx, const WorldGpuTar
 	const bool shapes = scene && scene->epoch == g.epoch && DrawShapes(ctx, t, cam, crisp, back);
 	ctx->OMSetRenderTargets(1, &t.rtv, nullptr);
 
-	const WorldTerrainLayout &l = g.landLayout;
-	const float w = static_cast<float>(l.w) * l.scale, h = static_cast<float>(l.h) * l.scale;
-	{
+	const bool useNear = cam.z >= kWorldNearFromZ;
+	const auto drawNear = [&] { return DrawInstances(ctx, ground, cam, crisp, g.landInstances, g.landCount, false, 0, false, &frame.water); };
+	// The camera can glide past the captured strips. Only a successful opaque draw over the live scissor replaces the far layer.
+	const bool covered = useNear && cam.SameView(frame.camera) && g.nearCoverage.Covers(cc, scissor.left, scissor.top, scissor.right, scissor.bottom);
+	if (!covered || !drawNear()) {
+		const WorldTerrainLayout &l = g.landLayout;
+		const float w = static_cast<float>(l.w) * l.scale, h = static_cast<float>(l.h) * l.scale;
 		const auto ndcX = [&](float p) { return (p * cc[0] + cc[1]) * 2.0f / t.bbW - 1.0f; };
 		const auto ndcY = [&](float p) { return 1.0f - (p * cc[3] + cc[2]) * 2.0f / t.bbH; };
 		QuadConstants c = {{ndcX(l.x0), ndcY(l.y0), ndcX(l.x0 + w), ndcY(l.y0 + h)}, {0, 0, 1, 1},
@@ -1999,12 +2106,14 @@ bool WorldGpuDraw(ID3D11Device *dev, ID3D11DeviceContext *ctx, const WorldGpuTar
 		ctx->PSSetShaderResources(1, 3, water);
 		ctx->PSSetSamplers(1, 1, crisp ? &g.tiledPoint : &g.tiled);
 		DrawQuad(ctx, c, g.landSrv, g.premultiplied);
-		if (cam.z >= kWorldNearFromZ) DrawInstances(ctx, ground, cam, crisp, g.landInstances, g.landCount, false, 0, false, &frame.water);
+		if (useNear) drawNear();
+	}
+	{
 		DrawFoam(ctx, ground, cam, crisp, frame.water);
 		// A scene of a match gone points at pictures that are no more.
 		if (scene && scene->epoch == g.epoch) DrawInstances(ctx, t, cam, crisp, g.sprites, g.spriteCount, true, back, false, nullptr, tracking);
 		if (frame.fogShaded) DrawFog(ctx);
-		if (shapes) DrawArmies(ctx, t, cam, crisp, frame.fogShaded);
+		if (shapes) DrawArmies(ctx, t, cam, crisp, frame.fogShaded, scene->armyBounds, scissor);
 		DrawRoutes(ctx, t, cam, frame.routes);
 		if (scene && scene->epoch == g.epoch) DrawMarkers(ctx, t, cam, crisp, frame.fogShaded, scene->markers);
 		DrawTimers(ctx, t, cam, frame.timers);

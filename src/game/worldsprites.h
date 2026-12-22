@@ -11,7 +11,7 @@
 // shows. Its colours come from a texture of palettes, a row for each palette with the tint it is drawn with (the owner's shades, the light
 // of what is selected, the greys of a veteran), which the game's own CPaletteShaderCache::ComputePalette makes.
 //
-// A cell is loaded once and kept for the whole match: all the sheets of every entity met are asked for ahead (WorldSpritesPreload), so a
+// Native cells are kept for the whole match: all the sheets of every entity met are asked for ahead (WorldSpritesPreload), so a
 // picture is there before it is drawn. The game thread copies the cell's packed rows out of the game's memory; a thread of this file
 // unpacks and places them; the presenter puts them on the card and says so, and only then does a scene draw with them. Nothing is thrown
 // out while there is room; without it, the page of the atlas no scene has drawn from for the longest is emptied.
@@ -21,6 +21,20 @@ constexpr int kWorldAtlasSide = 2048;
 constexpr int kWorldAtlasArrayPages = 32;
 constexpr int kWorldAtlasArrays = 6;
 constexpr int kWorldAtlasPages = kWorldAtlasArrayPages * kWorldAtlasArrays;
+
+// Speculative animation sheets must not crowd out the ones already being drawn.
+// On a small atlas, avoid allocating the last array just to fill the preload queue.
+constexpr int WorldPreloadPages(int room, bool currentSheet)
+{
+	if (room <= 0) return 0;
+	if (room <= 3 * kWorldAtlasArrayPages) return currentSheet ? room * 5 / 8 : room / 2;
+	return room * 3 / 4;
+}
+
+constexpr int WorldHdPages(int room)
+{
+	return room > 0 ? room - room / 8 : 0;
+}
 // The palettes: rows of 256 colours.
 constexpr int kWorldPaletteRows = 4096;
 constexpr int kWorldPaletteUnreadable = -2;
@@ -58,10 +72,21 @@ struct WorldTint {
 // A cell unpacked, for the card.
 struct WorldSpriteBlob {
 	uint32_t id = 0, generation = 0;
-	// 1 to upload or uploaded, 0 there was no room for it, -1 it cannot be drawn.
+	// A matching HD frame in the index, on both the native upload and its optional upgrade.
+	uint32_t hdOffset = 0;
+	// 1 to upload or uploaded, 0 there was no room for it, -1 it cannot be drawn, -2 try on demand.
+	static constexpr int kDeferred = -2;
 	int result = 1;
 	WorldAtlasCell cell;
 	std::vector<uint8_t> texels;
+
+	bool Upgrade(WorldAtlasCell &native, uint32_t currentGeneration) const
+	{
+		if (result != 1 || generation != currentGeneration || !cell.hd || !cell.w || native.hd || native.w != cell.w || native.h != cell.h ||
+			native.texels != cell.texels) return false;
+		native = cell;
+		return true;
+	}
 };
 struct WorldPaletteBlob {
 	int row = 0;
@@ -83,7 +108,7 @@ struct WorldSpritesStats {
 
 // Game thread: a scene begins; `game` is the match (the players' shades are read from it). What the presenter has uploaded is known from
 // here on.
-void WorldSpritesBeginFrame(const void *game);
+void WorldSpritesBeginFrame(const void *game, bool wantHd);
 // Game thread: 1 with the cell's place, 0 while it is not on the card (with `want` it is asked for, ahead of everything), -1 when it
 // cannot be drawn.
 int WorldSpritesCell(const WorldSpriteKey &key, bool want, WorldAtlasCell &cell);

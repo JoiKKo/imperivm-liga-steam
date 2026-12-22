@@ -44,6 +44,8 @@ const uint32_t kMostPacked = 64u << 20;
 const size_t kPackedAhead = static_cast<size_t>(16) << 20, kPackedMost = static_cast<size_t>(48) << 20;
 // The unpacking thread waits while this much waits for the card.
 const size_t kUnpackedMost = static_cast<size_t>(32) << 20;
+// Bound optional work across scenes, even on a slow disk.
+const int kMaxUpgrades = 8;
 // Without room: a cell is asked for again after this long, and a page not drawn from for this long may be emptied.
 const DWORD kRetryMs = 500, kPageIdleMs = 15000;
 const DWORD kRowIdleMs = 5000;
@@ -70,18 +72,21 @@ double Ms(int64_t ticks)
 // A cell to unpack, or (freePage) a page of the atlas to take as empty.
 struct Job {
 	uint64_t epoch = 0;
-	uint32_t id = 0;
+	uint32_t id = 0, hdOffset = 0;
 	int w = 0, h = 0, format = 0;
-	bool wide = false, urgent = false, freePage = false;
+	bool wide = false, urgent = false, freePage = false, currentSheet = false;
 	uint32_t page = 0, generation = 0;
 	std::vector<uint8_t> packed;
 };
 
 std::mutex g_lock;
 uint64_t g_epoch = 1;
-std::deque<Job> g_urgent, g_ahead;
-std::deque<WorldSpriteBlob> g_urgentBlobs, g_blobs;
+std::deque<Job> g_urgent, g_upgrades, g_ahead;
+std::deque<WorldSpriteBlob> g_urgentBlobs, g_upgradeBlobs, g_blobs;
 std::vector<WorldSpriteBlob> g_done;
+// Returning an upgrade slot must not require another allocation after a memory failure.
+WorldSpriteBlob g_finishedHd[kMaxUpgrades];
+int g_finishedCount = 0;
 std::vector<WorldPaletteBlob> g_paletteBlobs;
 size_t g_packedBytes = 0, g_blobBytes = 0;
 // How many times each page was emptied: a cell placed before that has lost its place.
@@ -93,7 +98,22 @@ std::atomic<HANDLE> g_wake{nullptr};
 void Finish(WorldSpriteBlob &&b)
 {
 	b.texels = std::vector<uint8_t>();
-	g_done.push_back(std::move(b));
+	if (b.cell.hd) g_finishedHd[g_finishedCount++] = std::move(b);
+	else g_done.push_back(std::move(b));
+}
+
+template <class Queue> bool QueueUpload(Queue &to, WorldSpriteBlob &&b)
+{
+	try {
+		to.push_back(std::move(b));
+		return true;
+	}
+	catch (const std::bad_alloc &) {
+		if (!b.cell.hd) throw;
+		b.result = 0;
+		Finish(std::move(b));
+		return false;
+	}
 }
 
 // ---- The unpacking thread ------------------------------------------------------------------------------------------------------------
@@ -229,16 +249,26 @@ void Unpack(const Job &j, Packer &packer, WorldSpriteBlob &b)
 	}
 	const uint8_t instead = static_cast<uint8_t>(clear ^ 1);
 	int page = 0, x = 0, y = 0;
-	// The native picture stays on the left for the overview. Sharing one allocation also keeps eviction atomic.
 	static WorldHd hd(winpath::GameDir() + "\\imperivm-liga-steam\\RHastatus-x4.irhd");
 	static std::vector<uint8_t> samples;
-	c.hd = !j.wide && w == j.w && h == j.h && hd.Read(w, h, j.format, j.packed, samples);
-	if (!packer.Place(c.Stride(), c.Rows(), g_room.load(), page, x, y)) {
-		if (!c.hd || !packer.Place(c.NativeStride(), h, g_room.load(), page, x, y)) {
-			b.result = 0;
-			return;
-		}
-		c.hd = false;
+	int room = g_room.load();
+	if (j.hdOffset) {
+		// Each HD placement contains a native copy too. Leave room for new native cells.
+		room = WorldHdPages(room);
+		if (j.wide || w != j.w || h != j.h || !hd.Read(w, h, j.format, j.packed, samples, j.hdOffset)) return;
+		c.hd = true;
+		// Avoid leaving a hole in the atlas if the staging allocation fails.
+		b.texels.reserve(static_cast<size_t>(c.Stride()) * c.Rows());
+	}
+	else if (!j.wide && w == j.w && h == j.h) {
+		b.hdOffset = hd.Match(w, h, j.format, j.packed);
+	}
+	// Work already queued may outlive the preload budget. Only visible cells may evict a page.
+	const bool ahead = !j.hdOffset && !j.urgent;
+	if (ahead) room = WorldPreloadPages(room, j.currentSheet);
+	if (!packer.Place(c.Stride(), c.Rows(), room, page, x, y)) {
+		b.result = ahead ? WorldSpriteBlob::kDeferred : 0;
+		return;
 	}
 	const int stride = c.Stride();
 	b.texels.assign(static_cast<size_t>(stride) * c.Rows(), static_cast<uint8_t>(c.texels == kWorldTexelsIndexed ? clear : 0));
@@ -283,7 +313,7 @@ bool NextJob(Job &j)
 {
 	std::lock_guard<std::mutex> lock(g_lock);
 	if (g_blobBytes > kUnpackedMost) return false;
-	std::deque<Job> &from = g_urgent.empty() ? g_ahead : g_urgent;
+	std::deque<Job> &from = !g_urgent.empty() ? g_urgent : !g_upgrades.empty() ? g_upgrades : g_ahead;
 	if (from.empty()) return false;
 	j = std::move(from.front());
 	from.pop_front();
@@ -299,7 +329,12 @@ void Work(const Job &j, Packer &packer)
 		Unpack(j, packer, b);
 	}
 	catch (const std::bad_alloc &) {
-		b.result = 0;
+		b.result = WorldSpriteBlob::kDeferred;
+	}
+	// Report failed upgrades separately so the native cell stays drawable.
+	if (j.hdOffset) {
+		b.cell.hd = true;
+		b.hdOffset = j.hdOffset;
 	}
 	if (b.result <= 0) b.texels = std::vector<uint8_t>();
 	std::lock_guard<std::mutex> lock(g_lock);
@@ -311,8 +346,8 @@ void Work(const Job &j, Packer &packer)
 		return;
 	}
 	const size_t bytes = b.texels.size();
-	(j.urgent ? g_urgentBlobs : g_blobs).push_back(std::move(b));
-	g_blobBytes += bytes;
+	auto &to = j.urgent ? g_urgentBlobs : j.hdOffset ? g_upgradeBlobs : g_blobs;
+	if (QueueUpload(to, std::move(b))) g_blobBytes += bytes;
 }
 
 DWORD WINAPI UnpackThread(void *)
@@ -323,7 +358,8 @@ DWORD WINAPI UnpackThread(void *)
 	for (;;) {
 		Job j;
 		if (!NextJob(j)) {
-			WaitForSingleObject(g_wake.load(), 20);
+			// Send signals new jobs and WorldSpritesTake signals room in the upload queue.
+			WaitForSingleObject(g_wake.load(), INFINITE);
 			continue;
 		}
 		if (j.epoch != epoch) {
@@ -345,22 +381,30 @@ DWORD WINAPI UnpackThread(void *)
 	}
 }
 
-void Send(Job &&j)
+bool Send(Job &&j)
 {
 	if (!g_wake.load()) {
-		g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+		const HANDLE wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+		if (!wake) return false;
+		g_wake = wake;
 		const HANDLE thread = CreateThread(nullptr, 0, UnpackThread, nullptr, 0, nullptr);
-		if (thread) CloseHandle(thread);
-		else LogE("game", "far view: the thread that unpacks the pictures could not be started");
+		if (!thread) {
+			g_wake = nullptr;
+			CloseHandle(wake);
+			LogE("game", "far view: the thread that unpacks the pictures could not be started");
+			return false;
+		}
+		CloseHandle(thread);
 	}
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
 		j.epoch = g_epoch;
 		const size_t bytes = j.packed.size();
-		(j.urgent ? g_urgent : g_ahead).push_back(std::move(j));
+		(j.urgent ? g_urgent : j.hdOffset ? g_upgrades : g_ahead).push_back(std::move(j));
 		g_packedBytes += bytes;
 	}
 	SetEvent(g_wake.load());
+	return true;
 }
 
 // ---- The game thread -----------------------------------------------------------------------------------------------------------------
@@ -370,6 +414,7 @@ struct Cell {
 	const void *rle = nullptr, *data = nullptr;
 	uint8_t state = kNone;
 	DWORD retryAt = 0;
+	uint32_t hdOffset = 0;
 	WorldAtlasCell cell;
 };
 struct PointerHash {
@@ -379,12 +424,23 @@ struct PointerHash {
 std::vector<Cell> g_cells;
 std::unordered_map<const void *, uint32_t, PointerHash> g_ids;
 std::deque<WorldSpriteKey> g_preload;
+size_t g_preloadFirst = 0;
 DWORD g_now = 1;
 // When a scene last drew from each page, and how many times each was emptied (as the unpacking thread will know it).
 DWORD g_pageUsed[kWorldAtlasPages] = {};
 uint32_t g_pageGeneration[kWorldAtlasPages] = {};
 // The atlas was full once: no more is loaded ahead. A cell wanted now had no room.
 bool g_full = false, g_noRoom = false;
+// Multiple game pictures may match the same verified file offset. Share its request and its atlas placement.
+struct HdFrame {
+	WorldSpriteBlob uploaded;
+	DWORD retryAt = 0;
+	int attempts = 0;
+	bool pending = false;
+};
+std::unordered_map<uint32_t, HdFrame> g_hdFrames;
+bool g_wantHd = false;
+int g_upgradesLeft = 0, g_pendingUpgrades = 0;
 WorldSpritesStats g_stats;
 
 struct RowKey {
@@ -533,7 +589,7 @@ uint32_t IdOf(const WorldSpriteKey &key)
 }
 
 // Copies the cell's packed rows and sends them to be unpacked.
-void Ask(uint32_t id, bool urgent)
+bool Ask(uint32_t id, bool urgent, uint32_t hdOffset = 0, bool currentSheet = false)
 {
 	Cell &c = g_cells[id];
 	const int64_t t0 = Now();
@@ -542,35 +598,105 @@ void Ask(uint32_t id, bool urgent)
 		(r.format == kFormatIndexed || r.format == kFormatRgb555 || r.format == kFormatMask);
 	if (ok && !r.size) r.size = PackedSize(r);
 	ok = ok && r.size > 0 && r.size <= kMostPacked;
+	if (hdOffset && (!ok || r.wide || r.w != c.cell.w || r.h != c.cell.h || r.size > 4096)) return false;
 	if (ok) {
 		Job j;
 		j.id = id;
+		j.hdOffset = hdOffset;
 		j.w = r.w;
 		j.h = r.h;
 		j.format = r.format;
 		j.wide = r.wide;
 		j.urgent = urgent;
+		j.currentSheet = currentSheet;
 		try {
 			j.packed.resize(r.size);
+			ok = CopyPacked(r.data, j.packed.data(), r.size);
+			if (ok && !Send(std::move(j))) {
+				if (!hdOffset) c.retryAt = g_now + kRetryMs;
+				return false;
+			}
 		}
 		catch (const std::bad_alloc &) {
-			c.retryAt = g_now + kRetryMs;
-			return;
+			if (!hdOffset) c.retryAt = g_now + kRetryMs;
+			return false;
 		}
-		ok = CopyPacked(r.data, j.packed.data(), r.size);
 		if (ok) {
-			Send(std::move(j));
-			c.state = kAsked;
+			if (!hdOffset) c.state = kAsked;
 			g_stats.asked++;
 		}
 	}
-	if (!ok) {
+	if (!ok && !hdOffset) {
 		static int logged = 0;
 		if (logged++ < 8) LogW("game", "far view: a picture of %d x %d (format %d, %u bytes) cannot be read", r.w, r.h, r.format, r.size);
 		c.state = kBad;
 		g_stats.unsupported++;
 	}
 	g_stats.copyTicks += Now() - t0;
+	return ok;
+}
+
+bool RetryDue(DWORD at)
+{
+	return !at || static_cast<int32_t>(g_now - at) >= 0;
+}
+
+void TryUpgrade(uint32_t id, Cell &c)
+{
+	auto it = g_hdFrames.find(c.hdOffset);
+	if (it == g_hdFrames.end()) {
+		if (!g_upgradesLeft || !RetryDue(c.retryAt)) return;
+		try {
+			it = g_hdFrames.try_emplace(c.hdOffset).first;
+		}
+		catch (const std::bad_alloc &) {
+			if (c.retryAt) c.hdOffset = 0;
+			else c.retryAt = g_now + kRetryMs;
+			g_upgradesLeft = 0;
+			return;
+		}
+	}
+	HdFrame &frame = it->second;
+	if (frame.pending) return;
+	if (frame.uploaded.cell.hd) {
+		const uint32_t generation = g_pageGeneration[frame.uploaded.cell.page];
+		if (frame.uploaded.generation == generation) {
+			frame.uploaded.Upgrade(c.cell, generation);
+			c.hdOffset = 0;
+			return;
+		}
+		frame = HdFrame();
+	}
+	// A single delayed retry, only if still wanted. An unreadable file cannot cause a loop.
+	if (frame.attempts >= 2) {
+		c.hdOffset = 0;
+		return;
+	}
+	if (!g_upgradesLeft || !RetryDue(frame.retryAt)) return;
+	g_upgradesLeft--;
+	frame.attempts++;
+	frame.pending = Ask(id, false, c.hdOffset);
+	if (frame.pending) g_pendingUpgrades++;
+	else frame.retryAt = g_now + kRetryMs;
+}
+
+void DrainUpgrades()
+{
+	for (int i = 0; i < g_finishedCount; i++) {
+		WorldSpriteBlob &b = g_finishedHd[i];
+		HdFrame &frame = g_hdFrames.at(b.hdOffset);
+		frame.pending = false;
+		Cell &c = g_cells[b.id];
+		if (c.state == kThere && c.hdOffset == b.hdOffset && b.Upgrade(c.cell, g_pageGeneration[b.cell.page])) {
+			c.hdOffset = 0;
+			g_pageUsed[b.cell.page] = g_now;
+			g_stats.loaded++;
+			frame.uploaded = std::move(b);
+		}
+		else frame.retryAt = g_now + kRetryMs;
+	}
+	g_pendingUpgrades -= g_finishedCount;
+	g_finishedCount = 0;
 }
 
 // Takes what became of the cells sent.
@@ -581,13 +707,18 @@ void Drain()
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
 		done.swap(g_done);
+		DrainUpgrades();
 		g_stats.pages = g_pagesUsed;
 		g_stats.waitingBytes = g_packedBytes + g_blobBytes;
 	}
 	for (const WorldSpriteBlob &b : done) {
 		if (b.id >= g_cells.size()) continue;
 		Cell &c = g_cells[b.id];
-		if (b.result < 0) {
+		if (b.result == WorldSpriteBlob::kDeferred) {
+			c.state = kNone;
+			c.retryAt = 0;
+		}
+		else if (b.result < 0) {
 			static int logged = 0;
 			if (logged++ < 8) LogW("game", "far view: a picture could not be unpacked (%p)", c.rle);
 			c.state = kBad;
@@ -607,6 +738,8 @@ void Drain()
 			if (b.cell.w > 0 && !g_pageUsed[b.cell.page]) g_pageUsed[b.cell.page] = g_now;
 			c.state = kThere;
 			c.cell = b.cell;
+			c.hdOffset = b.hdOffset;
+			c.retryAt = 0;
 			g_stats.loaded++;
 		}
 	}
@@ -662,11 +795,14 @@ int FreeRow()
 DWORD Tick() { return std::max<DWORD>(GetTickCount(), 1); }
 }
 
-void WorldSpritesBeginFrame(const void *game)
+void WorldSpritesBeginFrame(const void *game, bool wantHd)
 {
 	g_now = Tick();
 	Drain();
 	if (g_noRoom) FreePage();
+	const int room = g_room.load();
+	g_wantHd = wantHd;
+	g_upgradesLeft = wantHd && !g_full && g_stats.pages < WorldHdPages(room) && g_stats.waitingBytes < kPackedAhead ? kMaxUpgrades - g_pendingUpgrades : 0;
 	for (int n = 0; n < kShadeTableCount; n++) {
 		uint16_t raw[64];
 		uint32_t h = 0;
@@ -682,13 +818,14 @@ int WorldSpritesCell(const WorldSpriteKey &key, bool want, WorldAtlasCell &cell)
 {
 	if (!key.rle || !key.data) return -1;
 	const uint32_t id = IdOf(key);
-	const Cell &c = g_cells[id];
+	Cell &c = g_cells[id];
 	if (c.state == kThere) {
+		if (c.hdOffset && want && g_wantHd) TryUpgrade(id, c);
 		cell = c.cell;
 		if (cell.w > 0) g_pageUsed[cell.page] = g_now;
 		return 1;
 	}
-	if (c.state == kNone && want && g_room.load() > 0 && static_cast<int32_t>(g_now - c.retryAt) >= 0 && PackedWaiting() < kPackedMost) Ask(id, true);
+	if (c.state == kNone && want && g_room.load() > 0 && RetryDue(c.retryAt) && PackedWaiting() < kPackedMost) Ask(id, true);
 	return c.state == kBad ? -1 : 0;
 }
 
@@ -748,7 +885,10 @@ int WorldSpritesPalette(const void *palette, const WorldTint &tint, bool shades)
 
 void WorldSpritesPreload(const std::vector<WorldSpriteKey> &keys, bool first)
 {
+	const int room = g_room.load();
+	if (g_full || (room && g_stats.pages >= WorldPreloadPages(room, first))) return;
 	g_preload.insert(first ? g_preload.begin() : g_preload.end(), keys.begin(), keys.end());
+	if (first) g_preloadFirst += keys.size();
 }
 
 void WorldSpritesPreloadStep(double ms)
@@ -757,34 +897,43 @@ void WorldSpritesPreloadStep(double ms)
 	if (g_preload.empty() || !room) return;
 	g_now = Tick();
 	Drain();
-	// The last quarter of the card's room is kept for what is drawn.
-	if (g_full || g_stats.pages > room - room / 4) {
-		LogW("game", "far view: %zu pictures are not loaded ahead, to leave room on the card (%d of %d pages)", g_preload.size(), g_stats.pages, room);
-		g_preload.clear();
-		return;
-	}
 	const int64_t t0 = Now();
 	while (!g_preload.empty() && Ms(Now() - t0) < ms && PackedWaiting() < kPackedAhead) {
+		if (g_full || g_stats.pages >= WorldPreloadPages(room, g_preloadFirst != 0)) {
+			LogD("game", "far view: leaving %zu pictures for on-demand loading (%d of %d pages)", g_preload.size(), g_stats.pages, room);
+			g_preload.clear();
+			g_preloadFirst = 0;
+			return;
+		}
 		const WorldSpriteKey key = g_preload.front();
 		g_preload.pop_front();
+		const bool currentSheet = g_preloadFirst != 0;
+		if (g_preloadFirst) g_preloadFirst--;
 		if (!key.rle || !key.data) continue;
 		const uint32_t id = IdOf(key);
-		if (g_cells[id].state == kNone) Ask(id, false);
+		if (g_cells[id].state == kNone) Ask(id, false, 0, currentSheet);
 	}
 	if (g_preload.empty()) LogD("game", "far view: every picture met is asked for (%zu cells, %d pages so far)", g_cells.size(), g_stats.pages);
 }
 
 void WorldSpritesForget()
 {
-	if (g_cells.empty() && g_rows.empty()) return;
+	g_preloadFirst = 0;
+	g_wantHd = false;
+	g_upgradesLeft = g_pendingUpgrades = 0;
+	g_hdFrames.clear();
+	if (g_cells.empty() && g_rows.empty() && g_preload.empty()) return;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
 		g_epoch++;
 		g_urgent.clear();
+		g_upgrades.clear();
 		g_ahead.clear();
 		g_urgentBlobs.clear();
+		g_upgradeBlobs.clear();
 		g_blobs.clear();
 		g_done.clear();
+		g_finishedCount = 0;
 		g_paletteBlobs.clear();
 		g_packedBytes = g_blobBytes = 0;
 		memset(g_generations, 0, sizeof(g_generations));
@@ -833,15 +982,16 @@ void WorldSpritesTake(size_t most, WorldSpriteUploads &out)
 		out.epoch = g_epoch;
 		out.palettes.swap(g_paletteBlobs);
 		size_t taken = 0;
-		while (taken < most && (!g_urgentBlobs.empty() || !g_blobs.empty())) {
-			std::deque<WorldSpriteBlob> &from = g_urgentBlobs.empty() ? g_blobs : g_urgentBlobs;
+		while (taken < most) {
+			std::deque<WorldSpriteBlob> &from = !g_urgentBlobs.empty() ? g_urgentBlobs : !g_upgradeBlobs.empty() ? g_upgradeBlobs : g_blobs;
+			if (from.empty()) break;
 			WorldSpriteBlob b = std::move(from.front());
 			from.pop_front();
 			taken += b.texels.size();
 			g_blobBytes -= b.texels.size();
 			// Its page was emptied after it was placed: another cell may have its place.
 			if (b.generation != g_generations[b.cell.page]) Finish(std::move(b));
-			else out.blobs.push_back(std::move(b));
+			else if (!QueueUpload(out.blobs, std::move(b))) break;
 		}
 		if (!taken) return;
 	}

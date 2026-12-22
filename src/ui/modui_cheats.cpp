@@ -396,7 +396,7 @@ bool ChHandleKey(UINT msg, WPARAM wp, LPARAM lp)
 	return false;
 }
 
-void DrawCheatsPanel(uint32_t *frame, int frameW, int H, float s)
+RECT DrawCheatsPanel(uint32_t *frame, int frameW, int H, float s)
 {
 	uint32_t *buf = frame;
 	int W = frameW;
@@ -406,7 +406,7 @@ void DrawCheatsPanel(uint32_t *frame, int frameW, int H, float s)
 		g_ch.drag = false;
 		ChStopEdit(false);
 		g_ch.focus = kChNoFocus;
-		return;
+		return {};
 	}
 	const bool open = CheatsPanelOpen();
 	POINT mouse;
@@ -722,6 +722,12 @@ void DrawCheatsPanel(uint32_t *frame, int frameW, int H, float s)
 		if (g_ch.geomOk[i]) g_ch.geom[i] = cGeom[i];
 	}
 	g_ch.shown = true;
+	if (hTab) return {0, 0, W, H};
+	RECT area = {};
+	UnionRect(&area, &g_ch.tab, &g_ch.panel);
+	// Fractional edges and the extra two columns of the panel cache.
+	InflateRect(&area, 2, 2);
+	return area;
 }
 }
 

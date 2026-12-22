@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -45,6 +46,36 @@ struct WorldSprite {
 	int16_t backX = 0, backY = 0;
 };
 static_assert(sizeof(WorldSprite) == 40, "the presenter reads 40 bytes an instance");
+
+// Both endpoints of the motion cover every pose the presenter can interpolate between scenes.
+struct WorldArmyBounds {
+	float left = 0, top = 0, right = 0, bottom = 0;
+
+	void Include(const WorldSprite &s)
+	{
+		const float x = s.x + s.backX, y = s.y + s.backY;
+		if (right <= left) {
+			left = right = s.x;
+			top = bottom = s.y;
+		}
+		left = (std::min)(left, (std::min)(x, s.x));
+		top = (std::min)(top, (std::min)(y, s.y));
+		right = (std::max)(right, (std::max)(x, s.x) + s.w);
+		bottom = (std::max)(bottom, (std::max)(y, s.y) + s.h);
+	}
+
+	struct Pixels {
+		int left, top, right, bottom;
+	};
+
+	Pixels OnScreen(const float cam[4], float radius) const
+	{
+		// kArmyHlsl samples out to 1.9 radii. Allow a half pixel of sprite growth or snapping, one for linear filtering and one for rounding.
+		const float margin = 1.9f * radius + 2.5f;
+		return {static_cast<int>(std::floor(left * cam[0] + cam[1] - margin)), static_cast<int>(std::floor(top * cam[3] + cam[2] - margin)),
+			static_cast<int>(std::ceil(right * cam[0] + cam[1] + margin)), static_cast<int>(std::ceil(bottom * cam[3] + cam[2] + margin))};
+	}
+};
 
 // A strip of the land near the camera: where it is (projected) and its slot of the presenter's array.
 struct WorldLandStrip {
@@ -96,6 +127,7 @@ struct WorldScene {
 	// The settlements' outlines and the soldiers' silhouettes, in the colour of the owner or the game's selection.
 	std::vector<WorldMarker> markers;
 	std::vector<WorldSprite> armies;
+	WorldArmyBounds armyBounds;
 	std::vector<WorldIcon> icons;
 	bool tracking = false;
 	uint64_t fogEpoch = 0;

@@ -33,15 +33,26 @@ void TestFile(const char *file)
 	{
 		WorldHd art(file);
 		CHECK(art.Count() == 1);
+		const uint32_t offset = art.Match(1, 1, 1, packed);
+		CHECK(offset == 44);
+		CHECK(!art.Match(1, 1, 7, packed));
+		CHECK(!art.Match(2, 1, 1, packed));
+		CHECK(!art.Match(1, 1, 1, {'b'}));
+		CHECK(!art.Read(1, 1, 1, packed, pixels, offset + 1));
+		CHECK(pixels.empty());
 		CHECK(!art.Read(1, 1, 7, packed, pixels));
 		CHECK(!art.Read(2, 1, 1, packed, pixels));
 		CHECK(!art.Read(1, 1, 1, {'b'}, pixels));
-		CHECK(art.Read(1, 1, 1, packed, pixels));
+		CHECK(art.Read(1, 1, 1, packed, pixels, offset));
 		CHECK(pixels.size() == 32 && pixels[0] == 0 && pixels[1] == 255);
 	}
 	data.back()++;
 	Write(file, data);
-	CHECK(!WorldHd(file).Read(1, 1, 1, packed, pixels));
+	{
+		WorldHd art(file);
+		CHECK(art.Match(1, 1, 1, packed) == 44);
+		CHECK(!art.Read(1, 1, 1, packed, pixels, 44));
+	}
 	data[36] = 12;
 	Write(file, data);
 	CHECK(WorldHd(file).Count() == 0);
@@ -53,10 +64,45 @@ void TestFile(const char *file)
 	Write(file, data);
 	CHECK(WorldHd(file).Count() == 0);
 }
+
+void TestUpgrade()
+{
+	WorldAtlasCell native;
+	native.w = 33;
+	native.h = 52;
+	native.page = 3;
+	WorldSpriteBlob b;
+	b.cell = native;
+	b.cell.hd = true;
+	b.cell.page = 6;
+	b.generation = 1;
+	b.result = 0;
+	CHECK(!b.Upgrade(native, 1));
+	b.result = -1;
+	CHECK(!b.Upgrade(native, 1));
+	b.result = 1;
+	CHECK(!b.Upgrade(native, 2));
+	b.cell.texels = kWorldTexelsMask;
+	CHECK(!b.Upgrade(native, 1));
+	CHECK(!native.hd && native.page == 3 && native.Stride() == 33);
+	b.cell.texels = kWorldTexelsIndexed;
+	CHECK(b.Upgrade(native, 1));
+	CHECK(native.hd && native.page == 6 && native.Stride() == 297);
+	CHECK(!b.Upgrade(native, 1));
+}
 }
 
 int main()
 {
+	CHECK(WorldPreloadPages(0, true) == 0 && WorldHdPages(0) == 0);
+	CHECK(WorldPreloadPages(96, false) == 48 && WorldPreloadPages(96, true) == 60);
+	CHECK(WorldHdPages(96) == 84);
+	for (int room = kWorldAtlasArrayPages; room <= kWorldAtlasPages; room += kWorldAtlasArrayPages) {
+		CHECK(WorldPreloadPages(room, false) <= WorldPreloadPages(room, true));
+		CHECK(WorldPreloadPages(room, true) < WorldHdPages(room));
+		CHECK(WorldHdPages(room) < room);
+	}
+	TestUpgrade();
 	WorldAtlasCell c;
 	c.w = 33;
 	c.h = 52;

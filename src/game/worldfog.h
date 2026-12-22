@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -59,19 +60,48 @@ struct WorldFogGrid : WorldFogLayout {
 	std::vector<uint8_t> explored, seen;
 };
 
-// Use a single separable 1-2-1 pass. Threshold the explored mask here, before bilinear sampling on the GPU.
-inline void WorldFogSoften(const std::vector<uint8_t> &raw, int cols, int rows, bool explored, std::vector<uint8_t> &out)
+struct WorldFogRows {
+	int first, end;
+};
+
+// Compare with the last grid on the card: the presenter can skip several grids. One band keeps each mask to one upload.
+inline WorldFogRows WorldFogChangedRows(const WorldFogGrid &grid, const WorldFogGrid *previous, bool explored)
 {
-	std::vector<uint8_t> across(raw.size());
+	if (!previous || !(grid == *previous)) return {0, grid.rows};
+	const auto &mask = explored ? grid.explored : grid.seen;
+	const auto &old = explored ? previous->explored : previous->seen;
+	if (mask.size() != old.size()) return {0, grid.rows};
+	const auto unchanged = [&](int y) {
+		const size_t i = static_cast<size_t>(y) * grid.cols;
+		return std::memcmp(mask.data() + i, old.data() + i, grid.cols) == 0;
+	};
+	int first = 0, end = grid.rows;
+	while (first < end && unchanged(first)) ++first;
+	if (first == end) return {0, 0};
+	while (end > first + 1 && unchanged(end - 1)) --end;
+	// Each row of the overview affects its two neighbours through the vertical filter.
+	if (grid.overview) {
+		if (first > 0) --first;
+		if (end < grid.rows) ++end;
+	}
+	return {first, end};
+}
+
+// Use a single separable 1-2-1 pass. Threshold the explored mask here, before bilinear sampling on the GPU.
+inline void WorldFogSoften(const std::vector<uint8_t> &raw, int cols, int rows, bool explored, std::vector<uint8_t> &out,
+	std::vector<uint8_t> &across, WorldFogRows band)
+{
+	across.resize(raw.size());
 	out.resize(raw.size());
-	for (int y = 0; y < rows; ++y) {
+	const int start = (std::max)(0, band.first - 1), end = (std::min)(rows, band.end + 1);
+	for (int y = start; y < end; ++y) {
 		const size_t row = static_cast<size_t>(y) * cols;
 		for (int x = 0; x < cols; ++x) {
 			const int a = raw[row + (std::max)(0, x - 1)] != 0, b = raw[row + x] != 0, c = raw[row + (std::min)(cols - 1, x + 1)] != 0;
 			across[row + x] = static_cast<uint8_t>(a + 2 * b + c);
 		}
 	}
-	for (int y = 0; y < rows; ++y) {
+	for (int y = band.first; y < band.end; ++y) {
 		const size_t row = static_cast<size_t>(y) * cols;
 		const size_t up = static_cast<size_t>((std::max)(0, y - 1)) * cols, down = static_cast<size_t>((std::min)(rows - 1, y + 1)) * cols;
 		for (int x = 0; x < cols; ++x) {
@@ -80,6 +110,12 @@ inline void WorldFogSoften(const std::vector<uint8_t> &raw, int cols, int rows, 
 			out[row + x] = static_cast<uint8_t>((sum * 255 + 8) / 16);
 		}
 	}
+}
+
+inline void WorldFogSoften(const std::vector<uint8_t> &raw, int cols, int rows, bool explored, std::vector<uint8_t> &out)
+{
+	std::vector<uint8_t> across;
+	WorldFogSoften(raw, cols, rows, explored, out, across, {0, rows});
 }
 
 struct WorldFogView {

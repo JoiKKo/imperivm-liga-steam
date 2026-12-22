@@ -17,10 +17,13 @@ class WorldHd {
 	};
 	std::ifstream file;
 	std::unordered_map<uint64_t, Entry> entries;
+	const Entry *Find(int w, int h, int format, const std::vector<uint8_t> &packed) const;
 
 public:
 	explicit WorldHd(const std::string &path);
 	size_t Count() const { return entries.size(); }
-	bool Read(int w, int h, int format, const std::vector<uint8_t> &packed, std::vector<uint8_t> &pixels);
+	// An index lookup only. The offset identifies the same frame when its packed rows are copied again at high zoom.
+	uint32_t Match(int w, int h, int format, const std::vector<uint8_t> &packed) const;
+	bool Read(int w, int h, int format, const std::vector<uint8_t> &packed, std::vector<uint8_t> &pixels, uint32_t expected = 0);
 	static uint64_t Fingerprint(const std::vector<uint8_t> &packed);
 };

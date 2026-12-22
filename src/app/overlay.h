@@ -15,5 +15,7 @@ RECT DrawPerfOverlay(uint32_t *buf, int w, int h, int fps, int outW, int outH);
 bool OverlayNeedsRedraw();
 void OverlayInstall(bool knownExe);
 void OverlayNoteFrame();
+// After a successful Present. Occlusion and failed presents keep the current source and its clock.
+void OverlayNotePresent(bool world);
 bool OverlayHandleMouse(HWND hwnd, UINT msg, WPARAM wp, LPARAM &lp);
 bool OverlayHandleKey(UINT msg, WPARAM wp, LPARAM lp);

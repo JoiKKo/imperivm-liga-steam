@@ -541,18 +541,18 @@ void PaintPass(Painter &p, const View &v, const Layout &L, int pw, int ph, bool 
 
 // Each pass painted the same thing over black and over white: where a pixel came out the same it is solid, where it moved
 // with the background it lets the game through, exactly in the share GDI blended it. Fade multiplies that share.
-void Composite(uint32_t *buf, int w, int h, int ox, int oy, const RECT &r, int alpha, const Canvas &onBlack = g_black, const Canvas &onWhite = g_white)
+RECT Composite(uint32_t *buf, int w, int h, int ox, int oy, const RECT &r, int alpha, const Canvas &onBlack = g_black, const Canvas &onWhite = g_white)
 {
-	if (alpha <= 0) return;
 	const int cw = onBlack.w;
-	for (int y = std::max<int>(0, r.top); y < std::min<int>(onBlack.h, r.bottom); y++) {
+	const RECT canvas = {0, 0, cw, onBlack.h}, frame = {-ox, -oy, w - ox, h - oy};
+	RECT area;
+	if (alpha <= 0 || !IntersectRect(&area, &r, &canvas) || !IntersectRect(&area, &area, &frame)) return {};
+	for (int y = area.top; y < area.bottom; y++) {
 		const int ty = oy + y;
-		if (ty < 0 || ty >= h) continue;
 		const uint32_t *a = onBlack.bits + static_cast<size_t>(y) * cw, *b = onWhite.bits + static_cast<size_t>(y) * cw;
 		uint32_t *d = buf + static_cast<size_t>(ty) * w;
-		for (int x = std::max<int>(0, r.left); x < std::min<int>(cw, r.right); x++) {
+		for (int x = area.left; x < area.right; x++) {
 			const int tx = ox + x;
-			if (tx < 0 || tx >= w) continue;
 			const uint32_t A = a[x] & 0xffffff, B = b[x] & 0xffffff;
 			if (A == 0 && B == 0xffffff) continue;
 			const uint32_t D = d[tx];
@@ -569,6 +569,7 @@ void Composite(uint32_t *buf, int w, int h, int ox, int oy, const RECT &r, int a
 			if (opacity > 0) d[tx] = OpacityOver(D, static_cast<unsigned>(opacity)) | out;
 		}
 	}
+	return {ox + area.left, oy + area.top, ox + area.right, oy + area.bottom};
 }
 
 void Darken(uint32_t *buf, int w, int h, int x0, int y0, int x1, int y1, int opacity)
@@ -775,16 +776,16 @@ int ChatWidth(int w, int h, int maxWidth)
 	return static_cast<int>(widthDesign * s + 0.5f);
 }
 
-void PaintChat(uint32_t *buf, int w, int h, const View &v, Painted &out)
+RECT PaintChat(uint32_t *buf, int w, int h, const View &v, Painted &out)
 {
 	out = Painted();
-	if (!v.typing && v.lines.empty()) return;
+	if (!v.typing && v.lines.empty()) return {};
 	const float s = Scale(w, h);
 	EnsureChatFonts(s);
 	const int widthDesign = std::max(220, std::min(kWidth, static_cast<int>((v.maxWidth > 0 ? v.maxWidth : w) / s)));
 	const int pw = static_cast<int>(widthDesign * s + 0.5f);
 	const int maxPh = static_cast<int>(std::max(80.0f, static_cast<float>(v.bottom)) + 0.5f);
-	if (!g_black.Ensure(pw, std::max(1, maxPh)) || !g_white.Ensure(pw, std::max(1, maxPh))) return;
+	if (!g_black.Ensure(pw, std::max(1, maxPh)) || !g_white.Ensure(pw, std::max(1, maxPh))) return {};
 	Painter p{g_black.dc, s, 0, 0, &out.hits};
 	p.raw = true;
 	p.fonts[0] = g_f.text;
@@ -824,17 +825,21 @@ void PaintChat(uint32_t *buf, int w, int h, const View &v, Painted &out)
 	PaintPass(first, shown, L, pw, ph, false);
 	PaintPass(second, shown, L, pw, ph, true);
 	GdiFlush();
+	RECT area = {};
 	if (L.typing) {
 		out.panel = {ox, oy, ox + pw, oy + ph};
 		Darken(buf, w, h, ox, oy, ox + pw, oy + ph, 196);
 		Composite(buf, w, h, ox, oy, {0, 0, pw, ph}, 255);
 		if (emojis) PaintEmojis(buf, w, h, v, s, out);
-		return;
+		UnionRect(&area, &out.panel, &out.emojis);
+		return area;
 	}
 	for (int i = 0; i < L.shown; i++) {
 		const RECT r = first.R(0, L.tops[i], L.w, L.tops[i + 1] - L.tops[i]);
-		Composite(buf, w, h, ox, oy, r, v.lines[L.rows[L.first + i].line].alpha);
+		const RECT row = Composite(buf, w, h, ox, oy, r, v.lines[L.rows[L.first + i].line].alpha);
+		UnionRect(&area, &area, &row);
 	}
+	return area;
 }
 
 
@@ -850,36 +855,36 @@ POINT PingMenuPlace(POINT at, const int *area, int w, int h)
 	return c;
 }
 
-void PaintPingMenu(uint32_t *buf, int w, int h, const PingMenuView &v)
+RECT PaintPingMenu(uint32_t *buf, int w, int h, const PingMenuView &v)
 {
 	const float s = Scale(w, h);
 	EnsureChatFonts(s);
 	const int px = static_cast<int>(kMenuSize * s + 0.5f);
-	if (!g_menuBlack.Ensure(px, px) || !g_menuWhite.Ensure(px, px)) return;
+	if (!g_menuBlack.Ensure(px, px) || !g_menuWhite.Ensure(px, px)) return {};
 	std::vector<Hit> ignored;
 	Painter a{g_menuBlack.dc, s, 0, 0, &ignored}, b{g_menuWhite.dc, s, 0, 0, &ignored};
 	a.raw = b.raw = true;
 	PaintMenuPass(a, v, kMenuSize, false);
 	PaintMenuPass(b, v, kMenuSize, true);
 	GdiFlush();
-	Composite(buf, w, h, v.x - px / 2, v.y - px / 2, {0, 0, px, px}, 255, g_menuBlack, g_menuWhite);
+	return Composite(buf, w, h, v.x - px / 2, v.y - px / 2, {0, 0, px, px}, 255, g_menuBlack, g_menuWhite);
 }
 
-void PaintMarkName(uint32_t *buf, int w, int h, int x, int y, const std::string &name, COLORREF color)
+RECT PaintMarkName(uint32_t *buf, int w, int h, int x, int y, const std::string &name, COLORREF color)
 {
-	if (name.empty()) return;
+	if (name.empty()) return {};
 	const float s = Scale(w, h);
 	EnsureChatFonts(s);
 	const std::wstring t = W(name);
 	// The canvases only grow: names of other lengths reuse them.
-	if (!g_nameBlack.dc && !g_nameBlack.Ensure(128, 32)) return;
+	if (!g_nameBlack.dc && !g_nameBlack.Ensure(128, 32)) return {};
 	SelectObject(g_nameBlack.dc, g_f.name);
 	SIZE size = {};
 	size = ui::TextExtent(g_nameBlack.dc, t);
 	// A pixel of outline all round.
 	const int cw = size.cx + 4, ch = size.cy + 4;
 	const int nw = std::max(cw, g_nameBlack.w), nh = std::max(ch, g_nameBlack.h);
-	if (!g_nameBlack.Ensure(nw, nh) || !g_nameWhite.Ensure(nw, nh)) return;
+	if (!g_nameBlack.Ensure(nw, nh) || !g_nameWhite.Ensure(nw, nh)) return {};
 	const COLORREF fill = Readable(color);
 	for (const Canvas *c : {&g_nameBlack, &g_nameWhite}) {
 		const bool white = c == &g_nameWhite;
@@ -899,7 +904,7 @@ void PaintMarkName(uint32_t *buf, int w, int h, int x, int y, const std::string 
 		draw(0, 0, fill);
 	}
 	GdiFlush();
-	Composite(buf, w, h, x - cw / 2, y - ch, {0, 0, cw, ch}, 255, g_nameBlack, g_nameWhite);
+	return Composite(buf, w, h, x - cw / 2, y - ch, {0, 0, cw, ch}, 255, g_nameBlack, g_nameWhite);
 }
 
 }

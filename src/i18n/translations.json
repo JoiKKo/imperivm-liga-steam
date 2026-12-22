@@ -3712,6 +3712,8 @@
 {"en":"Desync mark","es":"Desincronización","it":"Desincronizzazione"},
 {"en":"Rejoin mark","es":"Reconexión","it":"Rientro"},
 {"en":"Capture mark","es":"Grabación","it":"Registrazione"},
+{"en":"FPS DXGI","es":"FPS DXGI","it":"FPS DXGI"},
+{"en":"FPS GDI","es":"FPS GDI","it":"FPS GDI"},
 {"en":"1% low ","es":"1% mín. ","it":"1% min. "},
 {"en":"hitches","es":"tirones","it":"scatti"},
 {"en":"1% low","es":"1% mín.","it":"1% min."},

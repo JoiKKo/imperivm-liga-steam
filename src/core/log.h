@@ -10,6 +10,7 @@ void LogShutdown();
 
 void Log(const char *fmt, ...);
 
+bool LogEnabled(LogLevel level, const char *channel);
 void LogAt(LogLevel level, const char *channel, const char *fmt, ...);
 void LogD(const char *channel, const char *fmt, ...);
 void LogI(const char *channel, const char *fmt, ...);

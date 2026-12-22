@@ -5,10 +5,10 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
-#include <emmintrin.h>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -117,7 +117,7 @@ struct StatisticsRepaint {
 	}
 } g_statsRepaint;
 // The part of g_frame written since the render thread last brought g_clean up to date, so the copy made under g_frameLock is only that.
-FrameTiles g_frameChanged;
+FrameTiles g_frameChanged, g_transparent;
 // The render thread's copy of g_frame: synced under the lock, then copied to the image to draw on outside it.
 std::vector<uint32_t> g_clean;
 void *g_cleanCoveredStats = nullptr;
@@ -180,22 +180,6 @@ uint32_t LowestOf(uint32_t mask)
 uint32_t g_lutMasks[3] = {0, 0, 0};
 uint16_t g_lutKey = 0;
 
-// A row of the game's picture. Over the map nearly all of it is the key, eight pixels at a time.
-void ToFrame(const uint16_t *src, uint32_t *dst, int count)
-{
-	int x = 0;
-	const __m128i key = _mm_set1_epi16(static_cast<short>(g_lutKey)), none = _mm_setzero_si128();
-	for (; x + 8 <= count; x += 8) {
-		if (_mm_movemask_epi8(_mm_cmpeq_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i *>(src + x)), key)) == 0xffff) {
-			_mm_storeu_si128(reinterpret_cast<__m128i *>(dst + x), none);
-			_mm_storeu_si128(reinterpret_cast<__m128i *>(dst + x + 4), none);
-			continue;
-		}
-		for (int i = x; i < x + 8; i++) dst[i] = g_lut[src[i]];
-	}
-	for (; x < count; x++) dst[x] = g_lut[src[x]];
-}
-
 void BuildLut(uint32_t r, uint32_t g, uint32_t b)
 {
 	if (g_lutMasks[0] == r && g_lutMasks[1] == g && g_lutMasks[2] == b) {
@@ -249,14 +233,10 @@ RECT BlitToFrame(const BITMAPINFO *bmi, const void *bits, int xDst, int yDst, in
 	const int y0 = (std::max)({0, -yDst, -topRow}), y1 = (std::min)({h, g_frameH - yDst, dibH - topRow});
 	const int x0 = (std::max)({0, -xDst, -xSrc}), x1 = (std::min)({w, g_frameW - xDst, dibW - xSrc});
 	if (y0 >= y1 || x0 >= x1) return RECT{};
-	for (int y = y0; y < y1; y++) {
-		const int sy = topRow + y;
-		const int memRow = topDown ? sy : (dibH - 1 - sy);
-		const uint16_t *src = reinterpret_cast<const uint16_t *>(
-			static_cast<const uint8_t *>(bits) + static_cast<size_t>(memRow) * stride);
-		uint32_t *dst = &g_frame[static_cast<size_t>(yDst + y) * g_frameW];
-		ToFrame(src + xSrc + x0, dst + xDst + x0, x1 - x0);
-	}
+	const int firstRow = topDown ? topRow + y0 : dibH - 1 - (topRow + y0);
+	const uint16_t *src = reinterpret_cast<const uint16_t *>(static_cast<const uint8_t *>(bits) + static_cast<size_t>(firstRow) * stride);
+	g_frameChanged.Blit(g_frame, g_transparent, src + (xSrc + x0), topDown ? stride / 2 : -stride / 2,
+		xDst + x0, yDst + y0, xDst + x1, yDst + y1, g_lut, g_lutKey);
 	return RECT{xDst + x0, yDst + y0, xDst + x1, yDst + y1};
 }
 
@@ -506,7 +486,7 @@ void UploadImage(Gpu &g, const std::vector<uint32_t> &image, int fw)
 	g_upload.Runs([&](int left, int top, int right, int bottom) {
 		const D3D11_BOX box = {static_cast<UINT>(left), static_cast<UINT>(top), 0, static_cast<UINT>(right), static_cast<UINT>(bottom), 1};
 		g.ctx->UpdateSubresource(g.tex, 0, &box, &image[static_cast<size_t>(top) * fw + left], static_cast<UINT>(fw) * 4, 0);
-	});
+	}, true);
 	g_upload.Clear();
 }
 
@@ -714,11 +694,12 @@ struct UiNeeds {
 	// Something moves on its own and needs every pass, not the 30 a second of a still screen.
 	bool animating = false;
 
-	bool Any() const
+	bool FullPaint() const
 	{
-		return saves || mods || mp || controls || options || gameMenu || drop || search || diplomacy || conquest || profile || battles || credits || chat ||
+		return saves || mp || controls || options || gameMenu || drop || search || diplomacy || conquest || profile || battles || credits ||
 			help || objectives || mainMenu;
 	}
+	bool Any() const { return mods || chat || FullPaint(); }
 };
 
 // Whether a screen of the mod covers the game's own: the menu screens it draws in place of the game's dialogs.
@@ -759,17 +740,22 @@ UiNeeds QueryUiNeeds()
 
 void DrawUi(const UiNeeds &n, uint32_t *buf, int w, int h)
 {
-	Guard("interface drawing", [&] {
+	bool full = n.FullPaint();
+	const bool complete = Guard("interface drawing", [&] {
 		if (n.mainMenu) {
 			// Back from a cup game the cup's page opens in a moment: the menu is not shown before it, only the page's own background.
 			if (MpUiCupReturnPending()) std::fill(buf, buf + static_cast<size_t>(w) * h, 0xff121110u);
 			else MainMenuUiDraw(buf, w, h);
 		}
-		if (n.chat) ChatUiDraw(buf, w, h);
+		if (n.chat) NotePainted(ChatUiDraw(buf, w, h));
 		if (n.conquest) ConquestUiDraw(buf, w, h);
 		if (n.battles) BattlesUiDraw(buf, w, h);
-		MpUiDraw(buf, w, h);
-		SavesUiDraw(buf, w, h);
+		// A modal dialog can hide the multiplayer screen while its lobby still needs its tick.
+		if (full || MpUiIsOpen()) {
+			full = true;
+			MpUiDraw(buf, w, h);
+		}
+		if (n.saves) SavesUiDraw(buf, w, h);
 		if (n.options) OptionsUiDraw(buf, w, h);
 		if (n.diplomacy) DiplomacyUiDraw(buf, w, h);
 		if (n.drop) LeagueDropUiDraw(buf, w, h);
@@ -778,11 +764,12 @@ void DrawUi(const UiNeeds &n, uint32_t *buf, int w, int h)
 		if (n.credits) CreditsUiDraw(buf, w, h);
 		if (n.help) HelpUiDraw(buf, w, h);
 		if (n.objectives) ObjectivesUiDraw(buf, w, h);
-		ModUiDraw(buf, w, h);
-		ControlsUiDraw(buf, w, h);
+		NotePainted(ModUiDraw(buf, w, h));
+		if (n.controls) ControlsUiDraw(buf, w, h);
 		// Over every screen but the game and the multiplayer ones, which show the search in their own header: Content and Controls too.
 		if (n.search) LeagueSearchUiDraw(buf, w, h);
 	});
+	if (!complete || full) NotePaintedAll(w, h);
 }
 
 DWORD WINAPI RenderThread(LPVOID)
@@ -799,6 +786,8 @@ DWORD WINAPI RenderThread(LPVOID)
 	LARGE_INTEGER paceFreq;
 	QueryPerformanceFrequency(&paceFreq);
 	int64_t paceDeadline = 0;
+	int64_t lastDraw = 0;
+	int lastLimit = 0;
 	std::vector<uint32_t> local;
 	bool haveFrame = false;
 	int fw = 0, fh = 0;
@@ -807,6 +796,11 @@ DWORD WINAPI RenderThread(LPVOID)
 	bool overlayWasOn = false;
 	bool uiWasOn = false;
 	DWORD lastUiDraw = 0;
+	const auto clockMs = [] {
+		return static_cast<DWORD>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+	};
+	DWORD lastPass = clockMs() - 33;
+	bool drawingWorld = false;
 	bool movieBlack = false;
 	bool wasVideo = false;
 	bool coveredBefore = false, handingOver = false, mapCleared = false;
@@ -821,18 +815,47 @@ DWORD WINAPI RenderThread(LPVOID)
 	};
 	const auto drawPicture = [&](const WorldFrame *world, const WorldCamSample &cam) {
 		PlaceImage(gpu, fw, fh);
-		if (!world) DrawImage(gpu);
-		else if (DrawWorldImage(gpu, fw, fh, *world, WorldZoomShown(cam, WorldCamNow()), cam)) WorldZoomNoteWorldDrawn();
+		if (!world) {
+			DrawImage(gpu);
+			return false;
+		}
+		if (!DrawWorldImage(gpu, fw, fh, *world, WorldZoomShown(cam, WorldCamNow()), cam)) return false;
+		WorldZoomNoteWorldDrawn();
+		return true;
 	};
 	const auto loop = [&] {
 		while (g_running) {
 			const bool vsync = GetConfig().vsync;
-			if (!vsync) {
-				WaitForSingleObject(g_wake, 16);
+			const int limit = vsync ? 0 : GetConfig().fpsLimit;
+			if (lastLimit != limit) {
+				paceDeadline = 0;
+				lastDraw = 0;
+				lastLimit = limit;
+			}
+			const bool background = GetForegroundWindow() != g_hwnd;
+			const bool steamOverlay = DisplaySteamOverlayOpen();
+			const bool activeWorld = drawingWorld && !background && !steamOverlay && !handingOver;
+			LARGE_INTEGER drawStart{};
+			if (background && !steamOverlay && !handingOver && !MediaVideoActive() && !MediaMovieShowing() && !LoadCurtainUp()) {
+				// Pace before consuming the frame so intermediate blits can coalesce. Keep pumping land during loads.
+				const DWORD delay = FrameRestMs(clockMs() - lastPass, true, false);
+				if (delay) Sleep(delay);
+			}
+			else if (activeWorld && limit >= 30 && limit <= 60 && paceDeadline) {
+				// Wake on a ready image. A quiet HUD must leave time for the interpolated world,
+				// accounting for time already spent inside Present.
+				LARGE_INTEGER now;
+				QueryPerformanceCounter(&now);
+				WaitForSingleObject(g_wake, FramePrepareMs(paceDeadline, now.QuadPart, paceFreq.QuadPart, lastDraw));
+				QueryPerformanceCounter(&drawStart);
+			}
+			else if (!vsync) {
+				WaitForSingleObject(g_wake, FrameWakeMs(limit, activeWorld));
 			}
 			if (!g_running) {
 				break;
 			}
+			const DWORD passStart = clockMs();
 			const bool video = MediaVideoActive();
 			bool newFrame = TakeNewFrame(video, wasVideo, local, fw, fh);
 			wasVideo = video;
@@ -843,7 +866,7 @@ DWORD WINAPI RenderThread(LPVOID)
 					if (gpu.rtv) {
 						const float black[4] = {0, 0, 0, 1};
 						gpu.ctx->ClearRenderTargetView(gpu.rtv, black);
-						gpu.swap->Present(0, 0);
+						if (gpu.swap->Present(0, 0) == S_OK) OverlayNotePresent(false);
 					}
 					movieBlack = true;
 				}
@@ -895,11 +918,14 @@ DWORD WINAPI RenderThread(LPVOID)
 				}
 				else {
 					// The texture keeps the last picture the mod drew.
+					lastPass = passStart;
 					FitBackBuffer(gpu);
 					WorldCamSample cam;
 					const std::shared_ptr<const WorldFrame> world = worldNow(video, cam);
 					drawPicture(world.get(), cam);
-					if (gpu.swap->Present(vsync ? 1 : 0, 0) == DXGI_STATUS_OCCLUDED) Sleep(50);
+					const HRESULT result = gpu.swap->Present(vsync ? 1 : 0, 0);
+					if (result == S_OK) OverlayNotePresent(false);
+					if (result == DXGI_STATUS_OCCLUDED) Sleep(50);
 					if (!vsync) Sleep(5);
 					continue;
 				}
@@ -909,17 +935,17 @@ DWORD WINAPI RenderThread(LPVOID)
 			if (ui && (newFrame || needs.credits || needs.animating || now - lastUiDraw >= 33)) {
 				if (!newFrame) CopyGameFrame(local, fw, fh);
 				mapCleared = false;
-				NotePaintedAll(fw, fh);
 				if (covered || needs.gameMenu) {
 					WorldCamSample cam;
 					if (const std::shared_ptr<const WorldFrame> world = worldNow(video, cam)) {
 						ClearMapView(local, fw, world->map);
+						NotePainted(world->map);
 						mapCleared = true;
 					}
 				}
 				DrawUi(needs, local.data(), fw, fh);
 				if (overlay) {
-					DrawPerfOverlay(local.data(), fw, fh, fps, gpu.bbW, gpu.bbH);
+					NotePainted(DrawPerfOverlay(local.data(), fw, fh, fps, gpu.bbW, gpu.bbH));
 				}
 				lastUiDraw = now;
 				newFrame = true;
@@ -936,6 +962,15 @@ DWORD WINAPI RenderThread(LPVOID)
 			overlayWasOn = overlay;
 			uiWasOn = ui;
 
+			// A moving camera and interpolated units can change without a blit. A still menu can wait for one.
+			if (!background && vsync && !newFrame && !video && !steamOverlay && !WorldCamAt(WorldCamNow()).on) {
+				const DWORD delay = FrameRestMs(passStart - lastPass, false, true);
+				if (delay) {
+					WaitForSingleObject(g_wake, delay);
+					continue;
+				}
+			}
+			lastPass = passStart;
 			if (WorldCamPresenterReady()) WorldGpuPump(gpu.dev, gpu.ctx);
 			WorldCamSample cam;
 			const std::shared_ptr<const WorldFrame> world = worldNow(video, cam);
@@ -943,19 +978,26 @@ DWORD WINAPI RenderThread(LPVOID)
 			FitTexture(gpu, fw, fh);
 			if (newFrame && world && g_cleanW == fw && g_cleanH == fh && g_clean.size() == local.size()) OpaquePainted(local, g_clean, fw, world->map, ui && mapCleared);
 			if (newFrame) UploadImage(gpu, local, fw);
-			drawPicture(world.get(), cam);
-			// With vertical sync the monitor sets the pace and the limit is left out.
-			const int limit = vsync ? 0 : GetConfig().fpsLimit;
+			drawingWorld = drawPicture(world.get(), cam) && !covered;
+			const int64_t interval = FrameInterval(paceFreq.QuadPart, limit);
 			if (limit > 0) {
 				LARGE_INTEGER now;
 				QueryPerformanceCounter(&now);
-				WaitTicks(FramePaceWait(paceDeadline, now.QuadPart, FrameInterval(paceFreq.QuadPart, limit)), paceFreq.QuadPart, paceTimer);
+				lastDraw = drawStart.QuadPart ? now.QuadPart - drawStart.QuadPart : 0;
+				WaitTicks(FramePaceWait(paceDeadline, now.QuadPart, interval), paceFreq.QuadPart, paceTimer);
 			}
 			else {
 				paceDeadline = 0;
 			}
 			// Minimized or with the screen locked, Present returns at once instead of waiting for the screen, and the thread would spin.
-			if (gpu.swap->Present(vsync ? 1 : 0, 0) == DXGI_STATUS_OCCLUDED) Sleep(50);
+			const HRESULT result = gpu.swap->Present(vsync ? 1 : 0, 0);
+			if (interval > 0 && result == S_OK) {
+				LARGE_INTEGER shown;
+				QueryPerformanceCounter(&shown);
+				paceDeadline = FrameAfterPresent(paceDeadline, shown.QuadPart, interval);
+			}
+			if (result == S_OK) OverlayNotePresent(drawingWorld);
+			if (result == DXGI_STATUS_OCCLUDED) Sleep(50);
 		}
 	};
 	// An exception (out of memory copying a frame, say) would end the process from this thread: it is logged and the loop carries on.
@@ -1017,6 +1059,7 @@ int WINAPI HookSetDIBitsToDevice(HDC hdc, int xDest, int yDest, DWORD w, DWORD h
 			g_frameH = ch;
 			g_frame.assign(static_cast<size_t>(cw) * ch, 0xff000000u);
 			g_frameCoveredStats = nullptr;
+			g_transparent.Fit(cw, ch);
 			g_frameChanged.Fit(cw, ch);
 			g_frameChanged.AddAll();
 		}
@@ -1024,7 +1067,6 @@ int WINAPI HookSetDIBitsToDevice(HDC hdc, int xDest, int yDest, DWORD w, DWORD h
 		if (!frozen) {
 			const RECT changed = BlitToFrame(bmi, bits, xDest, yDest, static_cast<int>(w), static_cast<int>(h), xSrc, ySrc);
 			g_frameCoveredStats = g_statsRepaint.Observe(coveredStats, changed, g_frameW, g_frameH);
-			g_frameChanged.Add(changed.left, changed.top, changed.right, changed.bottom);
 			g_framePov = std::move(pov);
 		}
 		g_frameDirty = true;
