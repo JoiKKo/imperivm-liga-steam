@@ -6,7 +6,6 @@
 #include "core/keypixel.h"
 #include "core/version.h"
 #include "i18n/tr.h"
-#include "mods/updater.h"
 #include "ui/modui_internal.h"
 
 using namespace modui_impl;
@@ -114,6 +113,5 @@ void DrawVersionCorner(uint32_t *buf, int w, int h)
 			}
 		}
 	}
-	UpdaterMenuReached();
 }
 }

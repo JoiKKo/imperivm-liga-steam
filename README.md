@@ -11,7 +11,7 @@ Consulta la [guía del jugador](README.es.md) para instalarlo, configurar el map
 3. Extrae la nueva `winmm.dll` al lado de `gbr.exe`. Conserva `steam_api.dll`, los fondos, las partidas y tus ajustes. Si surge un problema, cierra el juego y recupera la copia de seguridad.
 4. Abre el juego y comprueba la versión de Liga Steam en el menú. Para jugar en Liga, todos debéis usar la misma DLL.
 
-Desde la versión 1.0.0, **Opciones → Sistema → Actualizaciones → Buscar ahora** consulta este canal público cuando lo pides. Acepta la instalación en el menú principal y reinicia el juego. Si faltan fondos, deja que termine la descarga antes de reiniciar.
+Desde la 1.0.9, el mod comprueba la última versión al abrir el menú principal. Si hay una actualización, muestra tu versión, la disponible y sus novedades. Pulsa **Actualizar** para instalar o **Ahora no** para seguir jugando. Puedes volver a consultar el canal público desde **Opciones → Sistema → Actualizaciones → Buscar ahora**. Si faltan fondos después de instalar, deja que termine la descarga antes de reiniciar.
 
 El actualizador verifica la firma del manifiesto, la versión, la dirección, las notas, el tamaño y el SHA-256 del archivo. La copia manual de una DLL descargada desde el navegador o recibida por Discord queda fuera de esta comprobación.
 

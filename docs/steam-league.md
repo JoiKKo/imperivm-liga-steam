@@ -61,6 +61,8 @@ Con el mapa abierto, gira la rueda para cambiar de héroe. El recuadro se despla
 
 ## Buscar actualizaciones
 
+Al llegar por primera vez al menú principal en cada arranque, la 1.0.9 consulta el manifiesto firmado de GitHub en segundo plano. Si hay una versión posterior, muestra su número y las novedades. Elige **Actualizar** para instalar o **Ahora no** para aplazarlo. Si el juego está al día o no hay conexión, la comprobación de inicio no interrumpe el menú.
+
 Pulsa **Opciones → Sistema → Actualizaciones → Buscar ahora** para comprobar la versión y ver las novedades de una actualización disponible, incluso si antes elegiste **Ahora no**.
 
 ## Recuperar los fondos

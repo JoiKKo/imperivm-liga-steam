@@ -9,6 +9,25 @@ int main()
 	UpdatePrompt prompt;
 	UpdaterInfo info;
 	const auto options = UpdateSurface::Options, menu = UpdateSurface::MainMenu;
+	for (const auto check : {UpdaterInfo::kChecking, UpdaterInfo::kUpToDate, UpdaterInfo::kPrivate, UpdaterInfo::kCheckFailed}) {
+		info.check = check;
+		prompt.Refresh(info, menu);
+		CHECK(!prompt.open);
+	}
+	info.state = UpdaterInfo::kAvailable;
+	info.check = UpdaterInfo::kNewer;
+	prompt.Refresh(info, UpdateSurface::MatchOptions);
+	CHECK(!prompt.open);
+	prompt.Refresh(info, menu);
+	CHECK(prompt.open);
+	prompt.open = false;
+	prompt.Refresh(info, menu);
+	CHECK(!prompt.open);
+	++info.manualCheck;
+	prompt.Refresh(info, options);
+	CHECK(prompt.open);
+	prompt = {};
+	info = {};
 	prompt.Refresh(info, options);
 	CHECK(!prompt.open);
 	info.manualCheck = 1;

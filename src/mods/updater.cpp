@@ -438,6 +438,7 @@ void DownloadAndInstall()
 bool BeginCheck(State &before, bool manual = false)
 {
 	std::lock_guard<std::mutex> lock(g_mx);
+	if (!manual && g_check != UpdaterInfo::kNotChecked) return false;
 	if (g_state == kChecking || g_state == kDownloading || g_state == kReady) return false;
 	// A failed manual check must not offer the previous download as its result.
 	before = manual ? kNone : g_state;
@@ -502,7 +503,7 @@ bool StartVisuals(State expected)
 	return true;
 }
 
-void CheckNow(State before)
+void CheckNow(State before, bool repairVisuals)
 {
 	Json j;
 	unsigned status = 0;
@@ -535,13 +536,13 @@ void CheckNow(State before)
 		return;
 	}
 	if (CompareReleaseVersions(version, ChannelVersion()) <= 0) {
-		if (StartVisuals(kChecking)) return;
+		if (repairVisuals && StartVisuals(kChecking)) return;
 		LogI("update", "up to date (%s)", ChannelVersion());
 		EndCheck(kNone, UpdaterInfo::kUpToDate, version == ChannelVersion() ? notes : std::string());
 		return;
 	}
 	// Not on its own while the installed build is still on trial: installing would replace the backup of the last one known to start.
-	const bool autoInstall = UpdaterModeGet() == 1 && IniGet("Testing").empty();
+	const bool autoInstall = !UpdaterNotifyOnly() && UpdaterModeGet() == 1 && IniGet("Testing").empty();
 	{
 		std::lock_guard<std::mutex> lock(g_mx);
 		g_newVersion = version;
@@ -563,14 +564,14 @@ void CheckNow(State before)
 
 int UpdaterModeGet()
 {
-	if (UpdaterManualOnly()) return 2;
+	if (UpdaterNotifyOnly()) return 0;
 	const std::string mode = IniGet("Mode", "notify");
 	return _stricmp(mode.c_str(), "auto") == 0 ? 1 : _stricmp(mode.c_str(), "off") == 0 ? 2 : 0;
 }
 
 void UpdaterModeSet(int mode)
 {
-	if (UpdaterManualOnly()) return;
+	if (UpdaterNotifyOnly()) return;
 	IniSet("Mode", mode == 1 ? "auto" : mode == 2 ? "off" : "notify");
 }
 
@@ -604,6 +605,7 @@ void InstallUpdater()
 		}
 	}
 	if (g_rolledBack.empty()) g_rolledBack = IniGet("Removed");
+	if (UpdaterNotifyOnly()) return;
 	if (UpdaterModeGet() == 2) {
 		LogI("update", "manual channel: %s", steamupdate::kReleaseTag);
 		return;
@@ -611,7 +613,7 @@ void InstallUpdater()
 	SafeThread([] {
 		Sleep(8000);
 		State before = kNone;
-		if (BeginCheck(before)) CheckNow(before);
+		if (BeginCheck(before)) CheckNow(before, true);
 	}).detach();
 }
 
@@ -639,6 +641,15 @@ void UpdaterMenuReached()
 		UiToast(TrFmt("Version %s of Imperivm Liga Steam failed to start: the previous one has been restored. Restart the game.", {g_rolledBack}), true);
 		IniSet("Removed", "");
 		g_rolledBack.clear();
+		return;
+	}
+	State before = kNone;
+	if (UpdaterNotifyOnly() && BeginCheck(before)) {
+		SafeThread([before] {
+			// A background check only reads the signed manifest. Repairing artwork is a separate manual action.
+			CheckNow(before, false);
+			UiWakeGameThread();
+		}).detach();
 	}
 }
 
@@ -688,9 +699,12 @@ void UpdaterStartInstall()
 bool UpdaterCheckNow()
 {
 	State before = kNone;
-	if (!BeginCheck(before, UpdaterManualOnly())) return false;
+	if (!BeginCheck(before, true)) return false;
 	LogI("update", "checking for a new version (asked from the options)");
-	SafeThread(CheckNow, before).detach();
+	SafeThread([before] {
+		CheckNow(before, true);
+		UiWakeGameThread();
+	}).detach();
 	return true;
 }
 
