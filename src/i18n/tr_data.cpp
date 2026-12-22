@@ -42,6 +42,8 @@ extern const TrRow kTrRows[] = {
 	{"Coordinated turns stopped. Check the match log before trying again.", "Se detuvieron los turnos coordinados. Consulta el registro de la partida antes de reintentar.", "Turni coordinati interrotti. Controlla il registro della partita prima di riprovare."},
 	{"Steam League", "Liga de Steam", "Lega di Steam"},
 	{"Imperivm Liga Steam", "=", "="},
+	{"Imperivm III", "=", "="},
+	{"WarClans", "=", "="},
 	{"Liga Steam", "=", "="},
 	{"Imperivm Liga Steam %s", "=", "="},
 	{"Private patches", "Parches privados", "Patch private"},

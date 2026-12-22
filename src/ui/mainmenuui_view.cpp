@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/log.h"
+#include "i18n/tr.h"
 #include "ui/backdrops.h"
 #include "ui/brandart.h"
 #include "ui/screenscale.h"
@@ -138,7 +139,7 @@ void EnsureMenuFonts(float s)
 	const wchar_t *display = LoadBrandFonts() ? pal::kFontDisplay : pal::kFontDisplayFallback;
 	g_f.list = MakeFont(s, kListFont, display);
 	g_f.sub = MakeFont(s, kSubFont, display);
-	g_f.title = MakeFont(s, 95, L"Georgia", FW_BOLD);
+	g_f.title = MakeFont(s, 74, L"Georgia", FW_BOLD);
 	g_f.league = MakeFont(s, 44, L"Georgia", FW_BOLD);
 	g_f.s = s;
 }
@@ -249,16 +250,17 @@ void PaintLogo(Painter &p)
 	constexpr int x = kLeft + kIsoW + kLogoGap, cy = kLogoTop + 157;
 	constexpr UINT style = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
 	constexpr COLORREF gold = RGB(246, 193, 102), bronze = RGB(161, 98, 36);
-	const auto lettering = [&](const char *text, int y, int h, int spacing, COLORREF ink) {
+	const auto lettering = [&](const std::string &text, int y, int h, int spacing, COLORREF ink) {
 		p.TextCaps(x + 1, y + 3, kLogoW, h, text, RGB(41, 16, 5), style, spacing);
 		p.TextCaps(x, y + 1, kLogoW, h, text, bronze, style, spacing);
 		p.TextCaps(x, y, kLogoW, h, text, ink, style, spacing);
 	};
 	HGDIOBJ old = SelectObject(p.dc, g_f.title);
-	lettering("IMPERIVM", kLogoTop + 9, 126, 5, RGB(255, 242, 211));
+	lettering(Tr("Imperivm III"), kLogoTop + 9, 126, 5, RGB(255, 242, 211));
 	SelectObject(p.dc, g_f.league);
-	lettering("LIGA STEAM", cy - 32, 64, 8, gold);
-	const int side = (kLogoW - p.CapsWidth("LIGA STEAM", 8)) / 2 - 20;
+	const std::string subtitle = Tr("WarClans");
+	lettering(subtitle, cy - 32, 64, 8, gold);
+	const int side = (kLogoW - p.CapsWidth(subtitle, 8)) / 2 - 20;
 	if (side > 12) {
 		for (int edge : {x, x + kLogoW - side}) {
 			p.Fill(edge, cy, side, 2, bronze);
