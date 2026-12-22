@@ -259,10 +259,10 @@ void SetUpdateStatus(Values &v)
 	const UpdaterInfo info = UpdaterGetInfo();
 	std::string text;
 	switch (info.state) {
-	case UpdaterInfo::kAvailable: text = UpdaterManualOnly() ? TrFmt("Update to %s", {info.newVersion}) : TrFmt("Version %s is out: see the main menu", {info.newVersion}); break;
+	case UpdaterInfo::kAvailable: text = UpdaterNotifyOnly() ? TrFmt("Update to %s", {info.newVersion}) : TrFmt("Version %s is out: see the main menu", {info.newVersion}); break;
 	case UpdaterInfo::kDownloading: text = TrFmt("Downloading %s...", {info.visuals ? Tr("missing artwork") : info.newVersion}) + " " + std::to_string(info.percent) + " %"; break;
 	case UpdaterInfo::kReady: text = info.visuals ? Tr("Artwork installed. Restart the game.") : TrFmt("Version %s installed: restart the game", {info.newVersion}); break;
-	case UpdaterInfo::kFailed: text = UpdaterManualOnly() ? Tr("Couldn't update") : Tr("Couldn't update: see the main menu"); break;
+	case UpdaterInfo::kFailed: text = UpdaterNotifyOnly() ? Tr("Couldn't update") : Tr("Couldn't update: see the main menu"); break;
 	default:
 		if (info.check == UpdaterInfo::kChecking) text = Tr("Checking...");
 		else if (info.check == UpdaterInfo::kUpToDate) text = Tr("You have the latest version");

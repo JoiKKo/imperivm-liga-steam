@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <mutex>
+#include "mods/updater.h"
 #include "ui/updateui.h"
 #include "ui/mpui.h"
 #include "net/spectator.h"
@@ -124,11 +125,12 @@ void ModUiDraw(uint32_t *buf, int w, int h)
 		std::lock_guard<std::mutex> lock(g_lock);
 		menuCorner = g_menuCorner;
 	}
-	if (UpdaterManualOnly() && !st.open && OptionsUiNeedsDraw() && !ControlsUiNeedsDraw()) {
+	if (UpdaterNotifyOnly() && !st.open && OptionsUiNeedsDraw() && !ControlsUiNeedsDraw()) {
 		const bool inGame = *reinterpret_cast<void **>(addr::kGame) != nullptr;
 		UpdateUiDrawPanel(buf, w, h, inGame ? UpdateSurface::MatchOptions : UpdateSurface::Options);
 	}
 	else if (menuCorner) {
+		UpdaterMenuReached();
 		DrawVersionCorner(buf, w, h);
 		UpdateUiDrawCorner(buf, w, h, MenuCornerRect(w, h));
 		UpdateUiDrawPanel(buf, w, h, UpdateSurface::MainMenu);

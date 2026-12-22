@@ -598,7 +598,7 @@ Page SystemPage(const Values &v)
 	if (status != v.texts.end()) check.hint = status->second;
 	check.enabled = !Disabled(v, kCheckUpdates);
 	Card updates{"Updates", {Info("Mod version", kModVersion, TrFmt("Imperivm Liga Steam %s", {ModVersionText()}), IsBetaVersion(ModVersionText()) ? "Beta" : "")}};
-	if (!UpdaterManualOnly()) updates.rows.push_back(Combo(v, "Updates", kUpdates));
+	if (!UpdaterNotifyOnly()) updates.rows.push_back(Combo(v, "Updates", kUpdates));
 	updates.rows.push_back(check);
 	page.cards.push_back(updates);
 	page.cards.push_back({"If something fails", {Combo(v, "Log detail", kLogLevel), ActionRow("Logs folder", kOpenLogs, "Open folder"),

@@ -4,8 +4,8 @@
 #pragma once
 #include <string>
 
-// The standard release channel does not carry the Steam League build.
-inline constexpr bool UpdaterManualOnly()
+// Steam League checks on the first visit to the main menu. Installing a patch always needs a click.
+inline constexpr bool UpdaterNotifyOnly()
 {
 #ifdef IMPERIVM_STEAM_LEAGUE
 	return true;

@@ -5,7 +5,7 @@ Liga Steam es un mod de la comunidad para **Imperivm HD · Great Battles of Rome
 ## Instalar y actualizar
 
 1. Cierra el juego. Abre el instalador completo y selecciona la carpeta de Steam que contiene `gbr.exe`.
-2. Inicia el juego desde Steam. En **Opciones → Sistema → Actualizaciones** puedes consultar tu versión y pulsar **Buscar ahora**.
+2. Inicia el juego desde Steam. A partir de la 1.0.9 verás un aviso en el menú principal cuando haya una nueva versión. Elige **Actualizar** o **Ahora no**. En versiones anteriores pulsa **Opciones → Sistema → Actualizaciones → Buscar ahora**.
 3. Para jugar en la misma sala, incluido el modo espectador, todos debéis tener la misma compilación. Dos DLL de prueba pueden llevar el mismo número de versión y ser distintas. Si la sala rechaza la conexión, instala el mismo paquete que el anfitrión.
 
 La carpeta `imperivm-liga-steam` contiene los fondos, las fuentes y los historiales. Al actualizar, el mod recupera los datos anteriores que falten. Conserva la carpeta de la instalación anterior para poder volver atrás. El archivo `imperivm-mod.ini` mantiene tus preferencias.
