@@ -85,6 +85,53 @@ void FirstLootIsNotBack()
 	CHECK(s.Observe(&water, true, true, 191000, 0, kRespawnWater));
 }
 
+void ClassicMap()
+{
+	const std::vector<RespawnMark> marks = {
+		{0, 0, kRespawnMushrooms, false, 11000},
+		{400, 200, kRespawnWater, false, 11001},
+		{800, 400, kRespawnRuin, false, 610000, true},
+		{80, 40, kRespawnWater, true, 60000},
+		{80, 40, kRespawnRuin, false, 0},
+		{80, 40, kRespawnMushrooms, false, 10000},
+		{801, 400, kRespawnWater, false, 11000},
+		{0, -1, kRespawnWater, false, 11000},
+		{10, 10, kRespawnWater, false, 11000},
+	};
+	ClassicTimers map{600, 40, 2200, 840};
+	int projected = 0;
+	auto project = [&](const RespawnMark &mark, int *pixel) {
+		++projected;
+		pixel[0] = mark.x;
+		pixel[1] = mark.y;
+		return mark.x != 10;
+	};
+	map.Place(marks, 10000, 801, 401, project);
+	CHECK_EQ(projected, 6);
+	CHECK_EQ(map.labels.size(), 3u);
+	if (map.labels.size() == 3) {
+		CHECK_EQ(map.labels[0].x, 600);
+		CHECK_EQ(map.labels[0].y, 40);
+		CHECK_EQ(map.labels[0].seconds, 1u);
+		CHECK_EQ(map.labels[1].x, 1400);
+		CHECK_EQ(map.labels[1].y, 440);
+		CHECK_EQ(map.labels[1].seconds, 2u);
+		CHECK(!map.labels[1].approximate);
+		CHECK_EQ(map.labels[2].x, 2200);
+		CHECK_EQ(map.labels[2].y, 840);
+		CHECK_EQ(map.labels[2].seconds, 600u);
+		CHECK(map.labels[2].approximate);
+	}
+	map.Place(marks, 11001, 801, 401, project);
+	CHECK_EQ(map.labels.size(), 1u);
+	map.Place({}, 11001, 801, 401, project);
+	CHECK(map.labels.empty());
+	map.Place(marks, 610000, 801, 401, project);
+	CHECK(map.labels.empty());
+	map.Place(marks, 10000, 1, 401, project);
+	CHECK(map.labels.empty());
+}
+
 void TimesAndPixels()
 {
 	CHECK_EQ(RespawnSecondsUntil(732000, 142000), 590u);
@@ -113,6 +160,7 @@ int main()
 	WaterAndMushroomsFollowTheGame();
 	RuinsOnlyCountWhatWasSeen();
 	FirstLootIsNotBack();
+	ClassicMap();
 	TimesAndPixels();
 	return test::Summary("respawnsites");
 }

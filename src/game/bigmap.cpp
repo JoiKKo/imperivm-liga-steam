@@ -21,6 +21,7 @@
 #include "game/classicfog.h"
 #include "game/gamehook.h"
 #include "game/gamelayout.h"
+#include "game/respawnsites.h"
 #include "game/worldobjects.h"
 #include "game/worldzoom.h"
 
@@ -281,6 +282,45 @@ void __fastcall HookCenterOn(void *view, void *edx, int *pos, int *x)
 		*global = nullptr;
 	}
 }
+}
+
+void ReadClassicTimers(ClassicTimers &out, int width, int height)
+{
+	out.labels.clear();
+	if (width <= 0 || height <= 0 || WorldZoomCameraOn() || !RespawnTimersOn() || !BigMapShown()) return;
+	__try {
+		const auto &marks = RespawnMarks();
+		if (marks.empty() || GameDialogOpen()) return;
+		const void *dialog = *reinterpret_cast<const void *const *>(addr::kZoomMapDialog);
+		void *zoom = *reinterpret_cast<void *const *>(addr::kZoomMapGlobal);
+		if (!dialog || !zoom) return;
+		const void *bitmap = Field<const void *>(dialog, 0x14);
+		if (!bitmap) return;
+		const int w = Field<int>(bitmap, 8), h = Field<int>(bitmap, 0xc);
+		if (w < 2 || w > 8192 || h < 2 || h > 8192) return;
+		// CVXZoomMap's bitmap destination, independent of the window and the desktop resolution.
+		out.left = Field<int>(dialog, 4);
+		out.top = Field<int>(dialog, 8);
+		out.right = Field<int>(dialog, 0xc);
+		out.bottom = Field<int>(dialog, 0x10);
+		if (out.left < -width || out.top < -height || out.right > width * 2 || out.bottom > height * 2) return;
+		// Slot 0x64 maps world coordinates (including terrain height) to the same pixels as the native unit dots.
+		const uintptr_t table = Field<uintptr_t>(zoom, 0);
+		if (table < addr::kGameRdataBegin || table > addr::kGameRdataEnd - 0x64 - sizeof(uintptr_t)) return;
+		const uintptr_t fn = Field<uintptr_t>(reinterpret_cast<const void *>(table), 0x64);
+		if (fn < addr::kGameTextBegin || fn >= addr::kGameTextEnd) return;
+		using Project = int *(__fastcall *)(void *, void *, int *, const int *);
+		out.Place(marks, RespawnClock(), w, h, [zoom, fn](const RespawnMark &mark, int *pixel) {
+			const int world[2] = {mark.x, mark.y};
+			return reinterpret_cast<Project>(fn)(zoom, nullptr, pixel, world) != nullptr;
+		});
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		out.labels.clear();
+		static bool warned = false;
+		if (!warned) LogW("game", "classic map: could not project respawn timers");
+		warned = true;
+	}
 }
 
 void ShowClassicBigMap()

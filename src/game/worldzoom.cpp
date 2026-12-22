@@ -283,8 +283,8 @@ bool g_landReady = false;
 std::vector<SupplyRoute> g_routes;
 TradeRouteToggle g_tradeRoutes;
 std::vector<WorldTimer> g_timers;
-DWORD g_marksAt = 0;
-bool g_marksFailed = false;
+DWORD g_routesAt = 0, g_timersAt = 0;
+bool g_routesFailed = false, g_timersFailed = false;
 // Where what is selected is going, as read last.
 std::shared_ptr<const std::vector<UnitRoute>> g_unitRoutes;
 DWORD g_unitRoutesAt = 0;
@@ -295,7 +295,7 @@ void ReadTimers(std::vector<WorldTimer> &timers)
 	timers.clear();
 	const unsigned clock = RespawnClock();
 	for (const RespawnMark &m : RespawnMarks()) {
-		const unsigned left = m.stocked ? 0 : RespawnSecondsUntil(m.due, clock);
+		const unsigned left = RespawnRemaining(m, clock);
 		if (!left) continue;
 		int x = 0, y = 0;
 		MapProject(GameMap(), m.x, m.y, x, y);
@@ -305,28 +305,34 @@ void ReadTimers(std::vector<WorldTimer> &timers)
 	}
 }
 
-bool ReadMarks(std::vector<SupplyRoute> *routes, std::vector<WorldTimer> *timers)
+void RefreshSupplyRoutes()
 {
+	const DWORD now = GetTickCount();
+	if (g_routesFailed || (g_routesAt && now - g_routesAt < kMarksEveryMs)) return;
+	g_routesAt = now;
 	__try {
-		WithPovFog([routes] { ReadSupplyRoutes(*routes); });
-		ReadTimers(*timers);
-		return true;
+		WithPovFog([] { ReadSupplyRoutes(g_routes); });
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER) {
-		return false;
+		g_routes.clear();
+		g_routesFailed = true;
+		LogE("game", "zoom: ERROR reading supply routes, hidden for the rest of this match");
 	}
 }
 
-void RefreshMarks()
+void RefreshTimers()
 {
 	const DWORD now = GetTickCount();
-	if (g_marksFailed || (g_marksAt && now - g_marksAt < kMarksEveryMs)) return;
-	g_marksAt = now;
-	if (ReadMarks(&g_routes, &g_timers)) return;
-	g_routes.clear();
-	g_timers.clear();
-	g_marksFailed = true;
-	LogE("game", "zoom: ERROR reading the supply routes and the respawn timers; they are not drawn any more");
+	if (g_timersFailed || (g_timersAt && now - g_timersAt < kMarksEveryMs)) return;
+	g_timersAt = now;
+	__try {
+		ReadTimers(g_timers);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		g_timers.clear();
+		g_timersFailed = true;
+		LogE("game", "zoom: ERROR reading respawn timers, hidden for the rest of this match");
+	}
 }
 
 bool ReadUnitRoutesSafely(std::vector<UnitRoute> *routes)
@@ -536,7 +542,8 @@ void ForgetMatch(const char *why)
 	g_tradeRoutes = {};
 	g_routes.clear();
 	g_timers.clear();
-	g_marksAt = 0;
+	g_routesAt = g_timersAt = 0;
+	g_routesFailed = g_timersFailed = false;
 	g_unitRoutes.reset();
 	g_unitRoutesAt = 0;
 	WorldObjectsForget();
@@ -698,6 +705,7 @@ void Capture(bool now, float toZ)
 	const WorldCamSample s = WorldCamAt(t0);
 	const float target = toZ > 0 ? toZ : WorldCamTarget();
 	const float z = std::max(0.01f, std::min(s.z, target));
+	const bool whole = WorldCamWholeMap(z, g_cam.zMin);
 	const float hw = 0.75f * s.mw / z, hh = 0.75f * s.mh / z;
 	float view[4] = {s.cx - hw, s.cy - hh, s.cx + hw, s.cy + hh};
 	if (toZ > 0 && WorldCamWholeMap(toZ, g_cam.zMin)) {
@@ -708,7 +716,6 @@ void Capture(bool now, float toZ)
 	}
 	std::shared_ptr<const WorldScene> scene;
 	try {
-		const bool whole = WorldCamWholeMap(z, g_cam.zMin);
 		const bool overview = z < kWorldMarkersFromZ || whole;
 		scene = WorldObjectsCapture(view, overview ? g_cam.zMin : 0, GetConfig().ownerOutlines, {s, whole, z});
 	}
@@ -736,18 +743,21 @@ void Capture(bool now, float toZ)
 	frame->serial = ++g_frameSerial;
 	frame->map = g_cam.map;
 	frame->camera = s;
-	if (WorldCamWholeMap(z, g_cam.zMin)) {
+	if (whole) {
 		frame->showGroundRect = g_cam.visit.GroundRect(s, g_cam.zMin, frame->groundRect);
 	}
 	frame->scene = scene;
 	frame->water = WorldTerrainWaterNow();
 	frame->fogShaded = WorldFogShaded();
-	if (std::min(s.z, target) < kWorldMarksFromZ) {
-		RefreshMarks();
+	if (z < kWorldMarksFromZ) {
+		RefreshSupplyRoutes();
 		if (g_tradeRoutes.visible) frame->routes = g_routes;
+	}
+	if (WorldTimersVisible(z, whole)) {
+		RefreshTimers();
 		frame->timers = g_timers;
 	}
-	if (WorldCamWholeMap(z, g_cam.zMin) && !GameDialogOpen()) {
+	if (whole && !GameDialogOpen()) {
 		// Hover, selection and the first traversal can all change between two supply-route updates.
 		int mx = 0, my = 0;
 		const bool overMap = CursorOverMap(mx, my);

@@ -242,6 +242,18 @@ void WheelSpeed()
 	CHECK(WorldCamWheelTarget(1, -120, 200, kMin) == 0.5f);
 }
 
+void RespawnTimers()
+{
+	CHECK(WorldTimersVisible(0.77f, false));
+	CHECK(!WorldTimersVisible(0.78f, false));
+	CHECK(!WorldTimersVisible(1.0f, false));
+	for (float z : {WorldCamMapZoom(kW, kH, 2000, 1000), WorldCamMapZoom(kW, kH, 1000, 500)}) {
+		CHECK(z > kWorldMarksFromZ);
+		CHECK(WorldTimersVisible(z, WorldCamWholeMap(z, z)));
+		CHECK(!WorldTimersVisible(z, WorldCamWholeMap(z, kMin)));
+	}
+}
+
 void WholeMap()
 {
 	for (float mapZoom : {kMin, 0.49f, 0.6f, 0.999f}) {
@@ -696,6 +708,7 @@ int main()
 	WheelSpeed();
 	HeroAndGroupRecall();
 	MapGroupRecall();
+	RespawnTimers();
 	WholeMap();
 	MapUnitClick();
 	MapSelection();
