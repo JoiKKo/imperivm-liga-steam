@@ -336,7 +336,9 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 		return r;
 	}
 	reinterpret_cast<ThisInt_t>(addr::kSetCurrentPlayer)(game, nullptr, local);
-	if (!RejoinPendingLoad()) {
+	// Rejoining keeps the saved armies. A reserved address can still belong to an absent player covered by the AI.
+	const bool rejoining = RejoinPendingLoad() || RejoinReloading();
+	if (!rejoining) {
 		typedef void *(__fastcall * AssignCstr_t)(void *str, void *edx, const char *text);
 		typedef void(__cdecl * CreatePlayerAI_t)(int player, char *profile, short difficulty);
 		const AssignCstr_t assign = reinterpret_cast<AssignCstr_t>(addr::kStringAssignCstr);
@@ -363,7 +365,7 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 			}
 		}
 	}
-	if (!RejoinPendingLoad()) {
+	if (!rejoining) {
 		for (int i = 0; i < 8; i++) {
 			if (!*reinterpret_cast<uint32_t *>(gs + 0xdc8 + i * 4)) continue;
 			void **ai = reinterpret_cast<void **>(g + 0x12cc + i * 800 + 0x88);
@@ -400,7 +402,7 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 		int pos[2] = {*reinterpret_cast<int *>(player + 0x68), *reinterpret_cast<int *>(player + 0x6c)};
 		reinterpret_cast<CenterOn_t>(addr::kCenterOn)(view, nullptr, pos, 0);
 	}
-	if (RejoinPendingLoad() || RejoinReloading()) {
+	if (rejoining) {
 		g_rejoinedGame = game;
 		g_rejoinedSettings = gs;
 		g_scoreRefresh = true;

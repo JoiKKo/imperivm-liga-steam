@@ -15,6 +15,7 @@
 #include "core/syncdiag.h"
 #include "mods/modvars.h"
 #include "net/steamnet.h"
+#include "net/transportstart.h"
 #include "net/steamnet_vote.h"
 #include "net/vnet.h"
 #include "i18n/tr.h"
@@ -464,8 +465,7 @@ void RejoinAfterLoad(void *gameIn, bool loaded)
 	*reinterpret_cast<int *>(t + 0x6c) = 0;
 	*reinterpret_cast<int *>(t + 0x90) = g_blobs.wire.pause90;
 	*reinterpret_cast<int *>(t + 0x94) = 0;
-	*reinterpret_cast<int *>(t + 0x3f8) = 0;
-	*reinterpret_cast<int *>(t + 0x3fc) = 0;
+	transportstart::SetRequest(t, {});
 	*reinterpret_cast<unsigned *>(t + 0x60) = now;
 	*reinterpret_cast<unsigned *>(t + 0x64) = now;
 	*reinterpret_cast<unsigned *>(t + 0x78) = now;

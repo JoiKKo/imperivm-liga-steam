@@ -14,6 +14,7 @@
 #include "net/nettune.h"
 #include "game/cheats.h"
 #include "net/steamnet.h"
+#include "net/transportstart.h"
 #include "addr/engine.h"
 #include "addr/net.h"
 #include "addr/world.h"
@@ -82,8 +83,7 @@ void *__fastcall AdvanceTickInner(void *tp)
 	}
 	if (g_session.firstAdvance) {
 		g_session.firstAdvance = false;
-		*reinterpret_cast<int *>(t + 0x3f8) = 0;
-		*reinterpret_cast<int *>(t + 0x3fc) = 0;
+		transportstart::SetRequest(t, {});
 		if (char *game = static_cast<char *>(Game())) {
 			char *outQueue = game + 0x1054 + 0xf4;
 			reinterpret_cast<ThisOnly_t>(addr::kCmdQueueSetDtor)(outQueue);
@@ -115,6 +115,7 @@ void *__fastcall AdvanceTickInner(void *tp)
 		LogD("rejoin", "first step done (tick %d)", *reinterpret_cast<int *>(t + 0x54));
 		return r;
 	}
+	if (*reinterpret_cast<int *>(t + 0x54) == 0) return transportstart::AdvanceFirst(tp, g_orig.advance);
 	return g_orig.advance(tp);
 }
 }

@@ -101,6 +101,10 @@ void HostOnRequest(uint64_t peer, int number)
 		}
 		return HostDeny(peer, std::string(kDenyOut) + "the host is no longer in that game");
 	}
+#if IMPERIVM_COORDINATED_TURNS
+	// Once the coordinator takes over, the native gate no longer identifies the players in the match.
+	if (TurnControlsTransport()) return HostDeny(peer, std::string(kDenyOut) + "you cannot rejoin while coordinated turns are active");
+#endif
 	void *game = Game();
 	if (reinterpret_cast<IntThis_t>(Vt(game)[kSlotIsPaused])(game)) {
 		return HostDeny(peer, "the game is paused; ask them to resume it and try again");

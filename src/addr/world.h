@@ -358,6 +358,8 @@ inline constexpr uintptr_t kMapViewCtor = 0x006274a0;
 inline constexpr uintptr_t kMapViewRender = 0x00627950;
 inline constexpr uintptr_t kVisibleMgrRefreshAllBounds = 0x00627db0;
 inline constexpr uintptr_t kMapViewOnKey = 0x00627ef0;
+// CVXVisibleEntity::SetState (__thiscall, still state, direction, optional projected point).
+inline constexpr uintptr_t kVisibleEntitySetState = 0x006293b0;
 // CVXVisibleEntity::Draw (slot 2): thiscall(visual, dc, entry); the decor's slot 2 jumps here.
 inline constexpr uintptr_t kVisibleEntityDraw = 0x00629a50;
 inline constexpr uintptr_t kDrawVisibleObjHealthBar = 0x0062ac80;

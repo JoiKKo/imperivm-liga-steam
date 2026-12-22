@@ -23,6 +23,7 @@
 #include "net/nettune.h"
 #include "net/netdrop.h"
 #include "net/rejoin.h"
+#include "net/transportstart.h"
 #include "net/spectator.h"
 #include "net/steamnet.h"
 #include "addr/net.h"
@@ -138,6 +139,12 @@ void *__fastcall HookCtor(void *self, void *edx, unsigned long a, int b, unsigne
 	g_haveLast = false;
 	void *r = g_origCtor(self, edx, a, b, c, d);
 	if (self) {
+		transportstart::SetRequest(self, {});
+		const unsigned mask = RejoinReloadMask();
+		if (mask) {
+			transportstart::RestrictPeers(self, At<void *>(self, 0x50), mask);
+			LogI("rejoin", "reload: starting network for seats %02x, local slot %d", mask, At<int>(self, 0x4c));
+		}
 		int &tickPercent = *reinterpret_cast<int *>(addr::kTickPercentAddr);
 		int &lambda = *reinterpret_cast<int *>(addr::kNetLambdaPercent);
 		int &delay = *reinterpret_cast<int *>(addr::kDelayMultiplier);

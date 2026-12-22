@@ -261,6 +261,11 @@ void GuardTurnFlush(void *pump, bool &handled)
 	if (g.session.Started()) handled = !Collect();
 }
 
+bool TurnControlsTransport()
+{
+	return g_turns.game && g_turns.game == Game() && g_turns.transport == Transport();
+}
+
 bool TurnBeforeAdvance(char *t)
 {
 	auto &g = g_turns;
