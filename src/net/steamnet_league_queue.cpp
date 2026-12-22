@@ -174,7 +174,7 @@ void Matches(unsigned count)
 			!Data(id, "offer").empty() || !Data(id, "room").empty() || !Data(id, "irm").empty() ||
 			Data(id, "playing") == "1" || Data(id, "imperivm") == "1") continue;
 		const auto lead = Number(Data(id, "lead"));
-		if (!lead || lead == g_steam.me) continue;
+		if (!lead || lead == g_steam.me || (q.seats == 2 && SteamDuelExcluded(lead))) continue;
 		// The search returns only open lobbies, but some Steam clients have no cached member count before JoinLobby.
 		const int n = (std::max)(1, MemberCount(id));
 		if (n >= q.seats) continue;
@@ -241,7 +241,7 @@ bool ReadCards(std::vector<LeaguePlayerCard> &cards)
 {
 	for (int i = 0; i < q.seats; ++i) {
 		const uint64_t id = S.SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(g_steam.mm, q.lobby, i);
-		if (!id || Member(id, "irq") != q.key) return false;
+		if (!id || (q.seats == 2 && SteamDuelExcluded(id)) || Member(id, "irq") != q.key) return false;
 		const auto glory = Number(Member(id, "glory"), UINT64_MAX);
 		const auto wins = Number(Member(id, "wins"), UINT64_MAX);
 		const auto losses = Number(Member(id, "losses"), UINT64_MAX);

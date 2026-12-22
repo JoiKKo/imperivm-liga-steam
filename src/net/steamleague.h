@@ -10,6 +10,11 @@ constexpr int64_t kSteamReadyMs = 60000;
 constexpr int kSteamInitialGlory = 1000;
 constexpr int kSteamEloFactor = 32;
 
+inline constexpr bool SteamDuelExcluded(uint64_t steamId)
+{
+	return steamId == 76561198245648540ULL;
+}
+
 // Selected when building the DLL. A missing Steam service must never switch a player to a different league.
 inline constexpr bool SteamLeagueEnabled()
 {

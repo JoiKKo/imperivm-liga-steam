@@ -299,7 +299,7 @@ void OnDuels(std::vector<SteamLeagueRow> &rows, int received, int total)
 	if (r.mine.rank && !r.seen.count(r.mine.id)) return Fail("own entry disappeared during refresh");
 	b.duels = std::move(r.top);
 	v.total = static_cast<int>(b.duels.size());
-	v.ownRejected = r.ownRejected && !r.mine.rank;
+	v.ownRejected = SteamDuelExcluded(g_steam.me) || (r.ownRejected && !r.mine.rank);
 	v.me = std::move(r.mine);
 	v.top.assign(b.duels.begin(), b.duels.begin() + std::min(kHubRows, v.total));
 	const int start = std::max(0, v.me.rank - 1 - kHubRows / 2);

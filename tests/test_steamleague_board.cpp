@@ -166,6 +166,19 @@ void DuelGloryMustBeReachable()
 	CHECK(Compare(previous, jump, true) == Update::Write);
 }
 
+void ExcludedDuelAccountIsIdentifiedBySteamId()
+{
+	SteamLeagueRow row{76561198245648540ULL, "Test", 1016, 1, 0, 1, 100};
+	const Details details = Encode(row);
+	CHECK(!Valid(row, false));
+	CHECK(!Decode(row, details, 5, false));
+	CHECK(Valid(row, true));
+	CHECK(Decode(row, details, 5, true));
+	row.id = kIndividual | 23;
+	CHECK(Valid(row, false));
+	CHECK(Decode(row, details, 5, false));
+}
+
 void ReplayAndConflicts()
 {
 	const SteamLeagueRow first{17};
@@ -481,6 +494,7 @@ int main()
 	InvalidSummaryNeverInvalidatesTheScore();
 	IncompleteOrMalformedDetailsDoNotInitializeAnAccount();
 	DuelGloryMustBeReachable();
+	ExcludedDuelAccountIsIdentifiedBySteamId();
 	ReplayAndConflicts();
 #ifdef IMPERIVM_TEST_STEAM_BOARD
 	SimulateCallbacks();
