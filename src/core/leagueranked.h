@@ -206,6 +206,7 @@ struct LeagueBoardRow {
 	LeagueMastery mastery;
 	std::array<uint64_t, 2> lastOpponents{};
 	LeagueLastMatch lastGame;
+	std::vector<LeagueMatchEntry> matches;
 };
 
 // GET /v1/league/leaderboard.

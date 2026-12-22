@@ -23,6 +23,8 @@ extern const TrRow kTrRows[] = {
 	{"Message not sent. Try again.", "Mensaje sin enviar. Inténtalo de nuevo.", "Invio non riuscito. Riprova."},
 	{"Could not send your message. Try again in a moment.", "No se pudo enviar el mensaje. Vuelve a intentarlo en unos segundos.", "Invio del messaggio non riuscito. Riprova tra qualche secondo."},
 	{"Last rated match", "Última partida puntuable", "Ultima partita a punti"},
+	{"%s of %s available", "%s de %s disponibles", "%s su %s disponibili"},
+	{"Waiting for a matching result from an opponent.", "Falta que un rival confirme la partida.", "In attesa che un avversario confermi la partita."},
 	{"Activate Community Mod in Content and restart before searching.", "Activa Community Mod en Contenido y reinicia el juego antes de buscar partida.", "Attiva Community Mod in Contenuti e riavvia il gioco prima di cercare una partita."},
 	{"Competitive Conquest is missing. Check Community Mod and restart the game.", "Falta Conquista competitiva. Revisa Community Mod y reinicia el juego.", "Manca Conquista competitiva. Verifica Community Mod e riavvia il gioco."},
 	{"By abandonment", "Abandono", "Abbandono"},

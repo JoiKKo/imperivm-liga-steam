@@ -4,6 +4,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -17,11 +18,13 @@ struct SteamLeagueRow {
 	int64_t lastMatch = 0;
 	std::array<uint64_t, 2> lastOpponents{};
 	LeagueLastMatch lastGame;
+	std::vector<LeagueMatchEntry> prior;
 };
 
 struct SteamLeagueBoardView {
 	bool loaded = false, loading = false, failed = false;
-	bool ownRejected = false;
+	bool ownRejected = false, awaitingOpponent = false;
+	std::shared_ptr<const std::vector<SteamLeagueRow>> reports;
 	SteamLeagueRow me;
 	int total = 0;
 	std::vector<SteamLeagueRow> top, around, page;
@@ -116,11 +119,103 @@ inline std::string GetCiv(const Details &d, int word)
 	return id;
 }
 
+// After the complete last game, "IR", version 1 and a count in the low byte.
+constexpr int kPriorMarker = 0x49520100;
+inline constexpr int PriorWords(bool team) { return team ? 5 : 3; }
+inline constexpr int PriorLimit(bool team)
+{
+	return (static_cast<int>(Details{}.size()) - (team ? kTeamCount : kDuelCount) - 1) / PriorWords(team);
+}
+
+inline bool CanAppendPrior(const SteamLeagueRow &row, const LeagueMatchEntry &entry, bool team, size_t count)
+{
+	if (entry.matchId <= 0 || entry.matchId > 999999999999999LL || entry.matchId == row.lastMatch ||
+		count >= static_cast<size_t>(PriorLimit(team)) ||
+		static_cast<int64_t>(row.wins) + row.losses < static_cast<int64_t>(count) + 2) return false;
+	const auto &ids = entry.opponents;
+	const auto partner = entry.game.partnerId;
+	if (!OtherAccount(row, ids[0]) || (team ? !OtherAccount(row, ids[1]) || ids[0] == ids[1] : ids[1] != 0)) return false;
+	if (partner && (!team || !OtherAccount(row, partner) || partner == ids[0] || partner == ids[1])) return false;
+	int wins = 0, losses = 0;
+	auto tally = [&](const LeagueLastMatch &game) {
+		if (game.known) ++(game.won ? wins : losses);
+	};
+	tally(row.lastGame);
+	tally(entry.game);
+	for (size_t i = 0; i < count; ++i) {
+		if (row.prior[i].matchId == entry.matchId) return false;
+		tally(row.prior[i].game);
+	}
+	return wins <= row.wins && losses <= row.losses;
+}
+
+inline void AppendPrior(SteamLeagueRow &row, const LeagueMatchEntry &entry, bool team)
+{
+	if (CanAppendPrior(row, entry, team, row.prior.size())) row.prior.push_back(entry);
+}
+
+inline int PriorCount(const SteamLeagueRow &row, bool team)
+{
+	size_t count = 0;
+	while (count < row.prior.size() && CanAppendPrior(row, row.prior[count], team, count)) ++count;
+	return static_cast<int>(count);
+}
+
 inline int DetailCount(const SteamLeagueRow &row, bool team)
 {
 	if (!OpponentsValid(row, team)) return 5;
 	if (!row.lastGame.known) return team ? 7 : 6;
-	return team ? kTeamCount : kDuelCount;
+	const int count = PriorCount(row, team);
+	return (team ? kTeamCount : kDuelCount) + (count ? 1 + count * PriorWords(team) : 0);
+}
+
+// Steam tickets use at most 50 bits. The next 7 bits hold the result, map and ending.
+inline void PutPrior(Details &d, const SteamLeagueRow &row, bool team)
+{
+	const int count = PriorCount(row, team);
+	if (!count) return;
+	int word = team ? kTeamCount : kDuelCount;
+	d[word++] = kPriorMarker | count;
+	for (int i = 0; i < count; ++i) {
+		const auto &entry = row.prior[i];
+		const auto &game = entry.game;
+		const int result = !game.known ? 0 : game.won ? 1 : 2;
+		d[word++] = static_cast<int32_t>(entry.matchId);
+		d[word++] = static_cast<int32_t>(entry.matchId >> 32) | (result << 18) |
+			(Token(kMaps, game.map) << 20) | (Token(kEndings, game.endedBy) << 23);
+		d[word++] = static_cast<int32_t>(entry.opponents[0]);
+		if (team) {
+			d[word++] = static_cast<int32_t>(entry.opponents[1]);
+			d[word++] = static_cast<int32_t>(game.partnerId);
+		}
+	}
+}
+
+inline void ReadPrior(SteamLeagueRow &row, const Details &d, int count, bool team)
+{
+	int word = team ? kTeamCount : kDuelCount;
+	const int entries = d[word++] & 0xff;
+	if (entries > PriorLimit(team) || count != word + entries * PriorWords(team)) return;
+	for (int i = 0; i < entries; ++i) {
+		LeagueMatchEntry entry;
+		const uint32_t low = static_cast<uint32_t>(d[word++]);
+		const uint32_t high = static_cast<uint32_t>(d[word++]);
+		entry.matchId = (static_cast<int64_t>(high & 0x3ffffu) << 32) | low;
+		entry.opponents[0] = kIndividual | static_cast<uint32_t>(d[word++]);
+		auto &game = entry.game;
+		if (team) {
+			entry.opponents[1] = kIndividual | static_cast<uint32_t>(d[word++]);
+			const uint32_t partner = static_cast<uint32_t>(d[word++]);
+			if (partner) game.partnerId = kIndividual | partner;
+		}
+		const unsigned result = (high >> 18) & 3, map = (high >> 20) & 7, ending = (high >> 23) & 3;
+		if ((high >> 25) || result == 3 || map >= kMaps.size()) continue;
+		game.known = result != 0;
+		game.won = result == 1;
+		game.map = kMaps[map];
+		game.endedBy = kEndings[ending];
+		AppendPrior(row, entry, team);
+	}
 }
 
 inline Details Encode(const SteamLeagueRow &row)
@@ -143,6 +238,7 @@ inline Details Encode(const SteamLeagueRow &row)
 		}
 		PutCiv(d, kSecondCiv, g.opponentCivs[1]);
 	}
+	PutPrior(d, row, row.lastOpponents[1] != 0);
 	return d;
 }
 
@@ -185,11 +281,17 @@ inline bool Decode(SteamLeagueRow &row, const Details &details, int count, bool 
 	row.lastMatch = (static_cast<int64_t>(details[4]) << 32) | static_cast<uint32_t>(details[3]);
 	row.lastOpponents = {};
 	row.lastGame = {};
+	row.prior.clear();
+	const int summary = team ? kTeamCount : kDuelCount;
 	if (count == (team ? 7 : 6) || (count > 7 && (team || !details[6]))) {
 		row.lastOpponents[0] = kIndividual | static_cast<uint32_t>(details[5]);
 		if (team) row.lastOpponents[1] = kIndividual | static_cast<uint32_t>(details[6]);
 		if (!OpponentsValid(row, team)) row.lastOpponents = {};
-		else if (count == (team ? kTeamCount : kDuelCount)) ReadSummary(row, details, team);
+		else if (count == summary) ReadSummary(row, details, team);
+		else if (count > summary && (details[summary] & ~0xff) == kPriorMarker) {
+			ReadSummary(row, details, team);
+			if (row.lastGame.known) ReadPrior(row, details, count, team);
+		}
 	}
 	return Valid(row, team);
 }

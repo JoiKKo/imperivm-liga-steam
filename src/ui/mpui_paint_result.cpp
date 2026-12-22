@@ -253,7 +253,8 @@ void PaintStage(Painter &p, const State &st, const LeagueMeView &me, int x, int 
 		p.Fill(bx, by, bw, 14, pal::bg);
 		if (verdict == Verdict::Sending || verdict == Verdict::Awaiting) PaintBusyBar(p, bx, by + 3, bw, 8, GetTickCount());
 		p.Font(0);
-		const char *text = SteamLeagueEnabled() && (verdict == Verdict::Sending || verdict == Verdict::Awaiting) ? "Waiting to upload your score to Steam."
+		const char *text = SteamLeagueEnabled() && o.answer.status == "awaiting_opponent" ? "Waiting for a matching result from an opponent."
+			: SteamLeagueEnabled() && (verdict == Verdict::Sending || verdict == Verdict::Awaiting) ? "Waiting to upload your score to Steam."
 			: verdict == Verdict::Sending ? "Your report is on its way to the league. If you are offline it will be sent later."
 			: verdict == Verdict::Awaiting && team	  ? "The league waits for the other players' reports. If they do not come, yours counts after 15 minutes."
 			: verdict == Verdict::Awaiting			  ? "The league waits for your opponent's report. If it does not come, yours counts after 15 minutes."

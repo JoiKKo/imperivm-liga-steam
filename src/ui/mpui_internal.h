@@ -186,7 +186,7 @@ enum RankedArg {
 	// Giving up a 1v1 whose game closed on this player.
 	kRkSurrender,
 	// The league server asked again now, after it could not be reached.
-	kRkReconnect,
+	kRkReconnect, kRkCardNewer, kRkCardOlder,
 	kRkRow = 0x100, kRkDisputeHistory = 0x300,
 	kRkArgEnd = 0x400,
 };
@@ -247,6 +247,7 @@ struct RankedScreen {
 	int boardSeason = -1;
 	bool boardFriends = false;
 	std::string boardSearch, boardAsked, boardPick, boardSeek;
+	int64_t boardMatch = 0;
 	DWORD boardTypedAt = 0;
 	// The end of season ceremony: open, its season and queue (each queue has its own), the tab it opened over, and the ceremonies already
 	// shown in this session (season and queue).
@@ -918,6 +919,11 @@ void ApplyOpenSection();
 
 // The ranked tab (mpui_ranked.cpp, mpui_paint_ranked.cpp, mpui_paint_result.cpp).
 void RankedAction(int arg);
+struct SteamCardSelection {
+	const LeagueBoardRow *row = nullptr;
+	int index = 0;
+};
+SteamCardSelection SelectedSteamCard(const State &st);
 // Under g_lock at the start of every frame of the screen: reads the queue and opens the result when one comes.
 void RankedFrame();
 // Every frame on the game thread, under g_lock, open screen or not: calls the player when a match is found, makes or joins the room of a

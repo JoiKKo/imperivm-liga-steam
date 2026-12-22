@@ -211,6 +211,7 @@ struct LeagueRankedView {
 	std::string lang;
 	// The first ten and the page around the player, for the hub.
 	bool boardLoaded = false;
+	bool awaitingOpponent = false;
 	LeagueBoard top, around;
 	// The page the full leaderboard asked for, and what it asked.
 	bool pageLoading = false, pageLoaded = false;

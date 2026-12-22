@@ -14,3 +14,9 @@ struct LeagueLastMatch {
 	std::string myCiv, partnerCiv, map, endedBy;
 	std::array<std::string, 2> opponentCivs{};
 };
+
+struct LeagueMatchEntry {
+	int64_t matchId = 0;
+	std::array<uint64_t, 2> opponents{};
+	LeagueLastMatch game;
+};
