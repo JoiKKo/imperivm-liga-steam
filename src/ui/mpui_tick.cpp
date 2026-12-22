@@ -23,7 +23,6 @@
 #include "net/vnet.h"
 #include "net/warroom.h"
 #include "game/roomhold.h"
-#include "game/worldcam.h"
 #include "addr/state.h"
 #include "addr/ui.h"
 
@@ -652,10 +651,9 @@ void MpUiGameThreadTick()
 		}
 		PublishPlayerPov(g_s.inOnlineGame && !g_s.lan && !SpectatorWatching());
 		// The camera goes out four times a second while it moves, for the spectators who follow this player, and every 3 s anyway.
-		if (g_s.inOnlineGame && *reinterpret_cast<void **>(addr::kGame) != nullptr && GetTickCount() - g_s.camTick > 250) {
-			int player = 0, x = 0, y = 0, atX = 0, atY = 0, zoom = 0;
-			if (!WorldCamView(WorldCamNow(), atX, atY, zoom)) zoom = 0;
-			if (MpSaveLocalCamera(player, x, y) && (x != g_s.camX || y != g_s.camY || zoom != g_s.camZoom || GetTickCount() - g_s.camTick > 3000)) {
+		if (g_s.inOnlineGame && !SpectatorWatching() && *reinterpret_cast<void **>(addr::kGame) != nullptr && GetTickCount() - g_s.camTick > 250) {
+			int player = 0, x = 0, y = 0, zoom = 0;
+			if (MpSaveLocalCamera(player, x, y, &zoom) && (x != g_s.camX || y != g_s.camY || zoom != g_s.camZoom || GetTickCount() - g_s.camTick > 3000)) {
 				g_s.camTick = GetTickCount();
 				g_s.camX = x;
 				g_s.camY = y;

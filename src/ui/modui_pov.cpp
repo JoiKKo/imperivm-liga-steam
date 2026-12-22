@@ -10,6 +10,7 @@
 #include "game/bigmap.h"
 #include "game/controls.h"
 #include "game/playerpov_capture.h"
+#include "game/worldcam.h"
 #include "net/spectator.h"
 #include "ui/modui_internal.h"
 
@@ -40,11 +41,14 @@ SpectatorPovPicture SpectatorPovPrepare(int width, int height)
 		if (at.x < 0 && command.empty()) continue;
 		picture.clicks.push_back({at, click.button, view.clock - click.clock, std::move(command)});
 	}
-	picture.units.reserve(view.selection.size());
-	for (uint16_t handle : view.selection) {
-		SpectatorPovPicture::Point at;
-		if (PlayerPovUnitScreen(handle, width, height, at.x, at.y)) picture.units.push_back(at);
+	if (!view.selection.empty() && !view.strategicMap && !WorldCamAt(WorldCamNow()).overview) {
+		picture.units.reserve(view.selection.size());
+		for (uint16_t handle : view.selection) {
+			SpectatorPovPicture::Point at;
+			if (PlayerPovUnitScreen(view.player, handle, width, height, at.x, at.y)) picture.units.push_back(at);
+		}
 	}
+	if (picture.cursor.x < 0 && picture.clicks.empty() && picture.units.empty()) return {};
 	return picture;
 }
 

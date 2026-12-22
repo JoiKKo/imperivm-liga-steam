@@ -117,12 +117,14 @@ unsigned ReadSelection(uint16_t *handles)
 	}
 }
 
-bool UnitPoint(uint16_t handle, PovPoint &point)
+bool UnitPoint(int player, uint16_t handle, PovPoint &point)
 {
 	__try {
+		const char *game = *reinterpret_cast<const char **>(addr::kGame);
+		if (!game || static_cast<unsigned>(player) >= layout::kPlayerCount) return false;
 		const char *object = SelectionMapObject(handle);
 		void *map = *reinterpret_cast<void **>(addr::kMap);
-		if (!object || !map) return false;
+		if (!map || !povcapture::MarkSelectedUnit(object, layout::PlayerAt(game, player))) return false;
 		const unsigned x = Field<unsigned>(object, 0x24), y = Field<unsigned>(object, 0x28);
 		if (x >= 4000000 || y >= 4000000) return false;
 		unsigned position[2] = {x, y};
@@ -218,8 +220,8 @@ bool PlayerPovScreenPoint(const PovPoint &point, int width, int height, int &x, 
 	return x >= 0 && x < width && y >= 0 && y < height;
 }
 
-bool PlayerPovUnitScreen(uint16_t handle, int width, int height, int &x, int &y)
+bool PlayerPovUnitScreen(int player, uint16_t handle, int width, int height, int &x, int &y)
 {
 	PovPoint point;
-	return handle != 0xffff && UnitPoint(handle, point) && PlayerPovScreenPoint(point, width, height, x, y);
+	return handle != 0xffff && UnitPoint(player, handle, point) && PlayerPovScreenPoint(point, width, height, x, y);
 }

@@ -25,5 +25,5 @@ struct MpSaveInfo {
 };
 MpSaveInfo MpSaveReadInfo(const std::string &path);
 void MpSaveSetPlayerCamera(int player, int x, int y);
-bool MpSaveLocalCamera(int &player, int &x, int &y);
+bool MpSaveLocalCamera(int &player, int &x, int &y, int *followZoom = nullptr);
 void MpSaveSetPendingCameras(const std::string &text);

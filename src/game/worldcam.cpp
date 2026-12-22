@@ -260,6 +260,14 @@ float WorldCamReturnZoom(float groundZoom, float mapZoom)
 	return WorldCamWholeMap(groundZoom, mapZoom) ? WheelMinimum(mapZoom) : groundZoom;
 }
 
+float WorldCamFollowTarget(int zoom, float current, float mapZoom)
+{
+	if (zoom == kWorldCamOverviewZoom) return mapZoom;
+	if (!zoom) return WorldCamWholeMap(current, mapZoom) ? 1.0f : current;
+	// Keep the entire glide on the ground even if the viewer fits more of the map than the sender.
+	return std::max(WheelMinimum(mapZoom), zoom / 1000.0f);
+}
+
 bool WorldCamGroundRect(const WorldCamSample &ground, const WorldCamSample &view, float mapZoom, float rect[4], bool heroFocus)
 {
 	if (!ground.on || ground.overview || ground.z <= 0 || !view.on || view.mw <= 0 || view.mh <= 0) return false;
@@ -374,14 +382,14 @@ void WorldCamStop()
 	g_glide = Glide();
 }
 
-bool WorldCamView(int64_t now, int &x, int &y, int &zoom)
+bool WorldCamView(int64_t now, int &x, int &y, int &zoom, WorldCamScale scale)
 {
 	std::lock_guard<std::mutex> lock(g_lock);
 	const WorldCamSample s = SampleLocked(now);
 	if (!s.on) return false;
 	x = static_cast<int>(std::lround(s.cx));
 	y = static_cast<int>(std::lround(s.cy));
-	zoom = std::max(1, static_cast<int>(std::lround(g_glide.zTo * 1000)));
+	zoom = scale == WorldCamScale::Follow && s.overview ? kWorldCamOverviewZoom : std::max(1, static_cast<int>(std::lround(g_glide.zTo * 1000)));
 	return true;
 }
 

@@ -47,6 +47,10 @@ void WorldCamSetFrame(float mcx, float mcy, float mw, float mh, float zMin, cons
 float WorldCamMapZoom(float viewW, float viewH, float mapW, float mapH);
 bool WorldCamWholeMap(float z, float mapZoom);
 float WorldCamReturnZoom(float groundZoom, float mapZoom);
+// The overview fits the receiver's viewport. On the wire 1 (below any ground zoom) denotes that mode, 0 the native camera.
+constexpr int kWorldCamOverviewZoom = 1;
+enum class WorldCamScale { Local, Follow };
+float WorldCamFollowTarget(int zoom, float current, float mapZoom);
 // The focus marker centred on the return view, in projected world coordinates (right and bottom exclusive).
 bool WorldCamGroundRect(const WorldCamSample &ground, const WorldCamSample &view, float mapZoom, float rect[4], bool heroFocus = false);
 // The wheel stops at the game's own scale when it crosses it. A spectator can still follow players outside the wheel's range.
@@ -69,7 +73,7 @@ bool WorldCamSettled(int64_t now);
 void WorldCamStop();
 // The centre, in projected pixels, and the z the camera goes to, in thousandths; false while it is off. This, and not the game's view
 // (which follows the cursor when the camera is far), is where the player looks.
-bool WorldCamView(int64_t now, int &x, int &y, int &zoom);
+bool WorldCamView(int64_t now, int &x, int &y, int &zoom, WorldCamScale scale = WorldCamScale::Local);
 // What the map view shows, inclusive. False while the camera is off.
 bool WorldCamShown(int64_t now, int rect[4]);
 // The projected point drawn at (lx, ly) of the screen. False in the margins, where there is no map to click.
