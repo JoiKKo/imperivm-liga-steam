@@ -169,6 +169,7 @@ inline void ReadSummary(SteamLeagueRow &row, const Details &d, bool team)
 
 inline bool Valid(const SteamLeagueRow &row, bool team = false)
 {
+	if (!team && SteamDuelExcluded(row.id)) return false;
 	if (!row.id || row.score < 0 || row.score > 1000000 || row.wins < 0 || row.wins > 10000000 ||
 		row.losses < 0 || row.losses > 10000000 || row.lastMatch <= 0) return false;
 	// Steam stores client-supplied totals. Even against an extreme favourite, a win cannot earn more than K.
