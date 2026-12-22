@@ -24,6 +24,7 @@
 #include "game/chat.h"
 #include "game/controls.h"
 #include "game/gamelayout.h"
+#include "game/gamemenu.h"
 #include "game/loadcurtain.h"
 #include "game/povfog.h"
 #include "game/quickicons.h"
@@ -613,26 +614,20 @@ void ViewCentreFor(const Rects &r, float wx, float wy, float &cx, float &cy)
 	cy = axis(wy, static_cast<float>(r.bounds.top), static_cast<float>(r.bounds.bottom), (r.view.bottom - r.view.top) * 0.5f);
 }
 
-// The game's view brought where the game takes the mouse at (wx, wy) as it is: its hover and cursor, its press, its box, its drag. Past
-// z = 1 the camera's footprint lies in the game's view (Follow), so only a lag of it leaves the point out (a box held while the camera
-// scrolls), and the view goes back to the camera. Below, the view follows the point; with `exact` (a press, a release, a button held) it
-// moves at once when the point is out of it, and not while it is in; else it waits until the mouse is still (PostPointerMove posts a move
-// then).
-void BringViewToPointer(const WorldCamSample &s, float wx, float wy, bool exact, int64_t now, Rects &r)
+// At low zoom the native view follows the pointer. Only ordinary hover can wait for it to settle. Near the edge of the
+// map even a small shift of the bounded view centre can uncover the intended target.
+void BringViewToPointer(const WorldCamSample &s, const WorldPointer &p, bool exact, int64_t now, Rects &r)
 {
 	g_cam.pointerWaits = false;
-	const bool outside = wx < r.view.left || wx >= r.view.right || wy < r.view.top || wy >= r.view.bottom;
+	const bool followCamera = s.z >= 0.999f;
+	if ((exact || followCamera) && p.InView(r.view.left, r.view.top, r.view.right, r.view.bottom)) return;
 	float cx = 0, cy = 0;
-	if (s.z >= 0.999f) {
-		if (!outside) return;
-		ViewCentreFor(r, s.cx, s.cy, cx, cy);
-	}
-	else {
-		ViewCentreFor(r, wx, wy, cx, cy);
+	ViewCentreFor(r, followCamera ? s.cx : p.wx, followCamera ? s.cy : p.wy, cx, cy);
+	if (!exact && !followCamera) {
 		const float vw = static_cast<float>(r.view.right - r.view.left), vh = static_cast<float>(r.view.bottom - r.view.top);
 		const float vcx = (r.view.left + r.view.right) * 0.5f, vcy = (r.view.top + r.view.bottom) * 0.5f;
-		if ((exact && !outside) || (std::fabs(cx - vcx) <= vw * kPointerOff && std::fabs(cy - vcy) <= vh * kPointerOff)) return;
-		if (!exact && (MsSince(g_cam.mouseAt, now) < kPointerStillMs || MsSince(g_cam.followAt, now) < kPointerStillMs)) {
+		if (std::fabs(cx - vcx) <= vw * kPointerOff && std::fabs(cy - vcy) <= vh * kPointerOff) return;
+		if (MsSince(g_cam.mouseAt, now) < kPointerStillMs || MsSince(g_cam.followAt, now) < kPointerStillMs) {
 			g_cam.pointerWaits = true;
 			return;
 		}
@@ -1020,7 +1015,23 @@ static void ResumeGround(int64_t now)
 	Capture(true, ground.z);
 }
 
-WorldMouseAction WorldZoomMousePoint(int &msg, int sx, int sy, short local[2])
+bool WorldZoomItemPoint(int sx, int sy, int point[2])
+{
+	if (!g_cam.on || !WorldSilenceOn() || ViewLocked()) return false;
+	Ours ours;
+	const int64_t now = WorldCamNow();
+	const WorldCamSample s = WorldCamAt(now);
+	const WorldPointer p = WorldCamPointer(s, sx, sy);
+	Rects r;
+	if (!p.onMap || !ReadRectsRaw(r)) return false;
+	// The recipient needs a native visual even on the first drop, before the pointer has settled.
+	if (!ViewFollowsObject()) BringViewToPointer(s, p, true, now, r);
+	point[0] = p.x;
+	point[1] = p.y;
+	return true;
+}
+
+WorldMouseAction WorldZoomMousePoint(int &msg, int sx, int sy, short local[2], bool placing)
 {
 	if (!g_cam.on) return WorldMouseAction::Pass;
 	const bool queued = g_cam.orderButtons.TakeShift(msg);
@@ -1033,12 +1044,11 @@ WorldMouseAction WorldZoomMousePoint(int &msg, int sx, int sy, short local[2])
 	Ours ours;
 	const int64_t now = WorldCamNow();
 	const WorldCamSample s = WorldCamAt(now);
-	float wx = 0, wy = 0;
+	const WorldPointer p = WorldCamPointer(s, sx, sy);
 	const bool leftPress = msg == kLeftDown || msg == kLeftDouble;
 	// The second half of a map double click may arrive after the camera is already on the ground.
 	const bool trailingDouble = msg == kLeftDouble && g_cam.descendedOnPress && !s.overview;
 	if (leftPress) g_cam.swallowLeftUp = g_cam.descendedOnPress = false;
-	const bool onMap = WorldCamToWorld(s, static_cast<float>(sx), static_cast<float>(sy), wx, wy);
 	Rects r;
 	const auto consumePress = [] {
 		g_cam.visit.CancelClick();
@@ -1046,16 +1056,21 @@ WorldMouseAction WorldZoomMousePoint(int &msg, int sx, int sy, short local[2])
 		return WorldMouseAction::Consume;
 	};
 	const bool mapPress = s.overview && leftPress;
-	if (trailingDouble || (mapPress && (!WorldSilenceOn() || ViewLocked() || g_cam.drag || !onMap || !InsideMap(sx, sy)))) return consumePress();
-	if (!ReadRectsRaw(r)) return mapPress ? consumePress() : WorldMouseAction::Pass;
-	if (PressMessage(msg) && (queued || !g_cam.orderClicks.points.empty()) && onMap && InsideMap(sx, sy) && !ViewLocked() && !g_cam.drag && CanGiveUnitOrder(msg))
-		g_cam.orderClicks.Order(queued, wx, wy, s.zx, s.zy, GetTickCount());
+	const bool placePress = placing && leftPress;
+	if (trailingDouble || (mapPress && !WorldSilenceOn()) || ((mapPress || placePress) && (ViewLocked() || g_cam.drag || !p.onMap))) return consumePress();
+	if (!ReadRectsRaw(r)) return mapPress || placePress ? consumePress() : WorldMouseAction::Pass;
+	if (placePress) msg = kLeftDown;
+	if (PressMessage(msg) && (queued || !g_cam.orderClicks.points.empty()) && p.onMap && !ViewLocked() && !g_cam.drag && CanGiveUnitOrder(msg))
+		g_cam.orderClicks.Order(queued, p.wx, p.wy, s.zx, s.zy, GetTickCount());
 	if (MouseMessage(msg)) {
 		if (!ViewLocked() && !ViewFollowsObject()) {
-			const bool exact = PressMessage(msg) || ReleaseMessage(msg) || (!g_cam.drag && ButtonsDown());
-			BringViewToPointer(s, wx, wy, exact, now, r);
+			// A siege preview left at the edge of the native view would validate a different place from the press.
+			const bool exact = PressMessage(msg) || ReleaseMessage(msg) || (!g_cam.drag && (placing || ButtonsDown()));
+			BringViewToPointer(s, p, exact, now, r);
 		}
-		if (!s.overview || !WorldSilenceOn() || ViewLocked() || !InsideMap(sx, sy) || g_cam.drag) g_cam.visit.CancelClick();
+		if (placePress && !p.InView(r.view.left, r.view.top, r.view.right, r.view.bottom)) return consumePress();
+		// In the final photo a click selects troops without leaving the overview.
+		if (!s.overview || !WorldSilenceOn() || ViewLocked() || !InsideMap(sx, sy) || g_cam.drag || EndMenuCovered()) g_cam.visit.CancelClick();
 		else if (leftPress) {
 			const auto action = g_cam.visit.Pick(s, static_cast<float>(sx), static_cast<float>(sy), MapTargetAt, now, msg == kLeftDouble);
 			if (action == WorldMapAction::Descend) {
@@ -1082,14 +1097,13 @@ WorldMouseAction WorldZoomMousePoint(int &msg, int sx, int sy, short local[2])
 			g_cam.mouseY = sy;
 			g_cam.mouseAt = now;
 		}
-		g_cam.seenX = wx;
-		g_cam.seenY = wy;
+		g_cam.seenX = p.wx;
+		g_cam.seenY = p.wy;
 		g_cam.seen = true;
 		g_cam.unseenPosts = 0;
 	}
-	const int px = static_cast<int>(std::floor(wx)), py = static_cast<int>(std::floor(wy));
-	local[0] = static_cast<short>(std::clamp(px, static_cast<int>(r.view.left), static_cast<int>(r.view.right) - 1) - r.view.left);
-	local[1] = static_cast<short>(std::clamp(py, static_cast<int>(r.view.top), static_cast<int>(r.view.bottom) - 1) - r.view.top);
+	local[0] = static_cast<short>(std::clamp(p.x, static_cast<int>(r.view.left), static_cast<int>(r.view.right) - 1) - r.view.left);
+	local[1] = static_cast<short>(std::clamp(p.y, static_cast<int>(r.view.top), static_cast<int>(r.view.bottom) - 1) - r.view.top);
 	return result;
 }
 

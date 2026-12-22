@@ -128,7 +128,9 @@ bool WorldZoomCameraOn();
 // given a move of the mouse where it is (through the window), so its hover, box, cursor and building's ghost follow.
 // On the overview, a structure gets one complete click so the selection box cannot extend to units.
 enum class WorldMouseAction { Pass, Click, Consume };
-WorldMouseAction WorldZoomMousePoint(int &msg, int sx, int sy, short local[2]);
+WorldMouseAction WorldZoomMousePoint(int &msg, int sx, int sy, short local[2], bool placing);
+// The inventory asks for projected map pixels directly, bypassing the map view's mouse messages.
+bool WorldZoomItemPoint(int sx, int sy, int point[2]);
 // Game thread: what the camera shows of the map, in projected pixels (inclusive, within the map's bounds). False while it is off.
 bool WorldZoomFootprint(int rect[4]);
 // Game thread: the camera at once on the projected point (x, y), at `zoom` thousandths (0: as it is), for a spectator who follows a

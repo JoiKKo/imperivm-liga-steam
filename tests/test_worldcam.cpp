@@ -618,6 +618,39 @@ void MapFitAndPick()
 	}
 }
 
+void OrderTargets()
+{
+	const int64_t now = WorldCamNow();
+	WorldCamStop();
+	CHECK(!WorldCamPointer(WorldCamAt(now), 100, 100).onMap);
+	// The inventory passes the screen point, including the HUD above the map.
+	WorldCamStart(800, 530, kW, kH, 8000, 4000, kMin, 4, kBounds, now);
+	const auto native = WorldCamPointer(WorldCamAt(now), 1400, 230);
+	CHECK(native.onMap && native.x == 8600 && native.y == 3700);
+	CHECK(!WorldCamPointer(WorldCamAt(now), 800, 79).onMap);
+	CHECK(!WorldCamPointer(WorldCamAt(now), 1600, 530).onMap);
+	CHECK(!WorldCamPointer(WorldCamAt(now), 800, 980).onMap);
+	WorldCamRestore(8000, 4000, 0.5f, now);
+	const auto hover = WorldCamPointer(WorldCamAt(now), 1400, 230);
+	CHECK(hover.onMap && hover.x == 9200 && hover.y == 3400);
+	// While the 1:1 view catches up, a press must never place a siege machine at its clamped edge.
+	CHECK(!hover.InView(7200, 3550, 8800, 4450));
+	CHECK(hover.InView(8400, 2950, 10000, 3850));
+	CHECK(!hover.InView(7600, 2950, 9200, 3850));
+	CHECK(!hover.InView(8400, 2500, 10000, 3400));
+	// The native centre can move only 100 pixels to the left here. The target still needs that move.
+	WorldCamRestore(1600, 4000, 0.5f, now);
+	const auto edge = WorldCamPointer(WorldCamAt(now), 25, 530);
+	CHECK(edge.onMap && edge.x == 50 && !edge.InView(100, 3550, 1700, 4450));
+	CHECK(edge.InView(0, 3550, 1600, 4450));
+	WorldCamRestore(8000, 4000, 2, now);
+	const auto drop = WorldCamPointer(WorldCamAt(now), 1401, 231);
+	CHECK(drop.onMap && drop.x == 8300 && drop.y == 3850);
+	WorldCamRestore(8000, 4000, kMin, now);
+	const auto overview = WorldCamPointer(WorldCamAt(now), 1200, 305);
+	CHECK(overview.onMap && overview.x == 12000 && overview.y == 2000);
+}
+
 // What a spectator gets of it: the centre, the z it goes to, and the rectangle the points of the screen are taken from.
 void Watched()
 {
@@ -655,6 +688,7 @@ int main()
 	MapDuringWheel();
 	MapFirstFrame();
 	MapFitAndPick();
+	OrderTargets();
 	OutAndBack();
 	Anchor();
 	NewTurn();

@@ -3,6 +3,7 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -37,6 +38,8 @@ struct Row {
 	Result result = Result::Unknown;
 	StatSample sample;
 	std::string civilization;
+	std::string mostUsedUnit;
+	unsigned mostUsedCount = 0;
 	std::shared_ptr<const BattleImage> portrait;
 	int settlements = -1;
 	bool recorded = false, mvp = false;
@@ -46,6 +49,16 @@ struct Summary {
 	uint32_t clockMs = 0;
 	std::string title;
 	std::vector<Row> rows;
+
+	void GroupTeams()
+	{
+		std::stable_sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) { return a.player.team < b.player.team; });
+	}
+
+	bool TeamBreak(size_t i) const
+	{
+		return i > 0 && i < rows.size() && rows[i - 1].player.team != rows[i].player.team;
+	}
 };
 
 // The bonus only ranks the end screen. It does not change the score in the game or on Steam.

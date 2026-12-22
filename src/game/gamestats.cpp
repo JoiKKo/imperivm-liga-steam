@@ -14,14 +14,67 @@
 #include "core/log.h"
 #include "game/allycolors.h"
 #include "game/endstats.h"
+#include "game/gamehook.h"
 #include "game/gamelayout.h"
+#include "game/loadcurtain.h"
+#include "game/unitproduction.h"
 #include "hooks/gameload.h"
 #include "core/winpath.h"
 #include "mods/modvars.h"
 
 namespace {
 const size_t kGameStats = 0x258, kStatsRecordSize = 0xd0;
+const size_t kRecordProduced = 0x40;
 const char kFileSuffix[] = ".stats";
+
+#ifdef IMPERIVM_STEAM_LEAGUE
+typedef int(__fastcall *UnitSetPlayer_t)(void *unit, void *edx, int player);
+UnitSetPlayer_t g_origUnitSetPlayer = nullptr;
+UnitProduction g_production[kStatMaxPlayers];
+
+void ClearProduction()
+{
+	for (auto &player : g_production) player.Clear();
+}
+
+// CVXUnit::SetPlayer increments produced only for military units that change owner, including the first owner.
+// The first units can arrive before GameStatsTick ever sees the map.
+int __fastcall HookUnitSetPlayer(void *unit, void *edx, int player)
+{
+	const char *game = *reinterpret_cast<const char *const *>(addr::kGame);
+	if (!game || !unit || player < 0 || player >= kStatMaxPlayers) return g_origUnitSetPlayer(unit, edx, player);
+	const char *record = game + kGameStats + (player + 1) * kStatsRecordSize;
+	const unsigned before = Field<unsigned>(record, kRecordProduced);
+	const char *type = Field<const char *>(unit, 0x3c);
+	const int result = g_origUnitSetPlayer(unit, edx, player);
+	if (game == *reinterpret_cast<const char *const *>(addr::kGame)) {
+		g_production[player].Observe(game, type, before, Field<unsigned>(record, kRecordProduced));
+	}
+	return result;
+}
+
+// CVXScriptClass: the help uses the class id, while SetPlayer records the localized display name for the highest level.
+const size_t kClassId = 4, kClassHelp = 0x6e8, kClassDisplayName = 0x8d4;
+
+bool ReadClassText(const char *type, size_t offset, char *out, size_t capacity)
+{
+	__try {
+		const char *name = type + offset;
+		const unsigned size = layout::StringSize(name);
+		const char *text = layout::StringChars(name);
+		if (!text || !size || size >= capacity || size > Field<unsigned>(name, layout::kStringCapacity)) return false;
+		for (unsigned i = 0; i < size; ++i) {
+			if (!text[i]) return false;
+			out[i] = text[i];
+		}
+		out[size] = 0;
+		return true;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+#endif
 
 // The totals function adds up into this: mask at 0, gold 1, food 2, units on the map 3, units in buildings 4, city points 5, mask again at 6.
 struct Totals {
@@ -133,7 +186,7 @@ bool ReadRecord(const char *game, int index, StatSample &s, int &killRatio, int 
 {
 	__try {
 		const char *record = game + kGameStats + (index + 1) * kStatsRecordSize;
-		const int goldSpent = Field<int>(record, 0x38), built = Field<int>(record, 0x40), lost = Field<int>(record, 0x48);
+		const int goldSpent = Field<int>(record, 0x38), built = Field<int>(record, kRecordProduced), lost = Field<int>(record, 0x48);
 		s.values[kStatGoldSpent] = goldSpent;
 		s.values[kStatFoodSpent] = Field<int>(record, 0x3c);
 		s.values[kStatUnitsBuilt] = built;
@@ -172,7 +225,7 @@ bool ReadFacts(const char *game, int index, GameRecordFacts &out, char *unit, si
 		out.lost = Field<uint32_t>(record, 0x48);
 		out.armyMax = Field<uint32_t>(record, 0x4c);
 		out.bestLevel = Field<uint32_t>(record, 0x50);
-		out.produced = Field<uint32_t>(record, 0x40);
+		out.produced = Field<uint32_t>(record, kRecordProduced);
 		out.gold = Field<uint32_t>(record, 0xac) + Field<uint32_t>(record, 0xb0) + Field<uint32_t>(record, 0xb4);
 		const char *s = record + kRecordBestUnit;
 		const unsigned size = layout::StringSize(s);
@@ -353,6 +406,9 @@ void NoteEnd(const char *game)
 void AfterGameLoad(const char *path, int result)
 {
 	if (result != 0 || !path) return;
+#ifdef IMPERIVM_STEAM_LEAGUE
+	ClearProduction();
+#endif
 	g_loadPending = true;
 	g_loadData = ReadWholeFile(DiskPath(path) + kFileSuffix);
 }
@@ -445,6 +501,12 @@ void InstallGameStats(bool knownExe)
 {
 	if (!InstallGameLoadHook(knownExe)) return;
 	OnGameLoadedFrom(&AfterGameLoad);
+#ifdef IMPERIVM_STEAM_LEAGUE
+	LoadCurtainOnMatchEnd(&ClearProduction);
+	if (!HookFunction(addr::kUnitSetPlayer, &HookUnitSetPlayer, &g_origUnitSetPlayer)) {
+		LogW("game", "the match summary cannot show the most used military unit");
+	}
+#endif
 }
 
 std::vector<MatchNote> GameStatsNotes()
@@ -524,7 +586,7 @@ bool GameStatsLive(std::vector<StatsLivePlayer> &players, uint32_t &clockMs)
 	return true;
 }
 
-bool GameStatsRecordOf(int player, GameRecordFacts &out)
+bool GameStatsRecordOf(int player, GameRecordFacts &out, bool includeMostUsed)
 {
 	out = GameRecordFacts();
 	const char *game = *reinterpret_cast<char **>(addr::kGame);
@@ -532,5 +594,22 @@ bool GameStatsRecordOf(int player, GameRecordFacts &out)
 	char unit[128] = {};
 	if (!ReadFacts(game, player, out, unit, sizeof(unit))) return false;
 	out.bestUnit = unit;
+#ifdef IMPERIVM_STEAM_LEAGUE
+	if (includeMostUsed) {
+		const auto most = g_production[player].MostUsed(game, out.produced);
+		if (most.type && ReadClassText(most.type, kClassDisplayName, unit, sizeof(unit))) {
+			out.mostUsedUnit = unit;
+			out.mostUsedCount = most.count;
+			if (ReadClassText(most.type, kClassId, unit, sizeof(unit))) out.mostUsedId = unit;
+			// A variant can share another class's help page, even when it has its own icon.
+			if (ReadClassText(most.type, kClassHelp, unit, sizeof(unit))) {
+				const std::string path = unit;
+				const size_t slash = path.find_last_of("/\\");
+				const std::string topic = slash == std::string::npos ? path : path.substr(slash + 1);
+				if (topic != "**Invalid**" && topic != out.mostUsedId) out.mostUsedHelp = topic;
+			}
+		}
+	}
+#endif
 	return true;
 }
