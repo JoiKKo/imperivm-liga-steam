@@ -489,6 +489,79 @@ void SuccessiveDeparturesDuringElection()
 	match.Drain();
 }
 
+void FreezeAcrossExclusion(bool anotherLeaves)
+{
+	Match match(1);
+	if (!match.Play(4000)) return;
+	// Seat 3 stops replying. Steam still lists it. One guest sees a
+	// departure about a second before the coordinator hits its limit.
+	const unsigned limit = match.peers[3].next + kWindow;
+	match.current.mask &= ~(1u << 3);
+	if (!match.Play((kWindow - 10) * kStepMs)) return;
+	if (anotherLeaves) match.current.mask &= ~(1u << 2);
+	match.peers[1].view.mask &= ~(1u << (anotherLeaves ? 2 : 3));
+	if (!match.Play(10 * kStepMs)) return;
+	const auto &host = match.peers[0].session;
+	const auto &guest = match.peers[1].session;
+	CHECK(guest.Migrating());
+	CHECK_EQ(host.Excluded(), 0u);
+	// The slow guest's Freeze and the coordinator's Exclude cross in flight.
+	if (!match.Play(kStepMs)) return;
+	CHECK_EQ(match.peers[0].next, limit + 1);
+	CHECK_EQ(host.Excluded(), 1u << 3);
+	CHECK_EQ(guest.Excluded(), 0u);
+	for (auto &peer : match.peers) peer.view = match.current;
+	if (!match.Play(16000)) return;
+	CHECK_EQ(guest.Excluded(), 1u << 3);
+	match.Verify(0);
+	match.Drain();
+}
+
+enum class FinalResume { Missing, Partial, Delayed };
+
+void ExitDuringResume(FinalResume delivery)
+{
+	Match match(1);
+	if (!match.Play(5000)) return;
+	match.Drop(3, 0);
+	const bool missing = delivery == FinalResume::Missing;
+	const bool delayed = delivery == FinalResume::Delayed;
+	if (!match.Play(missing ? 1600 : 1755)) return;
+	CHECK_EQ(match.freezes, 3u);
+	// Seat 1 exits before its Resume, during the broadcast, or with
+	// the owner's copy still in transit. No later packets can overtake it.
+	unsigned targets = 0;
+	auto cut = match.transit.end();
+	for (auto it = match.transit.begin(); it != match.transit.end(); ++it) {
+		if (it->second.from != 1) continue;
+		Packet p;
+		CHECK(Decode(it->second.wire, p));
+		CHECK(p.kind == Kind::Resume);
+		targets |= 1u << it->second.to;
+		if (it->second.to == (delayed ? 0u : 2u)) cut = it;
+	}
+	CHECK_EQ(targets, missing ? 0u : 0b0101u);
+	if (cut != match.transit.end()) {
+		if (delayed) match.transit.emplace(cut->first + 2300, cut->second);
+		match.transit.erase(cut);
+	}
+	match.Drop(1, 0);
+	if (delayed) match.changed += 1000;
+	if (!match.Play(500)) return;
+	const auto &host = match.peers[0].session;
+	CHECK_EQ(host.Mask(), delivery == FinalResume::Partial ? 0b0111u : kAll);
+	CHECK_EQ(match.peers[2].session.Mask(), delayed ? 0b0111u : kAll);
+	if (delayed) {
+		// The owner starts a second handoff before the old Resume arrives.
+		if (!match.Play(2000)) return;
+		CHECK_EQ(host.Mask(), 0b0111u);
+		CHECK(host.Migrating());
+	}
+	if (!match.Play(16000)) return;
+	match.Verify(0);
+	match.Drain();
+}
+
 void CancelReloadAfterLongWait()
 {
 	Match match(3);
@@ -742,6 +815,11 @@ int main(int argc, char **argv)
 	SuccessiveDepartures();
 	SuccessiveDeparturesAtTurn97();
 	SuccessiveDeparturesDuringElection();
+	FreezeAcrossExclusion(false);
+	FreezeAcrossExclusion(true);
+	ExitDuringResume(FinalResume::Missing);
+	ExitDuringResume(FinalResume::Partial);
+	ExitDuringResume(FinalResume::Delayed);
 	CancelReloadAfterLongWait();
 	DepartureAfterTimeout();
 	IncompleteDeparture();

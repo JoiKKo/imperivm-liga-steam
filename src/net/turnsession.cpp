@@ -124,6 +124,16 @@ bool Session::Exclude(const Packet &p)
 	}
 	if (dropped & (1u << room_.host)) room_.host = Coordinator();
 	observed_ = 0;
+	// The coordinator can exclude a silent peer just as another player
+	// freezes for that same departure. Retire only superseded votes.
+	if (move_.frozen && !move_.Recovering()) {
+		for (unsigned i = 0; i < kSeats; ++i) {
+			if (!(dropped & (1u << i)) && (move_.votes[i] & mask_) != mask_) continue;
+			move_.frozen &= ~(1u << i);
+			move_.votes[i] = move_.at[i] = move_.owners[i] = 0;
+			if (i == room_.local) move_.remaining = 0;
+		}
+	}
 	for (unsigned i = 0; i < kSeats; ++i) {
 		if (!(dropped & (1u << i))) continue;
 		// Frames already published are immutable. They carry their own
@@ -204,7 +214,9 @@ bool Session::Receive(uint64_t peer, const std::string &wire, uint64_t now)
 	if (p.lobby != room_.lobby || p.match != room_.match) return true;
 	if (room_.roster[p.seat] != peer) return Fail("sender does not match the room");
 	if (!(mask_ & (1u << p.seat))) return true;
-	if (move_.Recovering() && !(move_.remaining & (1u << p.seat))) return true;
+	// A delayed Resume from a departed peer may belong to the handoff
+	// we just completed. Keep current-stream direct inputs until replay.
+	if (Migrating() && !(move_.remaining & (1u << p.seat)) && (move_.Recovering() || p.mask != wireMask_)) return true;
 	if (p.mask != (p.kind == Kind::Exclude ? mask_ : wireMask_)) {
 		// A new turn can overtake a different peer's final Resume.
 		if (p.mask != move_.remaining || !(move_.resumed & (1u << p.seat)) || move_.future.size() >= kWindow * kSeats)

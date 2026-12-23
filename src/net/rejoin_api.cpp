@@ -201,7 +201,7 @@ void RejoinGameThreadTickInner()
 			else if (g_session.role == kHost && m.peer == g_session.peer) {
 				HostCancel(Tr("the player canceled (") + m.data + ")");
 			}
-			else if (g_session.role == kOther) {
+			else if (g_session.role == kOther && (!g_session.coordinated || m.peer == g_session.peer)) {
 				Unfreeze();
 				ResetRole();
 			}
@@ -329,7 +329,7 @@ void RejoinRequest(uint64_t hostId, const std::string &hostName, const std::vect
 
 void RejoinCancel()
 {
-	if (!RejoinClientActive()) return;
+	if (!RejoinClientCanCancel()) return;
 	if (g_session.peer) SteamRejoinSend(g_session.peer, kRjCancel, "canceled it");
 	if (g_session.phase >= kBWaitData) SteamLeaveLobby();
 	ReloadDrop();
@@ -340,6 +340,11 @@ void RejoinCancel()
 bool RejoinClientActive()
 {
 	return g_session.role == kBack && g_session.phase < kBWaitLoad && g_reload.phase < kRQuit;
+}
+
+bool RejoinClientCanCancel()
+{
+	return RejoinClientActive() && turns::CanCancelReturn(g_reload.turns.generation != 0, g_reload.phase == kRWaitGo, g_reload.phase >= kRQuit);
 }
 
 std::string RejoinClientStatus()

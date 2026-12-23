@@ -31,6 +31,7 @@ void RejoinOnSteamMessage(uint64_t peer, uint8_t type, const std::string &data);
 void RejoinRequest(uint64_t hostId, const std::string &hostName, const std::vector<std::pair<uint64_t, std::string>> &others = {});
 void RejoinCancel();
 bool RejoinClientActive();
+bool RejoinClientCanCancel();
 std::string RejoinClientStatus();
 bool RejoinClientFailed();
 void RejoinClientDismiss();

@@ -254,6 +254,12 @@ void __fastcall HookMsgExecute(void *cmd)
 		RaiseQuitTimeouts();
 		if (g_session.role == kNoRole) {
 			g_session.role = kOther;
+#if IMPERIVM_COORDINATED_TURNS
+			// Remember the sender of the actual stop, even if Steam replaces
+			// the owner before the first chunk of the save reaches us.
+			g_session.peer = TurnFreezeHost();
+			g_session.coordinated = g_session.peer != 0;
+#endif
 			g_session.slot = slot;
 			g_session.deadline = GetTickCount() + 180000;
 			UiToast("A player is rejoining the game: it pauses for a few seconds while they join.");

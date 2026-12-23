@@ -325,6 +325,13 @@ bool TurnRestarting()
 	return g_turns.original.generation && !g_turns.game && !g_turns.skipped;
 }
 
+uint64_t TurnFreezeHost()
+{
+	const auto &g = g_turns;
+	if (!TurnControlsTransport() || !g.session.Started() || g.session.Owner() >= turns::kSeats) return 0;
+	return g.original.players[g.session.Owner()];
+}
+
 bool TurnCanFreeze(const void *cmd, int slot)
 {
 	const auto &g = g_turns;

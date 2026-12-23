@@ -82,11 +82,32 @@ The player lobby can advertise a separate Steam lobby for the broadcast. Only me
 
 While waiting for the initial agreement, each survivor can confirm a further departure after the same grace period. A revised vote can only remove seats at the original frozen tick. Replay still requires every survivor to agree on the final group.
 
+If another player leaves during replay or before sending the last `Resume`, wait for a stable smaller roster. Every remaining player must confirm the same tick, history and states. Complete the original handoff first because some peers may have already received every confirmation. Immediately start the next handoff for the smaller roster. A delayed confirmation from the departed player can then be ignored. If a 128-turn exclusion crosses a `Freeze`, retire the votes superseded by the exclusion.
+
 ## Returning to the match
 
 The Steam owner checks the original player and seat after the handoff. A returning player can enter the lobby while the current group keeps playing. The owner orders a stop through the coordinated turn stream. Each remaining player checks the stop tick, the original roster and the new active seats before confirming the shared save. Everyone reloads together, even when hot rejoin is enabled. The new session uses a fresh identifier so messages from the previous session cannot affect it.
 
 The original player can take their army back while it is still in play. Defeat, surrender, exclusion for excessive lag and an ended match prevent a return. A refusal displays the reason sent by the host. A cancellation before the group commits to loading lets the remaining players resume.
+
+The returning player can cancel until acknowledging the coordinated save. The host may send the load command as soon as the last acknowledgement arrives. Before that command, peers watch for the original host leaving, including while waiting for the first save chunk. They require a consistent room with a new owner and the old host absent for three seconds before abandoning the transfer. Losing the host while the final load command is being distributed remains a risk.
+
+## Repeating the eight-player simulations
+
+The regular test suite runs a short smoke test. After `tools\run-tests.bat`, run the full scenarios in PowerShell with:
+
+```powershell
+1..20 | ForEach-Object {
+    & .\build\tests\test_turnhours.exe --hour $_
+    if ($LASTEXITCODE -ne 0) { throw "Scenario $_ failed" }
+}
+```
+
+Each seed runs eight sessions to one hour of active simulated time. The test varies the slow seat, round-trip delay (500 to 1500 ms), traffic and timing. It exercises simultaneous pause requests, owner and coordinator changes, three rapid departures, cancelled transfers, host loss before loading, eight successful returns and temporary stalls. Each sender-to-recipient link delivers messages in order, with jitter and occasional extra delays.
+
+The test uses the turn protocol and a synthetic world with numbered commands. It compares all surviving worlds before each reload and all eight at the end. New orders stop 3.5 seconds before requesting a return and remain off during the transfer. Unapplied orders from departing players are counted separately. Successful reloads copy the agreed world into new sessions. Steam membership, the save transfer and native gameplay are simulated.
+
+Each passing line reports the seed, slow seat (zero-based), nominal RTT in ms, active and elapsed milliseconds, turns, pause cycles, exits, roster settlements, returns, interrupted returns, issued orders, applied orders, retired orders, message deliveries, latency spikes, replay packets and final world digest.
 
 ## Scope
 

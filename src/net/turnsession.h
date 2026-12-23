@@ -86,7 +86,7 @@ private:
 	bool Marker(const Packet &p, uint64_t now);
 	bool Replay(Packet p);
 	bool Migrate(uint64_t now);
-	bool FinishMigration(uint64_t now);
+	bool FinishMigration(uint64_t now, unsigned present);
 	void Remember(const Frame &frame);
 	bool CreateKey(Proof &publicKey);
 	bool Sign(Input &in) const;

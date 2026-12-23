@@ -60,9 +60,7 @@ bool Session::Observe(unsigned mask, unsigned owner, uint64_t now)
 	if (Migrating() && !alone) {
 		if ((move_.remaining & mask) != mask || (move_.remaining == mask && move_.owner != owner))
 			return Fail("membership changed during migration");
-		// While waiting for Freeze, a further departure must pass the same
-		// Steam grace period. Replay and Resume already bind us to a roster.
-		if (move_.remaining == mask || move_.Recovering()) {
+		if (move_.remaining == mask) {
 			ForgetObservation();
 			return true;
 		}
@@ -93,6 +91,14 @@ bool Session::Observe(unsigned mask, unsigned owner, uint64_t now)
 		output_.clear();
 		return true;
 	}
+	if (Migrating() && move_.Recovering()) {
+		// A player can leave after voting Freeze but before sending Resume.
+		// Every survivor must have reached and confirmed the same history.
+		// Finish the original handoff first, since some peers may already
+		// have all the votes. Then vote on the next, smaller roster.
+		if ((move_.resumed & mask) != mask) return true;
+		if (!FinishMigration(now, mask)) return false;
+	}
 	Packet p;
 	p.kind = Kind::Freeze;
 	p.seat = room_.local;
@@ -107,6 +113,9 @@ bool Session::Marker(const Packet &p, uint64_t now)
 {
 	auto &m = move_;
 	const unsigned bit = 1u << p.seat;
+	// A slow link can deliver a pre-exclusion vote after the coordinator
+	// has already removed that seat. Wait for a vote on the current group.
+	if (p.kind == Kind::Freeze && excluded_ && ((p.remaining & excluded_) || p.remaining == mask_)) return true;
 	if (!(p.remaining & (1u << room_.local)) || (p.remaining & mask_) != p.remaining ||
 		p.next != nextState_[p.seat] || p.next <= first_)
 		return Fail("invalid migration checkpoint");
@@ -214,15 +223,15 @@ bool Session::Migrate(uint64_t now)
 		if (!Marker(p, now) || !Broadcast(std::move(p))) return false;
 	}
 	if (m.resumed != m.remaining) return false;
-	return FinishMigration(now);
+	return FinishMigration(now, m.remaining);
 }
 
-bool Session::FinishMigration(uint64_t now)
+bool Session::FinishMigration(uint64_t now, unsigned present)
 {
 	auto &m = move_;
 	for (const auto &entry : checks_) {
 		if (entry.first >= m.target) continue;
-		if ((entry.second.seen & m.remaining) != m.remaining) return Fail("incomplete migration state");
+		if ((entry.second.seen & present) != present) return Fail("incomplete migration state");
 		++checked_;
 	}
 	checks_.clear();
@@ -240,6 +249,7 @@ bool Session::FinishMigration(uint64_t now)
 			room_.roster[i] = 0;
 			continue;
 		}
+		if (!(present & (1u << i))) continue;
 		if (nextState_[i] != m.target) return Fail("unconfirmed migration tick");
 		// Every survivor has the direct batches that preceded each Freeze.
 		// The receiver already removed exactly those in the executed prefix.

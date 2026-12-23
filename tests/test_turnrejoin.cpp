@@ -4,6 +4,7 @@
 #include "check.h"
 #include "net/transportstart.h"
 #include "net/turnrejoin.h"
+#include "net/turnreload.h"
 #include "net/turnscope.h"
 
 #include <array>
@@ -17,6 +18,50 @@ using namespace turns;
 ReturnRoster Original()
 {
 	return {42, 456789, {100, 101, 102, 103, 104}};
+}
+
+void ReloadInterruption()
+{
+	CHECK(CanCancelReturn(true, false, false));
+	CHECK(!CanCancelReturn(true, true, false));
+	CHECK(CanCancelReturn(false, true, false));
+	CHECK(!CanCancelReturn(true, true, true));
+	CHECK(!CanCancelReturn(false, false, true));
+	OnlineRoom room;
+	room.id = 42;
+	room.info.playing = room.info.coordinatedTurns = true;
+	room.info.startedMs = 456789;
+	room.members.resize(2);
+	room.members[0].id = 101;
+	room.members[0].me = true;
+	room.members[1].id = room.info.owner = 102;
+	room.members[1].owner = true;
+	ReloadHostWatch watch;
+	CHECK(!watch.Lost(room, 100, 0));
+	CHECK(!watch.Lost(room, 100, 2999));
+	CHECK(watch.Lost(room, 100, 3000));
+	// A temporary absence, transfer with the sender still present, or
+	// incomplete membership update must restart the grace period.
+	room.members.emplace_back().id = 100;
+	CHECK(!watch.Lost(room, 100, 3100));
+	room.members.pop_back();
+	CHECK(!watch.Lost(room, 100, 3200));
+	room.info.owner = 100;
+	CHECK(!watch.Lost(room, 100, 6200));
+	room.info.owner = 102;
+	CHECK(!watch.Lost(room, 100, 6300));
+	room.members.front().me = false;
+	CHECK(!watch.Lost(room, 100, 9300));
+	room.members.front().me = true;
+	CHECK(!watch.Lost(room, 100, 9400));
+	room.info.coordinatedTurns = false;
+	CHECK(!watch.Lost(room, 100, 12400));
+	room.info.coordinatedTurns = true;
+	CHECK(!watch.Lost(room, 100, 12500));
+	++room.info.startedMs;
+	CHECK(!watch.Lost(room, 100, 15500));
+	CHECK(!watch.Lost(room, 103, 18500));
+	CHECK(watch.Lost(room, 103, 21500));
 }
 
 void Admission()
@@ -225,6 +270,7 @@ void NewStream()
 
 int main()
 {
+	ReloadInterruption();
 	Admission();
 	Restore(27, 0, 2, 0);
 	Restore(15, 0, 4, 0);

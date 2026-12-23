@@ -150,6 +150,7 @@ void Unfreeze()
 
 void ResetRole()
 {
+	g_session.hostWatch = {};
 	g_session.role = kNoRole;
 	g_session.coordinated = false;
 	g_session.phase = 0;

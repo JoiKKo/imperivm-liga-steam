@@ -17,6 +17,7 @@
 #include "net/turnelection.h"
 #include "net/turnqueue.h"
 #include "net/turnrejoin.h"
+#include "net/turnreload.h"
 
 struct SyncSnapshot;
 namespace turns { struct Room; }
@@ -326,6 +327,7 @@ void HostTick();
 void ApplyGo(int slot);
 void BackFail(const std::string &why);
 struct RejoinSession {
+	turns::ReloadHostWatch hostWatch;
 	int role = kNoRole;
 	int phase = 0;
 	uint64_t peer = 0;
@@ -364,6 +366,7 @@ void TurnInstall(bool ready);
 void TurnReset();
 bool TurnControlsTransport();
 bool TurnRestarting();
+uint64_t TurnFreezeHost();
 bool TurnCanFreeze(const void *cmd, int slot);
 bool TurnReloadMatches(const ReloadState &reload);
 turns::ReturnStatus TurnReturnStatus(uint64_t peer, int slot);

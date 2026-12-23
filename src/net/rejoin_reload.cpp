@@ -147,6 +147,25 @@ void Finish()
 	g_reload = ReloadState();
 }
 
+#if IMPERIVM_COORDINATED_TURNS
+bool LostReloadHost()
+{
+	// Before GO, some peers may only have the stop order, others a partial
+	// save or even an ACK. Their normal timeouts are up to 150 seconds apart.
+	if (g_reload.phase == kRWaitAcks || Committed()) return false;
+	const bool returning = g_session.role == kBack && g_session.phase == kBWaitData;
+	const bool stopped = g_session.role == kOther && g_session.coordinated;
+	const uint64_t host = returning || stopped ? g_session.peer : g_reload.from;
+	if (!host) return false;
+	const auto room = SteamCurrentRoom();
+	if (returning && room.id != g_session.lobby) {
+		g_session.hostWatch = {};
+		return false;
+	}
+	return g_session.hostWatch.Lost(room, host, GetTickCount64());
+}
+#endif
+
 void WaitAcksTick()
 {
 	// Everyone already has the same roster. A departure, even after an acknowledgement, invalidates that save.
@@ -354,6 +373,19 @@ bool ReloadOnCancel(const Msg &m)
 
 void ReloadTick()
 {
+#if IMPERIVM_COORDINATED_TURNS
+	if (LostReloadHost()) {
+		const char *why = "the host is no longer in that game";
+		if (g_session.role == kBack) g_session.peer = 0;
+		if (g_reload.phase != kRNone) return ReloadCancel(why, false);
+		if (g_session.role == kBack) return BackFail(why);
+		LogW("rejoin", "reload: host left before sending the save, resuming the game");
+		Unfreeze();
+		ResetRole();
+		UiToast(Tr("Couldn't bring the player back into the game: ") + Tr(why), true);
+		return;
+	}
+#endif
 	if (g_reload.phase == kRNone) return;
 	if (g_reload.deadline && static_cast<int>(GetTickCount() - g_reload.deadline) > 0) return ReloadCancel(TimeoutReason(g_reload.phase), true);
 	switch (g_reload.phase) {
@@ -376,8 +408,9 @@ void ReloadTick()
 			if (!g_reload.mine && !TurnReloadMatches(g_reload)) return ReloadCancel("corrupted state", true);
 #endif
 		}
-		SteamRejoinSend(g_reload.from, kRjReloadAck, "");
 		Arm(kRWaitGo, kGoMs);
+		if (g_reload.mine && g_reload.turns.generation) SetStatus(Tr("Waiting for the other players..."));
+		SteamRejoinSend(g_reload.from, kRjReloadAck, "");
 		LogI("rejoin", "reload: game received (%u bytes), slot %d; waiting for the others", static_cast<unsigned>(g_reload.save.size()), slot);
 		return;
 	}
