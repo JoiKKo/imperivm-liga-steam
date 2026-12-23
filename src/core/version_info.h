@@ -3,5 +3,5 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
 
-#define IMPERIVM_VERSION_TEXT "1.2.6"
-#define IMPERIVM_VERSION_NUMBER 1, 2, 6, 0
+#define IMPERIVM_VERSION_TEXT "1.2.7"
+#define IMPERIVM_VERSION_NUMBER 1, 2, 7, 0
