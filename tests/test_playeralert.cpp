@@ -3,60 +3,49 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
 
-#include <algorithm>
-#include <cmath>
-#include <vector>
+#include <initializer_list>
 
 #include "core/playeralert.h"
 
 namespace {
 
-void BackgroundGetsEverything()
+void MatchAlertsShareTheChime()
 {
-	const PlayerAlertPlan p = PlayerAlertPlanFor(PlayerAlert::MatchFound, false, PlayerAlertOptions());
-	CHECK(p.sound == PlayerAlertSound::Horn);
-	CHECK(PlayerAlertPlanFor(PlayerAlert::CupMatchReady, true, PlayerAlertOptions()).sound == PlayerAlertSound::Horn);
-	CHECK(p.flash);
-	CHECK(p.front);
-}
-
-void ForegroundOnlySounds()
-{
-	const PlayerAlertPlan p = PlayerAlertPlanFor(PlayerAlert::Countdown, true, PlayerAlertOptions());
-	CHECK(p.sound == PlayerAlertSound::Chime);
-	CHECK(!p.flash);
-	CHECK(!p.front);
+	for (PlayerAlert kind : {PlayerAlert::MatchFound, PlayerAlert::CupMatchReady, PlayerAlert::Countdown}) {
+		const PlayerAlertPlan back = PlayerAlertPlanFor(kind, false, PlayerAlertOptions());
+		CHECK(back.chime && back.flash && back.front);
+		const PlayerAlertPlan fore = PlayerAlertPlanFor(kind, true, PlayerAlertOptions());
+		CHECK(fore.chime && !fore.flash && !fore.front);
+	}
 }
 
 void GameStartsOnlyInTheBackground()
 {
 	const PlayerAlertPlan fore = PlayerAlertPlanFor(PlayerAlert::GameStarts, true, PlayerAlertOptions());
-	CHECK(fore.sound == PlayerAlertSound::Silent && !fore.flash && !fore.front);
+	CHECK(!fore.chime && !fore.flash && !fore.front);
 	const PlayerAlertPlan back = PlayerAlertPlanFor(PlayerAlert::GameStarts, false, PlayerAlertOptions());
-	CHECK(back.sound == PlayerAlertSound::Chime && back.flash && back.front);
+	CHECK(back.chime && back.flash && back.front);
 }
 
 void OptionsAreRespected()
 {
 	PlayerAlertOptions o;
 	o.matchSound = false;
-	// The sound of a match found is the league's option; the room's countdown keeps the online sounds.
-	CHECK(PlayerAlertPlanFor(PlayerAlert::MatchFound, false, o).sound == PlayerAlertSound::Silent);
-	CHECK(PlayerAlertPlanFor(PlayerAlert::CupMatchReady, false, o).sound == PlayerAlertSound::Silent);
-	CHECK(PlayerAlertPlanFor(PlayerAlert::Countdown, false, o).sound == PlayerAlertSound::Chime);
-	CHECK(PlayerAlertPlanFor(PlayerAlert::GameStarts, false, o).sound == PlayerAlertSound::Chime);
+	CHECK(!PlayerAlertPlanFor(PlayerAlert::MatchFound, false, o).chime);
+	CHECK(!PlayerAlertPlanFor(PlayerAlert::CupMatchReady, false, o).chime);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::Countdown, false, o).chime);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::GameStarts, false, o).chime);
 	o = PlayerAlertOptions();
 	o.sound = false;
-	CHECK(PlayerAlertPlanFor(PlayerAlert::MatchFound, false, o).sound == PlayerAlertSound::Silent);
-	CHECK(PlayerAlertPlanFor(PlayerAlert::Countdown, false, o).sound == PlayerAlertSound::Silent);
-	CHECK(PlayerAlertPlanFor(PlayerAlert::GameStarts, false, o).sound == PlayerAlertSound::Silent);
-	// Without sounds the taskbar still flashes.
-	CHECK(PlayerAlertPlanFor(PlayerAlert::Countdown, false, o).flash);
+	for (PlayerAlert kind : {PlayerAlert::MatchFound, PlayerAlert::CupMatchReady, PlayerAlert::Countdown, PlayerAlert::GameStarts}) {
+		const PlayerAlertPlan muted = PlayerAlertPlanFor(kind, false, o);
+		CHECK(!muted.chime && muted.flash && muted.front);
+		CHECK(!PlayerAlertPlanFor(kind, true, o).chime);
+	}
 	o = PlayerAlertOptions();
 	o.front = false;
 	const PlayerAlertPlan p = PlayerAlertPlanFor(PlayerAlert::MatchFound, false, o);
-	CHECK(!p.front);
-	CHECK(p.flash);
+	CHECK(p.chime && p.flash && !p.front);
 }
 
 void GateQuietsARestartedCountdown()
@@ -76,45 +65,13 @@ void GateQuietsARestartedCountdown()
 	CHECK(w.Allow(1, 0x00010000u, 20000));
 }
 
-void CornuIsAShortHornCall()
-{
-	const unsigned rate = 48000;
-	const std::vector<float> s = PlayerAlertCornu(rate);
-	const double secs = static_cast<double>(s.size()) / rate;
-	CHECK(secs > 1.0 && secs < 1.5);
-	float peak = 0.0f;
-	bool finite = true;
-	for (float v : s) {
-		finite = finite && std::isfinite(v);
-		peak = (std::max)(peak, std::fabs(v));
-	}
-	CHECK(finite);
-	CHECK(peak > 0.85f && peak <= 0.95f);
-	// It starts from silence and rises slowly (no click), and it ends in silence.
-	CHECK(std::fabs(s[0]) < 0.01f);
-	auto rms = [&](size_t from, size_t n) {
-		double sum = 0.0;
-		for (size_t i = from; i < from + n && i < s.size(); i++) sum += s[i] * s[i];
-		return std::sqrt(sum / n);
-	};
-	const size_t ms5 = rate / 200;
-	CHECK(rms(0, ms5) < rms(rate / 10, ms5));
-	CHECK(rms(0, ms5) < 0.2);
-	CHECK(std::fabs(s.back()) < 0.01f);
-	// The held note is loud for most of its length.
-	CHECK(rms(static_cast<size_t>(0.8 * rate), rate / 20) > 0.3);
-	CHECK(PlayerAlertCornu(0).empty());
-}
-
 }
 
 int main()
 {
-	BackgroundGetsEverything();
-	ForegroundOnlySounds();
+	MatchAlertsShareTheChime();
 	GameStartsOnlyInTheBackground();
 	OptionsAreRespected();
 	GateQuietsARestartedCountdown();
-	CornuIsAShortHornCall();
 	return test::Summary("playeralert");
 }

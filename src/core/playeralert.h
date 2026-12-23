@@ -3,7 +3,6 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
 #include <cstdint>
-#include <vector>
 
 enum class PlayerAlert {
 	// A ranked match was found and waits for an answer.
@@ -22,11 +21,8 @@ struct PlayerAlertOptions {
 	bool sound = true, matchSound = true, front = true;
 };
 
-enum class PlayerAlertSound { Silent, Horn, Chime };
-
 struct PlayerAlertPlan {
-	PlayerAlertSound sound = PlayerAlertSound::Silent;
-	bool flash = false, front = false;
+	bool chime = false, flash = false, front = false;
 };
 
 // What a call does with the game's window in the foreground or not. Only the sound plays in the foreground; the start of a game calls only a
@@ -44,7 +40,3 @@ private:
 	uint64_t room_ = 0;
 	uint32_t at_ = 0;
 };
-
-// The call of a Roman horn (cornu) on its natural notes, mono at `rate` samples a second: G3 and D4 short, then G4 held, about 1.2 s. Brass
-// harmonics that brighten as each note speaks, a slow attack with a small scoop up to the pitch, and a slight vibrato on the long note.
-std::vector<float> PlayerAlertCornu(unsigned rate);
