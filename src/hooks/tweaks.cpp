@@ -19,6 +19,7 @@
 #include "hooks/focuspause.h"
 #include "hooks/gamestate.h"
 #include "hooks/handleguard.h"
+#include "hooks/lzis.h"
 #include "hooks/respick.h"
 #include "core/log.h"
 #include "hooks/tweaks.h"
@@ -849,6 +850,9 @@ void InstallTweaks(bool knownExe)
 		return;
 	}
 	if (GetConfig().crashFix) InstallCrashFix();
+	if (!PatchLzisDistances(addr::kLzisFirstDistance, addr::kLzisNextDistance, PatchCode))
+		LogE("boot", "LZIS: could not correct the save compressor's distance checks");
+	else LogI("boot", "LZIS: save compression supports high memory addresses");
 	HookAt(addr::kPeerLeaveRoomA, &HookPeerLeaveRoom, &g_origPeerLeaveRoom, "peerLeaveRoomA");
 	RepaintClosedMenusWhole();
 	HookAt(addr::kShowPausedMenu, &HookShowPausedMenu, &g_origShowPausedMenu, "ShowPausedMenu");
