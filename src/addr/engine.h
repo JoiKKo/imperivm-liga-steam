@@ -31,6 +31,9 @@ inline constexpr uintptr_t kDcDrawRectPattern = 0x0063e220;
 inline constexpr uintptr_t kHashIniGetString = 0x0063f190;
 inline constexpr uintptr_t kHashIniGetInt = 0x0063f200;
 inline constexpr uintptr_t kRandomRange = 0x0063ff00;
+// LZIS encoder: distance checks for the first candidate and the rest of the bucket.
+inline constexpr uintptr_t kLzisFirstDistance = 0x006429a8;
+inline constexpr uintptr_t kLzisNextDistance = 0x00642a02;
 inline constexpr uintptr_t kVfsOpenCompressedAware = 0x00644560;
 inline constexpr uintptr_t kMemLock = 0x00646380;
 inline constexpr uintptr_t kMemUnlock = 0x00646510;
