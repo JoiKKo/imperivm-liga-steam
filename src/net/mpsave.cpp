@@ -369,8 +369,12 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 			}
 		}
 	}
-	if (!rejoining) {
+	// A coordinated reload can restore the AI that took over on quit. Only the
+	// returning seat changes hands, even if other absent seats retain addresses.
+	const int returning = RejoinCoordinatedReturnSlot();
+	if (!rejoining || returning >= 0) {
 		for (int i = 0; i < 8; i++) {
+			if (rejoining && i != returning) continue;
 			if (!*reinterpret_cast<uint32_t *>(gs + 0xdc8 + i * 4)) continue;
 			void **ai = reinterpret_cast<void **>(g + 0x12cc + i * 800 + 0x88);
 			if (!*ai) continue;

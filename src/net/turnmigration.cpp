@@ -58,12 +58,14 @@ bool Session::Observe(unsigned mask, unsigned owner, uint64_t now)
 		return true;
 	}
 	if (Migrating() && !alone) {
-		ForgetObservation();
-		// During successive exits the Steam roster can shrink again before
-		// the frozen peers resume. Keep the agreed checkpoint and deadline.
-		if (move_.remaining != mask && (move_.remaining & mask) == mask) return true;
-		if (move_.remaining != mask || move_.owner != owner) return Fail("membership changed during migration");
-		return true;
+		if ((move_.remaining & mask) != mask || (move_.remaining == mask && move_.owner != owner))
+			return Fail("membership changed during migration");
+		// While waiting for Freeze, a further departure must pass the same
+		// Steam grace period. Replay and Resume already bind us to a roster.
+		if (move_.remaining == mask || move_.Recovering()) {
+			ForgetObservation();
+			return true;
+		}
 	}
 	// A timeout may already have reduced mask_ to just the local seat.
 	// Only the subsequent Steam departure starts the last-player grace.
@@ -105,20 +107,33 @@ bool Session::Marker(const Packet &p, uint64_t now)
 {
 	auto &m = move_;
 	const unsigned bit = 1u << p.seat;
-	if (!(p.remaining & (1u << room_.local)) || p.next != nextState_[p.seat] || p.next <= first_)
+	if (!(p.remaining & (1u << room_.local)) || (p.remaining & mask_) != p.remaining ||
+		p.next != nextState_[p.seat] || p.next <= first_)
 		return Fail("invalid migration checkpoint");
-	if (!m.remaining) {
-		m.remaining = p.remaining;
-		m.owner = p.owner;
-		m.election = (p.remaining & (1u << Coordinator())) ? election_ : Elect(p.remaining, p.owner, costs_);
-	}
-	if (p.remaining != m.remaining || p.owner != m.owner || p.coordinator != m.election.seat)
-		return Fail("migration disagreement");
+	const auto election = (p.remaining & (1u << Coordinator())) ? election_ : Elect(p.remaining, p.owner, costs_);
+	if (p.coordinator != election.seat) return Fail("migration disagreement");
 	if (p.kind == Kind::Freeze) {
-		if ((m.frozen & bit) || p.history) return Fail("invalid freeze");
+		// Steam orders each sender's votes. A replacement can only narrow
+		// that sender's roster at the exact same frozen turn.
+		const unsigned prior = m.votes[p.seat];
+		if (p.history || (prior && (prior == p.remaining || (prior & p.remaining) != p.remaining || m.at[p.seat] != p.next)))
+			return Fail("invalid freeze");
+		if (m.Recovering() && (m.remaining & p.remaining) != m.remaining) return Fail("migration disagreement");
+		for (unsigned i = 0; i < kSeats; ++i) {
+			if (m.votes[i] == p.remaining && m.owners[i] != p.owner) return Fail("migration disagreement");
+		}
+		if (p.seat == room_.local) {
+			m.remaining = p.remaining;
+			m.owner = p.owner;
+			m.election = election;
+		}
+		m.votes[p.seat] = p.remaining;
+		m.owners[p.seat] = p.owner;
 		m.frozen |= bit;
 		m.at[p.seat] = p.next;
 	} else {
+		if (p.remaining != m.remaining || m.votes[p.seat] != m.remaining || p.owner != m.owner)
+			return Fail("migration disagreement");
 		if (!(m.frozen & bit) || (m.resumed & bit) || (m.resumed && (m.end != p.next || m.digest != p.history)))
 			return Fail("migration history mismatch");
 		m.resumed |= bit;
@@ -132,7 +147,7 @@ bool Session::Marker(const Packet &p, uint64_t now)
 bool Session::Replay(Packet p)
 {
 	auto &m = move_;
-	if (!(m.frozen & (1u << p.seat)) || (m.sender != kSeats && m.sender != p.seat) ||
+	if (!(m.frozen & (1u << p.seat)) || m.votes[p.seat] != m.remaining || (m.sender != kSeats && m.sender != p.seat) ||
 		m.replay.size() >= kWindow || p.frame.tick >= m.at[p.seat]) return Fail("invalid migration replay");
 	m.sender = p.seat;
 	m.replay.push_back(std::move(p.frame));
@@ -142,8 +157,10 @@ bool Session::Replay(Packet p)
 bool Session::Migrate(uint64_t now)
 {
 	auto &m = move_;
-	if (m.frozen != m.remaining) return false;
 	if (m.source == kSeats) {
+		for (unsigned i = 0; i < kSeats; ++i) {
+			if ((m.remaining & (1u << i)) && m.votes[i] != m.remaining) return false;
+		}
 		// Choose the longest executed prefix, with native seat as a tie breaker.
 		// Discard proposals that nobody still in the match has executed.
 		m.cursor = receiver_.Next();

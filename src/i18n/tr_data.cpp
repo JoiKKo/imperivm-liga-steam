@@ -836,6 +836,7 @@ extern const TrRow kTrRows[] = {
 	{"the player canceled (", "el jugador canceló (", "il giocatore ha annullato ("},
 	{"Receiving the game...", "Recibiendo la partida...", "Ricezione della partita..."},
 	{"you cannot rejoin while coordinated turns are active", "no se puede volver a la partida con los turnos coordinados activos", "non puoi rientrare mentre i turni coordinati sono attivi"},
+	{"you fell too far behind and cannot rejoin this game", "acumulaste demasiado retraso y no puedes volver a esta partida", "hai accumulato troppo ritardo e non puoi rientrare in questa partita"},
 	{"The player has rejoined the game.", "El jugador ha vuelto a la partida.", "Il giocatore è rientrato nella partita."},
 	{"You have rejoined the game.", "Has vuelto a la partida.", "Rientro nella partita completato."},
 	{"canceled it", "lo canceló", "l'ha annullato"},

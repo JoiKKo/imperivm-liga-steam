@@ -829,6 +829,7 @@
 {"en":"the player canceled (","es":"el jugador canceló (","it":"il giocatore ha annullato ("},
 {"en":"Receiving the game...","es":"Recibiendo la partida...","it":"Ricezione della partita..."},
 {"en":"you cannot rejoin while coordinated turns are active","es":"no se puede volver a la partida con los turnos coordinados activos","it":"non puoi rientrare mentre i turni coordinati sono attivi"},
+{"en":"you fell too far behind and cannot rejoin this game","es":"acumulaste demasiado retraso y no puedes volver a esta partida","it":"hai accumulato troppo ritardo e non puoi rientrare in questa partita"},
 {"en":"The player has rejoined the game.","es":"El jugador ha vuelto a la partida.","it":"Il giocatore è rientrato nella partita."},
 {"en":"You have rejoined the game.","es":"Has vuelto a la partida.","it":"Rientro nella partita completato."},
 {"en":"canceled it","es":"lo canceló","it":"l'ha annullato"},

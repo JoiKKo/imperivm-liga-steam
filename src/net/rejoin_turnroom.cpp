@@ -76,7 +76,7 @@ bool TurnRoomEligible(char *transport)
 	return true;
 }
 
-bool TurnReadRoom(char *t, turns::Room &room)
+bool TurnReadRoom(char *t, turns::Room &room, const turns::ReturnRoster &original)
 {
 	const auto online = SteamCurrentRoom();
 	if (!VnetActive() || !turns::EligibleRoom(online) || online.info.startedMs <= 0 || !online.info.playing ||
@@ -92,9 +92,11 @@ bool TurnReadRoom(char *t, turns::Room &room)
 	room.host = turns::kSeats;
 	if (room.local >= turns::kSeats || layout::LocalPlayer(game) != layout::PlayerAt(game, room.local)) return false;
 	const unsigned mask = Field<uint8_t>(gate, 0x108) | (1u << room.local);
+	if (original.generation && (!original.Valid(mask) || original.match != room.match || original.lobby != room.lobby)) return false;
 	for (unsigned i = 0; i < turns::kSeats; ++i) {
 		if (!(mask & (1u << i))) continue;
-		if (!HumanSeat(game, settings, i)) return false;
+		// A defeated human may still be watching at the time of a shared reload.
+		if (!original.generation && !HumanSeat(game, settings, i)) return false;
 		const int number = RoomNumberOfAddress(Field<uint32_t>(settings, 0xdc8 + 4 * i));
 		for (const auto &m : online.members) {
 			if (i == room.local ? !m.me : (!number || m.number != number || m.me)) continue;
@@ -102,7 +104,7 @@ bool TurnReadRoom(char *t, turns::Room &room)
 			room.roster[i] = m.id;
 			if (m.owner) room.host = i;
 		}
-		if (!room.roster[i]) return false;
+		if (!room.roster[i] || (original.generation && room.roster[i] != original.players[i])) return false;
 	}
 	room.costs = TurnRoomCosts(room);
 	return room.host < turns::kSeats && SamePlayers(online, room);
@@ -110,7 +112,7 @@ bool TurnReadRoom(char *t, turns::Room &room)
 
 bool TurnReadMembership(const turns::Room &room, unsigned &mask, unsigned &owner)
 {
-	return SteamOnlineReady() && !RejoinBusy() && !RejoinHosting() && !SpectatorWatching() &&
+	return SteamOnlineReady() && !SpectatorWatching() &&
 		!SpectatorViewing() && turns::Membership(SteamCurrentRoom(), room, SteamOwnId(), mask, owner);
 }
 

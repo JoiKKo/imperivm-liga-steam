@@ -7,7 +7,9 @@
 #include <ctime>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
+#include <string_view>
 #include "MinHook.h"
 #include "core/config.h"
 #include "hooks/gamestate.h"
@@ -15,6 +17,7 @@
 #include "core/syncdiag.h"
 #include "mods/modvars.h"
 #include "net/steamnet.h"
+#include "net/rejoindeny.h"
 #include "net/transportstart.h"
 #include "net/steamnet_vote.h"
 #include "net/vnet.h"
@@ -30,6 +33,7 @@ using namespace rejoin_impl;
 
 namespace {
 void NoteRefusal(uint64_t host, const std::string &why);
+std::set<uint64_t> g_askedHosts;
 }
 
 namespace {
@@ -157,40 +161,38 @@ void RejoinGameThreadTickInner()
 		case kRjDeny:
 		case kRjCancel:
 			if (m.type == kRjCancel && ReloadOnCancel(m)) break;
-			if (m.type == kRjDeny && g_session.role == kBack && g_session.phase == kBWaitAccept && m.peer == g_session.peer &&
-				m.data.compare(0, strlen(kOwnerRedirect), kOwnerRedirect) == 0) {
+			if (m.type == kRjDeny) {
+				if (g_session.role != kBack || g_session.phase != kBWaitAccept || m.peer != g_session.peer) break;
+				g_askedHosts.insert(m.peer);
+			}
+			if (m.type == kRjDeny && m.data.compare(0, strlen(kOwnerRedirect), kOwnerRedirect) == 0) {
 				const std::string rest = m.data.substr(strlen(kOwnerRedirect));
 				const size_t bar = rest.find('|');
-				const uint64_t owner = _strtoui64(rest.substr(0, bar).c_str(), nullptr, 10);
-				if (owner) {
-					g_session.peer = owner;
-					g_session.peerName = bar == std::string::npos ? "the host" : rest.substr(bar + 1);
-					g_session.deadline = GetTickCount() + 30000;
-					g_session.lastRequest = GetTickCount();
-					SetStatus(Tr("Asking ") + g_session.peerName + "...");
-					SteamRejoinSend(g_session.peer, kRjReq, "");
-					LogI("rejoin", "the room is now held by %s; asking them", g_session.peerName.c_str());
+				const uint64_t owner = rejoindeny::Redirect(std::string_view(rest).substr(0, bar), SteamOwnId(), g_askedHosts, g_session.candidates);
+				if (!owner) {
+					BackFail("could not contact the host");
 					break;
 				}
+				g_session.peer = owner;
+				g_session.peerName = bar == std::string::npos ? Tr("the host") : rest.substr(bar + 1);
+				g_session.deadline = GetTickCount() + 30000;
+				g_session.lastRequest = GetTickCount();
+				SetStatus(Tr("Asking ") + g_session.peerName + "...");
+				SteamRejoinSend(g_session.peer, kRjReq, "");
+				LogI("rejoin", "the room is now held by %s; asking them", g_session.peerName.c_str());
+				break;
 			}
-			if (m.type == kRjDeny && g_session.role == kBack && g_session.phase == kBWaitAccept && m.peer == g_session.peer &&
-				m.data.compare(0, strlen(kDenyBusy), kDenyBusy) == 0) {
+			if (m.type == kRjDeny && m.data.compare(0, strlen(kDenyBusy), kDenyBusy) == 0) {
 				g_session.deadline = GetTickCount() + 180000;
 				SetStatus(g_session.peerName + Tr(" is bringing another player into the game; as soon as they finish, you will join."));
 				break;
 			}
-			if (m.type == kRjDeny && g_session.role == kBack && g_session.phase == kBWaitAccept && m.peer == g_session.peer &&
-				m.data.compare(0, strlen(kDenyOut), kDenyOut) == 0) {
-				if (AskNext("is not in the game")) break;
-				BackFail("nobody from that game is still in it");
-				break;
-			}
 			if (g_session.role == kBack && m.peer == g_session.peer) {
 				if (g_session.phase != kBFailed) {
-					g_session.phase = kBWaitAccept;
-					std::string why = m.data;
-					if (why.compare(0, strlen(kDenyBusy), kDenyBusy) == 0) why.erase(0, strlen(kDenyBusy));
-					if (why.compare(0, strlen(kDenyOut), kDenyOut) == 0) why.erase(0, strlen(kDenyOut));
+					const std::string why = rejoindeny::Reason(m.data, kDenyOut);
+					if (m.type == kRjDeny && rejoindeny::PeerAbsent(why) && AskNext("is not in the game")) break;
+					// Keep the join phase so BackFail also leaves an already joined lobby.
+					if (m.type == kRjCancel) g_session.peer = 0;
 					// "Left, and the AI has your army" or "away too long": no asking again for that game.
 					if (m.type == kRjDeny) NoteRefusal(m.peer, why);
 					BackFail(why);
@@ -308,9 +310,11 @@ void RejoinRequest(uint64_t hostId, const std::string &hostName, const std::vect
 {
 	if (!hostId) return;
 	ResetRole();
+	g_askedHosts = {hostId};
 	g_session.candidates.clear();
+	std::set<uint64_t> listed{hostId, SteamOwnId()};
 	for (const auto &o : others) {
-		if (o.first && o.first != hostId) g_session.candidates.push_back(o);
+		if (o.first && listed.insert(o.first).second) g_session.candidates.push_back(o);
 	}
 	g_session.role = kBack;
 	g_session.phase = kBWaitAccept;
@@ -325,19 +329,17 @@ void RejoinRequest(uint64_t hostId, const std::string &hostName, const std::vect
 
 void RejoinCancel()
 {
-	if (g_session.role == kBack && g_session.phase != kBFailed && g_session.phase < kBWaitLoad) {
-		if (g_session.peer) SteamRejoinSend(g_session.peer, kRjCancel, "canceled it");
-	}
-	if (g_session.role == kBack && g_session.phase < kBWaitLoad) {
-		ReloadDrop();
-		ResetRole();
-		SetStatus("");
-	}
+	if (!RejoinClientActive()) return;
+	if (g_session.peer) SteamRejoinSend(g_session.peer, kRjCancel, "canceled it");
+	if (g_session.phase >= kBWaitData) SteamLeaveLobby();
+	ReloadDrop();
+	ResetRole();
+	SetStatus("");
 }
 
 bool RejoinClientActive()
 {
-	return g_session.role == kBack && g_session.phase != kBFailed && g_session.phase < kBWaitLoad;
+	return g_session.role == kBack && g_session.phase < kBWaitLoad && g_reload.phase < kRQuit;
 }
 
 std::string RejoinClientStatus()

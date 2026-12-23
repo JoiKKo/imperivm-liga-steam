@@ -168,6 +168,15 @@ std::vector<std::string> Session::TakeOutput()
 	return out;
 }
 
+void Session::ResumeAfterReloadCancel(uint64_t now)
+{
+	if (!running_ || Removed() || LastPlayer() || !error_.empty() || now < last_) return;
+	// The reload wait counts toward neither the turn clock nor the grace
+	// period for a departure that Steam must still confirm.
+	last_ = progress_ = now;
+	ForgetObservation();
+}
+
 bool Session::AdvanceClock(uint64_t now)
 {
 	if (now < last_) return Fail("local clock moved backwards");
@@ -195,7 +204,7 @@ bool Session::Receive(uint64_t peer, const std::string &wire, uint64_t now)
 	if (p.lobby != room_.lobby || p.match != room_.match) return true;
 	if (room_.roster[p.seat] != peer) return Fail("sender does not match the room");
 	if (!(mask_ & (1u << p.seat))) return true;
-	if (move_.source != kSeats && !(move_.remaining & (1u << p.seat))) return true;
+	if (move_.Recovering() && !(move_.remaining & (1u << p.seat))) return true;
 	if (p.mask != (p.kind == Kind::Exclude ? mask_ : wireMask_)) {
 		// A new turn can overtake a different peer's final Resume.
 		if (p.mask != move_.remaining || !(move_.resumed & (1u << p.seat)) || move_.future.size() >= kWindow * kSeats)

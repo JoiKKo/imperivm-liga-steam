@@ -447,6 +447,65 @@ void SuccessiveDepartures()
 	CHECK(match.peers[5].session.LastPlayer());
 }
 
+void SuccessiveDeparturesAtTurn97()
+{
+	Match match(4, 5);
+	if (!match.Play(11000, 97)) return;
+	match.Drop(4, 0);
+	if (!match.Play(1100, 97)) return;
+	auto &host = match.peers[0];
+	CHECK_EQ(host.next, 97u);
+	CHECK(host.session.Migrating());
+	CHECK_EQ(host.session.Destinations(), 0b01111u);
+	match.Drop(3, 0);
+	if (!match.Play(250, 97)) return;
+	match.Drop(2, 0);
+	if (!match.Play(900)) return;
+	CHECK_EQ(host.session.Destinations(), 0b01111u);
+	if (!match.Play(16000)) return;
+	match.Verify(0);
+	CHECK(host.next > 97 + 50);
+	CHECK(!host.session.LastPlayer() && !match.peers[1].session.LastPlayer());
+	match.Drain();
+	// No former seat can join the old timeline after the handoff.
+	CHECK(!host.session.Observe(0b00111, 0, match.now));
+	CHECK_EQ(host.session.Mask(), 0b00011u);
+}
+
+void SuccessiveDeparturesDuringElection()
+{
+	Match match(4, 5);
+	if (!match.Play(5000)) return;
+	match.CutLastFrame(0);
+	match.Drop(0, 1);
+	if (!match.Play(1350)) return;
+	CHECK(match.peers[1].session.Migrating());
+	match.Drop(3, 1);
+	if (!match.Play(350)) return;
+	match.Drop(2, 1);
+	if (!match.Play(16000)) return;
+	match.Verify(1);
+	CHECK(match.replays > 0);
+	match.Drain();
+}
+
+void CancelReloadAfterLongWait()
+{
+	Match match(3);
+	if (!match.Play(5000)) return;
+	auto &host = match.peers[0];
+	const unsigned next = host.next;
+	CHECK(host.session.Observe(1, 0, match.now));
+	match.now += 90000;
+	for (auto &peer : match.peers) peer.session.ResumeAfterReloadCancel(match.now);
+	CHECK(host.session.Observe(1, 0, match.now));
+	CHECK(!host.session.LastPlayer());
+	if (!match.Play(3000)) return;
+	match.Verify(0);
+	CHECK(host.next > next + 10);
+	match.Drain();
+}
+
 void DepartureAfterTimeout()
 {
 	Match match(1, 2);
@@ -681,6 +740,9 @@ int main(int argc, char **argv)
 	LastPlayer(1);
 	LastPlayerDuringHandoff();
 	SuccessiveDepartures();
+	SuccessiveDeparturesAtTurn97();
+	SuccessiveDeparturesDuringElection();
+	CancelReloadAfterLongWait();
 	DepartureAfterTimeout();
 	IncompleteDeparture();
 	PreserveResult();

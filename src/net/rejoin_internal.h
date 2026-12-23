@@ -16,6 +16,7 @@
 #include "net/sharemsg.h"
 #include "net/turnelection.h"
 #include "net/turnqueue.h"
+#include "net/turnrejoin.h"
 
 struct SyncSnapshot;
 namespace turns { struct Room; }
@@ -293,6 +294,7 @@ std::string BuildState(const std::string &saveData);
 bool LoadSettings(const std::string &vfsPath, int slot);
 enum ReloadPhase { kRNone, kRWaitData, kRWaitSlot, kRWaitGo, kRWaitAcks, kRQuit, kRStart, kRLoading };
 struct ReloadState {
+	turns::ReturnRoster turns;
 	int phase = kRNone;
 	uint64_t from = 0;
 	std::string returning;
@@ -333,6 +335,7 @@ struct RejoinSession {
 	int slot = -1;
 	int freezeTick = -1;
 	bool frozen = false;
+	bool coordinated = false;
 	DWORD deadline = 0;
 	DWORD saveAskedAt = 0;
 	std::string savePath;
@@ -360,6 +363,12 @@ void GuardTurnFlush(void *pump, bool &handled);
 void TurnInstall(bool ready);
 void TurnReset();
 bool TurnControlsTransport();
+bool TurnRestarting();
+bool TurnCanFreeze(const void *cmd, int slot);
+bool TurnReloadMatches(const ReloadState &reload);
+turns::ReturnStatus TurnReturnStatus(uint64_t peer, int slot);
+bool TurnPrepareReload(turns::ReturnRoster &roster);
+void TurnResumeAfterFreeze();
 bool TurnBeforeAdvance(char *transport);
 void TurnAfterAdvance(char *transport);
 void TurnRecordState(const SyncSnapshot &state);
@@ -369,7 +378,7 @@ void TurnLobbyTick();
 turns::LinkCosts TurnRoomCosts(const turns::Room &room);
 void TurnAnnounce(const turns::Room &room, unsigned coordinator);
 bool TurnRoomEligible(char *transport);
-bool TurnReadRoom(char *transport, turns::Room &room);
+bool TurnReadRoom(char *transport, turns::Room &room, const turns::ReturnRoster &original);
 bool TurnReadMembership(const turns::Room &room, unsigned &mask, unsigned &owner);
 void TurnSend(uint64_t peer, const std::string &data);
 void *__fastcall HookAdvanceTick(void *tp);

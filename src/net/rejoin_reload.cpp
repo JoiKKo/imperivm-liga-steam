@@ -120,6 +120,19 @@ std::string CheckReceived()
 		return "corrupted state";
 	}
 	if (g_reload.save.size() != g_reload.wire.saveSize) return "incomplete save";
+	const size_t end = sizeof(WireState) + static_cast<size_t>(blobs) + g_reload.wire.settingsSize;
+	if (!turns::ReadReturnRoster(g_reload.wireRaw, end, ActiveSeats(g_reload.wire), g_reload.turns))
+		return "corrupted state";
+	if (g_reload.turns.generation) {
+		const auto &w = g_reload.wire;
+		if (blobs || !w.settingsSize || g_reload.turns.players[w.hostIndex] != g_reload.from ||
+			(g_reload.mine && g_reload.turns.players[w.slot] != SteamOwnId())) return "your spot in the game could not be found";
+	}
+#if IMPERIVM_COORDINATED_TURNS
+	else if (!g_reload.mine && TurnControlsTransport()) return "corrupted state";
+#else
+	if (g_reload.turns.generation) return "corrupted state";
+#endif
 	return "";
 }
 
@@ -226,11 +239,21 @@ void ReloadDrop()
 
 void ReloadBroadcast(const std::string &save, const std::string &cams, const std::string &returning, uint64_t returningId)
 {
-	const std::string state = BuildState(save);
 	g_reload = ReloadState();
-	g_reload.wireRaw = state;
+	auto &state = g_reload.wireRaw;
+	state = BuildState(save);
 	memcpy(&g_reload.wire, state.data(), sizeof(WireState));
 	const auto &w = g_reload.wire;
+#if IMPERIVM_COORDINATED_TURNS
+	if (g_session.coordinated) {
+		if (!w.settingsSize || !TurnPrepareReload(g_reload.turns)) {
+			Finish();
+			return HostCancel("your spot in the game could not be found");
+		}
+		// Native and ordinary saved games retain their existing wire layout.
+		state.append(reinterpret_cast<const char *>(&g_reload.turns), sizeof(g_reload.turns));
+	}
+#endif
 	std::vector<SeatMember> members;
 	for (const auto &m : SteamCurrentRoom().members) members.push_back({m.id, {}, m.number});
 	g_reload.peers = transportstart::ReloadPeers(w.mask, w.hostIndex, w.slot, w.multi + 4, members, SteamOwnId(), returningId);
@@ -339,6 +362,20 @@ void ReloadTick()
 	case kRWaitSlot: {
 		const int slot = MySlot(g_reload.wire);
 		if (slot < 0) return;
+		if (g_reload.turns.generation) {
+			const auto room = SteamCurrentRoom();
+			if (g_reload.mine && (!room.id || !room.info.startedMs)) return;
+			if (room.id != g_reload.turns.lobby || room.info.startedMs != static_cast<long long>(g_reload.turns.match) ||
+				g_reload.turns.players[slot] != SteamOwnId() || (g_reload.mine && slot != g_reload.wire.slot))
+				return ReloadCancel("your spot in the game could not be found", true);
+			// A save can arrive before the coordinator's last frame.
+			if (!g_reload.mine && !g_session.frozen) return;
+			if (!g_reload.mine && (g_session.slot != g_reload.wire.slot || g_session.freezeTick != g_reload.wire.tick))
+				return ReloadCancel("corrupted state", true);
+#if IMPERIVM_COORDINATED_TURNS
+			if (!g_reload.mine && !TurnReloadMatches(g_reload)) return ReloadCancel("corrupted state", true);
+#endif
+		}
 		SteamRejoinSend(g_reload.from, kRjReloadAck, "");
 		Arm(kRWaitGo, kGoMs);
 		LogI("rejoin", "reload: game received (%u bytes), slot %d; waiting for the others", static_cast<unsigned>(g_reload.save.size()), slot);
@@ -374,4 +411,9 @@ void ReloadTick()
 unsigned RejoinReloadMask()
 {
 	return g_reload.phase == kRLoading ? ActiveSeats(g_reload.wire) : 0;
+}
+
+int RejoinCoordinatedReturnSlot()
+{
+	return g_reload.turns.generation && RejoinReloadMask() ? g_reload.wire.slot : -1;
 }

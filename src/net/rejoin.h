@@ -39,6 +39,7 @@ bool RejoinRefusedSince(uint64_t host, long long started);
 bool RejoinReloading();
 // The host's active seats plus the returning player, only while constructing the new network.
 unsigned RejoinReloadMask();
+int RejoinCoordinatedReturnSlot();
 // This computer is bringing a player who dropped back into its game.
 bool RejoinHosting();
 

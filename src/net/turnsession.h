@@ -30,6 +30,7 @@ public:
 	bool Receive(uint64_t peer, const std::string &wire, uint64_t now);
 	bool Observe(unsigned mask, unsigned owner, uint64_t now);
 	void ForgetObservation() { observed_ = 0; }
+	void ResumeAfterReloadCancel(uint64_t now);
 	bool LastPlayer() const { return lastPlayer_; }
 	bool Migrating() const { return (move_.frozen & (1u << room_.local)) != 0; }
 	unsigned Mask() const { return mask_; }
@@ -74,8 +75,9 @@ private:
 	struct Migration {
 		unsigned remaining = 0, owner = 0, frozen = 0, resumed = 0;
 		Election election;
-		std::array<unsigned, kSeats> at{};
+		std::array<unsigned, kSeats> at{}, votes{}, owners{};
 		unsigned source = kSeats, target = 0, cursor = 0, sender = kSeats;
+		bool Recovering() const { return source != kSeats || sender != kSeats || resumed; }
 		uint64_t digest = 0;
 		unsigned end = 0;
 		std::deque<Frame> replay;

@@ -144,9 +144,21 @@ void __fastcall HookSplit(void *cmd)
 
 void __fastcall HookWantsToQuit(void *cmd)
 {
+#if IMPERIVM_COORDINATED_TURNS
+	// The native quit handler scans every disconnected seat in +0x400.
+	// The coordinated gate is empty, so expose only this player's departure.
+	auto transport = *reinterpret_cast<char **>(addr::kTransport);
+	const int departing = Field<int>(cmd, 0x10);
+	const bool coordinated = transport && departing >= 0 && departing < 8 &&
+		departing != Field<int>(transport, 0x4c) && RejoinTurnMask() >= 0 && !Field<uint8_t>(transport, 0x400);
+	if (coordinated) At<uint8_t>(transport, 0x400) = static_cast<uint8_t>(1u << departing);
+#endif
 	g_inQuit++;
 	g_origWantsToQuit(cmd);
 	g_inQuit--;
+#if IMPERIVM_COORDINATED_TURNS
+	if (coordinated && transport == *reinterpret_cast<char **>(addr::kTransport)) At<uint8_t>(transport, 0x400) = 0;
+#endif
 }
 
 std::string PlayerName(int player)

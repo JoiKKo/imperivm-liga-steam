@@ -71,7 +71,13 @@ void HostCancel(const std::string &why)
 {
 	LogW("rejoin", "cancelled (%s)", why.c_str());
 	if (g_session.phase == kHWaitFreeze && !g_session.frozen) g_session.ignoreFreezeUntil = GetTickCount() + 120000;
-	for (uint64_t m : OtherMembers()) SteamRejoinSend(m, kRjCancel, why);
+	// Before the stop command there is nothing for the others to cancel.
+	// A premature cancel would make them ignore the next valid stop.
+	if (g_session.phase != kHWaitJoin) {
+		for (uint64_t m : OtherMembers()) {
+			if (m != g_session.peer) SteamRejoinSend(m, kRjCancel, why);
+		}
+	}
 	if (g_session.peer) SteamRejoinSend(g_session.peer, kRjCancel, why);
 	UiToast(Tr("Couldn't bring the player back into the game: ") + why, true);
 	Unfreeze();
@@ -101,10 +107,6 @@ void HostOnRequest(uint64_t peer, int number)
 		}
 		return HostDeny(peer, std::string(kDenyOut) + "the host is no longer in that game");
 	}
-#if IMPERIVM_COORDINATED_TURNS
-	// Once the coordinator takes over, the native gate no longer identifies the players in the match.
-	if (TurnControlsTransport()) return HostDeny(peer, std::string(kDenyOut) + "you cannot rejoin while coordinated turns are active");
-#endif
 	void *game = Game();
 	if (reinterpret_cast<IntThis_t>(Vt(game)[kSlotIsPaused])(game)) {
 		return HostDeny(peer, "the game is paused; ask them to resume it and try again");
@@ -114,17 +116,38 @@ void HostOnRequest(uint64_t peer, int number)
 	const int hostIndex = *reinterpret_cast<int *>(t + 0x4c);
 	char *gate = *reinterpret_cast<char **>(t + 0x50);
 	if (slot < 0 || slot == hostIndex || !gate) return HostDeny(peer, "your spot in the game could not be found");
+	bool coordinated = false;
+	unsigned connected = *reinterpret_cast<uint8_t *>(gate + 0x108);
+#if IMPERIVM_COORDINATED_TURNS
+	if (TurnRestarting()) return SteamRejoinSend(peer, kRjWait, "");
+	if (TurnControlsTransport()) {
+		switch (TurnReturnStatus(peer, slot)) {
+		case turns::ReturnStatus::Wait:
+			return SteamRejoinSend(peer, kRjWait, "");
+		case turns::ReturnStatus::UnknownSeat:
+			return HostDeny(peer, "your spot in the game could not be found");
+		case turns::ReturnStatus::Excluded:
+			return HostDeny(peer, "you fell too far behind and cannot rejoin this game");
+		case turns::ReturnStatus::Ended:
+			return HostDeny(peer, "The game has ended");
+		case turns::ReturnStatus::Allow:
+			break;
+		}
+		coordinated = true;
+		connected = static_cast<unsigned>(RejoinTurnMask());
+	}
+#endif
 	// A player defeated, or who surrendered, has no army to come back to: the return would stop and reload everyone's game for nothing.
 	if (slot < 16 && *reinterpret_cast<const int *>(layout::PlayerAt(static_cast<const char *>(game), slot) + layout::kPlayerState) != layout::kStatePlaying) {
-		return HostDeny(peer, std::string(kDenyOut) + "you are out of that game: you were defeated or surrendered");
+		return HostDeny(peer, "you are out of that game: you were defeated or surrendered");
 	}
 	// A ranked 2v2's player who dropped comes back to the army the AI plays for them, within their five minutes; the stop order takes the
 	// AI away on every computer (NetDropAiRelease).
-	if (slot < 16 && *reinterpret_cast<void **>(static_cast<char *>(game) + 0x12cc + slot * 800 + 0x88)) {
+	if (!coordinated && slot < 16 && *reinterpret_cast<void **>(static_cast<char *>(game) + 0x12cc + slot * 800 + 0x88)) {
 		if (!NetDropAiReturnable(slot)) return HostDeny(peer, "you left that game and your army is controlled by the AI");
 		if (!LeagueTeamDropOpen(slot)) return HostDeny(peer, "you were away for more than 5 minutes: the AI keeps your army");
 	}
-	if (*reinterpret_cast<uint8_t *>(gate + 0x108) & (1u << slot)) {
+	if (connected & (1u << slot)) {
 		SteamRejoinSend(peer, kRjWait, "");
 		static DWORD lastLog = 0;
 		if (GetTickCount() - lastLog > 10000) {
@@ -140,7 +163,7 @@ void HostOnRequest(uint64_t peer, int number)
 		}
 		char *gs = *reinterpret_cast<char **>(addr::kGameSettings);
 		for (int i = 0; gs && i < 8; i++) {
-			if (i == slot || i == hostIndex || !(*reinterpret_cast<uint8_t *>(gate + 0x108) & (1u << i))) continue;
+			if (i == slot || i == hostIndex || !(connected & (1u << i))) continue;
 			const uint32_t ip = *reinterpret_cast<uint32_t *>(gs + 0xdc8 + i * 4);
 			int k = 0;
 			if ((ip & 0xffffff00u) == 0x7f4d0000u) k = static_cast<int>(ip & 0xff);
@@ -159,6 +182,7 @@ void HostOnRequest(uint64_t peer, int number)
 	char *player = static_cast<char *>(game) + 0x12cc + slot * 800;
 	LogD("rejoin", "slot %d, AI of player %p", slot, *reinterpret_cast<void **>(player + 0x88));
 	g_session.role = kHost;
+	g_session.coordinated = coordinated;
 	g_session.phase = kHWaitJoin;
 	g_session.peer = peer;
 	g_session.slot = slot;
@@ -196,7 +220,7 @@ std::string BuildState(const std::string &saveData)
 	ws.hash58 = *reinterpret_cast<uint32_t *>(t + 0x58);
 	ws.tick70 = *reinterpret_cast<int *>(t + 0x70);
 	ws.pause90 = *reinterpret_cast<int *>(t + 0x90) != 0;
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; !g_session.coordinated && i < 8; i++) {
 		if (*reinterpret_cast<uint8_t *>(Record(t, i, ws.tick - 1) + 0x18) & 1) ws.pause90 = 1;
 	}
 	ws.timer2c = *reinterpret_cast<int *>(game + 0x1264);
@@ -208,9 +232,13 @@ std::string BuildState(const std::string &saveData)
 	ws.hostIndex = *reinterpret_cast<int *>(t + 0x4c);
 	char *gate = *reinterpret_cast<char **>(t + 0x50);
 	ws.mask = (*reinterpret_cast<uint8_t *>(gate + 0x108) | (1u << ws.hostIndex)) & ~(1u << g_session.slot);
+#if IMPERIVM_COORDINATED_TURNS
+	if (g_session.coordinated) ws.mask = static_cast<unsigned>(RejoinTurnMask());
+#endif
 	ws.slot = g_session.slot;
 	std::string blobs;
-	for (int i = 0; i < 8; i++) {
+	// The native ring still contains packets from before the takeover.
+	for (int i = 0; !g_session.coordinated && i < 8; i++) {
 		char *rec = Record(t, i, ws.tick);
 		const uint32_t size = *reinterpret_cast<uint32_t *>(rec + 0x10);
 		const char *buf = *reinterpret_cast<char **>(rec + 0x14);
@@ -257,6 +285,14 @@ void HostTick()
 	if (g_session.phase == kHWaitJoin) {
 		for (const OnlineMember &m : SteamCurrentRoom().members) {
 			if (m.id != g_session.peer || !m.number) continue;
+#if IMPERIVM_COORDINATED_TURNS
+			if (g_session.coordinated) {
+				const auto status = TurnReturnStatus(m.id, g_session.slot);
+				if (status == turns::ReturnStatus::Wait) return;
+				if (!TurnControlsTransport() || status != turns::ReturnStatus::Allow || SlotOfNumber(m.number) != g_session.slot)
+					return HostCancel("your spot in the game could not be found");
+			}
+#endif
 			g_session.ignoreFreezeUntil = 0;
 			g_session.peerName = m.name;
 			// The freeze is a command of the game: it only runs while the game does.
@@ -280,7 +316,7 @@ void HostTick()
 		if (AutosavePending() || GetTickCount() - g_session.saveAskedAt < 300) return;
 		std::string save;
 		if (!ReadFileAll(DiskPath(g_session.savePath), save) || save.size() < 1024) return HostCancel("the save was not found");
-		if (GetConfig().rejoinReload) {
+		if (g_session.coordinated || GetConfig().rejoinReload) {
 			std::string cams;
 			ReadFileAll(DiskPath(g_session.savePath) + ".cameras", cams);
 			ReloadBroadcast(save, cams, g_session.peerName, g_session.peer);

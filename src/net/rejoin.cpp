@@ -140,6 +140,9 @@ void RestoreQuitTimeouts()
 namespace rejoin_impl {
 void Unfreeze()
 {
+#if IMPERIVM_COORDINATED_TURNS
+	if (g_session.freezeTick >= 0) TurnResumeAfterFreeze();
+#endif
 	g_session.freezeTick = -1;
 	g_session.frozen = false;
 	RestoreQuitTimeouts();
@@ -148,6 +151,7 @@ void Unfreeze()
 void ResetRole()
 {
 	g_session.role = kNoRole;
+	g_session.coordinated = false;
 	g_session.phase = 0;
 	g_session.peer = 0;
 	g_session.slot = -1;
