@@ -111,7 +111,11 @@ En salas públicas, con contraseña o solo para amigos, el anfitrión puede acti
 
 Las órdenes tardías pasan al siguiente turno disponible. Si un invitado se retrasa, su equipo intenta recuperar el ritmo sin saltarse turnos. Si sigue con 128 turnos pendientes de confirmar al publicar el siguiente, queda fuera de esa partida y no puede volver a entrar. El límite se mide en turnos pendientes. Un bloqueo del coordinador todavía puede afectar a todo el grupo.
 
-En Liga, torneos, partidas guardadas, LAN y partidas con un único humano se conserva el sistema de turnos anterior. Los cinco minutos para reconectar en Liga siguen vigentes. En el código fuente, consulta `docs/coordinated-turns.md` para ver cómo probarlo.
+La pausa y la reanudación se aplican en el mismo turno para todos. Si durante una partida con turnos coordinados Steam confirma que solo queda un jugador y sigue en juego, recibe la victoria. Si la partida ya tenía resultado, se conserva.
+
+Si se cancelan los turnos, el ZIP del informe incluye `rejoin/turns.txt`. Comprobad la fecha de inicio de la partida. El archivo guarda la última cancelación, el motivo, el turno y el asiento que la detectó (`Origin`). El jugador que retransmite el aviso (`Sender`) puede ser otro. Los asientos se numeran desde cero.
+
+En Liga, torneos, partidas guardadas, LAN y partidas que empiezan con un único humano se conserva el sistema de turnos anterior. Los cinco minutos para reconectar en Liga siguen vigentes. En el código fuente, consulta `docs/coordinated-turns.md` para ver cómo probarlo.
 
 ## Prueba local
 

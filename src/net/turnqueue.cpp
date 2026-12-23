@@ -16,7 +16,7 @@ bool ValidStart(unsigned mask, unsigned tick)
 bool ValidInput(const Input &in, unsigned mask, const std::array<unsigned, kSeats> &last)
 {
 	return in.seat < kSeats && (mask & (1u << in.seat)) && in.sequence && in.sequence == last[in.seat] + 1 &&
-		in.commands && in.commands <= kMaxCommands && !in.packet.empty() && in.packet.size() <= kMaxPacket;
+		(in.commands || IsPause(in)) && in.commands <= kMaxCommands && !in.packet.empty() && in.packet.size() <= kMaxPacket;
 }
 }
 

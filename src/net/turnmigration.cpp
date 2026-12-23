@@ -42,21 +42,33 @@ void Session::Remember(const Frame &frame)
 
 bool Session::Observe(unsigned mask, unsigned owner, uint64_t now)
 {
-	if (Removed()) return true;
+	if (Removed() || LastPlayer()) return true;
 	if (!Started() || !error_.empty() || !AdvanceClock(now)) return false;
 	if (Removed()) return true;
+	const unsigned local = 1u << room_.local;
+	const bool alone = mask == local && owner == room_.local;
 	// Steam may still list the lagging seat until its game thread exits.
 	// This is not a second departure and must not freeze the survivors.
 	mask &= ~excluded_;
 	if (owner < kSeats && (excluded_ & (1u << owner))) owner = Coordinator();
 	if (owner >= kSeats || !(mask & (1u << owner)) || !(mask & (1u << room_.local)) || (mask & mask_) != mask)
 		return Fail("invalid Steam membership");
-	if (Migrating()) {
+	if (mask == local && !alone) {
+		ForgetObservation();
+		return true;
+	}
+	if (Migrating() && !alone) {
+		ForgetObservation();
+		// During successive exits the Steam roster can shrink again before
+		// the frozen peers resume. Keep the agreed checkpoint and deadline.
+		if (move_.remaining != mask && (move_.remaining & mask) == mask) return true;
 		if (move_.remaining != mask || move_.owner != owner) return Fail("membership changed during migration");
 		return true;
 	}
-	if (mask == mask_) {
-		observed_ = 0;
+	// A timeout may already have reduced mask_ to just the local seat.
+	// Only the subsequent Steam departure starts the last-player grace.
+	if (mask == mask_ && !alone) {
+		ForgetObservation();
 		if (running_) room_.host = owner;
 		return true;
 	}
@@ -67,7 +79,18 @@ bool Session::Observe(unsigned mask, unsigned owner, uint64_t now)
 		return true;
 	}
 	if (now - since_ < kGraceMs || inTick_ || !running_ || receiver_.Next() == first_) return true;
-	if (!(mask & (mask - 1))) return Fail("fewer than two players remain");
+	// A confirmed departure of the last peer can also interrupt a handoff.
+	// No peer remains to exchange Freeze/Resume or to accept another turn.
+	if (alone) {
+		lastPlayer_ = true;
+		running_ = false;
+		mask_ = local;
+		room_.host = room_.local;
+		move_ = Migration{};
+		frames_.clear();
+		output_.clear();
+		return true;
+	}
 	Packet p;
 	p.kind = Kind::Freeze;
 	p.seat = room_.local;

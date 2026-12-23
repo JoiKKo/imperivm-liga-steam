@@ -38,15 +38,21 @@ template <class T> T Load(const char *data)
 	return value;
 }
 
-// Keep only the registry id. Orders can contain chat, names and map positions.
+// Keep only the seat and registry id. Orders can contain chat, names and map positions.
 struct OrderDiagnostic {
 	const char *phase;
+	std::string &failure;
+	unsigned seat = turns::kSeats;
 	int id = -1;
 
 	bool Reject(const char *reason) const
 	{
-		if (id < 0) LogW("net", "coordinated turns: native order %s failed: %s", phase, reason);
-		else LogW("net", "coordinated turns: native order %s failed (id %d): %s", phase, id, reason);
+		failure = std::string("native order ") + phase + " failed";
+		if (seat < turns::kSeats) failure += " for seat " + std::to_string(seat);
+		if (id >= 0) failure += " (id " + std::to_string(id) + ")";
+		failure += " - ";
+		failure += reason;
+		LogW("net", "coordinated turns: %s", failure.c_str());
 		return false;
 	}
 };
@@ -94,6 +100,7 @@ bool Valid(const turns::Input &input, OrderDiagnostic &diag)
 {
 	const std::string &packet = input.packet;
 	if (input.seat >= turns::kSeats) return diag.Reject("invalid seat");
+	if (turns::IsPause(input)) return true;
 	if (!input.commands || input.commands > turns::kMaxCommands) return diag.Reject("invalid command count");
 	if (packet.size() > turns::kMaxPacket || packet.size() <= kHeader + kTrailer) return diag.Reject("invalid packet length");
 	const unsigned end = static_cast<unsigned>(packet.size()) - kTrailer;
@@ -230,17 +237,21 @@ bool Apply(char *t, const turns::Frame &frame, Staged &out, OrderDiagnostic &dia
 	if (!pump || !registry) return diag.Reject("missing command pump or registry");
 	unsigned floor = 0;
 	for (const auto &in : frame.inputs) {
+		diag.seat = in.seat;
 		if (in.seat < floor) return diag.Reject("out-of-order seat");
 		if (!Valid(in, diag)) return false;
 		floor = in.seat + 1;
 	}
 	diag.phase = "read";
 	for (const auto &in : frame.inputs) {
+		if (turns::IsPause(in)) continue;
+		diag.seat = in.seat;
 		if (!DecodeInput(registry, in, out, diag)) return false;
 	}
 	// The engine owns an object as soon as it enters AddCommand. A rejected
 	// record above leaves the live execution queue completely untouched.
 	diag.phase = "apply";
+	diag.seat = turns::kSeats;
 	while (out.transferred < out.count) {
 		auto cmd = static_cast<int *>(out.objects[out.transferred++]);
 		reinterpret_cast<AddCommand_t>(addr::kAddCommand)(pump, nullptr, cmd);
@@ -254,9 +265,9 @@ bool InstallTurnOrders()
 	return HookAt(addr::kCmdPumpExecuteQueued, reinterpret_cast<void *>(&FlushTurnOrders), reinterpret_cast<void **>(&g_executeQueued));
 }
 
-bool CaptureTurnOrders(char *t, unsigned seat, turns::Input &input)
+bool CaptureTurnOrders(char *t, unsigned seat, turns::Input &input, std::string &failure)
 {
-	OrderDiagnostic diag{"capture"};
+	OrderDiagnostic diag{"capture", failure, seat};
 	__try {
 		return Capture(t, seat, input, diag);
 	}
@@ -265,10 +276,10 @@ bool CaptureTurnOrders(char *t, unsigned seat, turns::Input &input)
 	}
 }
 
-bool ApplyTurnOrders(char *t, const turns::Frame &frame)
+bool ApplyTurnOrders(char *t, const turns::Frame &frame, std::string &failure)
 {
 	Staged staged;
-	OrderDiagnostic diag{"validation"};
+	OrderDiagnostic diag{"validation", failure};
 	__try {
 		__try {
 			return Apply(t, frame, staged, diag);

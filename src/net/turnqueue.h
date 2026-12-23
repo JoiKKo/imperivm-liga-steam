@@ -22,6 +22,14 @@ struct Input {
 	std::string packet;
 	Proof proof{};
 };
+
+// A signed control batch has no native orders. Uppercase requests a local notice.
+inline bool IsPause(const Input &in)
+{
+	return !in.commands && in.packet.size() == 1 &&
+		(in.packet[0] == 'P' || in.packet[0] == 'p' || in.packet[0] == 'R' || in.packet[0] == 'r');
+}
+
 struct Frame {
 	unsigned tick = 0;
 	std::vector<Input> inputs;

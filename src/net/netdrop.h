@@ -12,6 +12,9 @@ void NetDropNetworkStarted();
 // The hooks that decide whether the AI plays for whoever drops are in: they change the simulation, so rooms compare it.
 bool NetDropHooksReady();
 
+// Game thread only, after coordinated turns confirm the last remote departure.
+void NetDropLastPlayerVictory(void *expectedGame, unsigned local);
+
 // In a ranked 2v2 the AI plays for a player who drops, until they come back (a normal game keeps their place empty instead): whether
 // that player's army has such an AI (for the host, who lets them in), and, on every computer on the same tick (the rejoin's stop order),
 // taking the AI of a ranked 2v2's player away, by the game's state alone.

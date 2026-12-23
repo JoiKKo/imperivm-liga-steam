@@ -432,6 +432,11 @@ int ConnectedMask(int &localIndex)
 		const char *gate = *reinterpret_cast<char *const *>(t + kTransportGate);
 		if (!gate) return -1;
 		localIndex = *reinterpret_cast<const int *>(t + kTransportLocal);
+#if IMPERIVM_COORDINATED_TURNS
+		// After the handoff the native gate waits for nobody, even in a full room.
+		const int coordinated = RejoinTurnMask();
+		if (coordinated >= 0) return coordinated;
+#endif
 		return *reinterpret_cast<const uint8_t *>(gate + kGateConnected);
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER) {

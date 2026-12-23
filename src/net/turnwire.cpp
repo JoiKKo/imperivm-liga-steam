@@ -10,9 +10,15 @@
 #include <utility>
 
 namespace turns {
+bool ValidAbortReason(const std::string &reason)
+{
+	return !reason.empty() && reason.size() <= UINT8_MAX && reason.front() != ' ' &&
+		reason.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ,().-") == std::string::npos;
+}
+
 namespace {
 constexpr char kMagic[] = "IRTC";
-constexpr unsigned kVersion = 14;
+constexpr unsigned kVersion = 15;
 static_assert(kSeats == 8 && kMaxCommands <= UINT16_MAX && kMaxPacket <= UINT16_MAX);
 
 bool Active(unsigned mask, unsigned seat)
@@ -27,7 +33,7 @@ bool ValidHeader(const Packet &p)
 
 bool ValidBatch(const Input &b, unsigned mask)
 {
-	return Active(mask, b.seat) && b.sequence && b.commands && b.commands <= kMaxCommands &&
+	return Active(mask, b.seat) && b.sequence && (b.commands || IsPause(b)) && b.commands <= kMaxCommands &&
 		!b.packet.empty() && b.packet.size() <= kMaxPacket;
 }
 
@@ -70,7 +76,7 @@ bool ValidBody(const Packet &p)
 	case Kind::State:
 		return p.state.tick >= 0 && p.state.tick < INT_MAX;
 	case Kind::Abort:
-		return true;
+		return Active(p.mask, p.abort.origin) && p.abort.tick && p.abort.tick < INT_MAX && ValidAbortReason(p.abort.reason);
 	default:
 		return false;
 	}
@@ -179,6 +185,11 @@ std::string Encode(const Packet &p)
 		Put(out, p.state.clock, 4);
 		break;
 	case Kind::Abort:
+		Put(out, p.abort.origin, 1);
+		Put(out, p.abort.tick, 4);
+		Put(out, p.abort.reason.size(), 1);
+		out += p.abort.reason;
+		out.append(reinterpret_cast<const char *>(p.abort.proof.data()), p.abort.proof.size());
 		break;
 	}
 	return out;
@@ -245,8 +256,16 @@ bool Decode(const std::string &wire, Packet &packet)
 		p.state.mask = p.mask;
 		break;
 	}
-	case Kind::Abort:
+	case Kind::Abort: {
+		p.abort.origin = in.Number(1);
+		p.abort.tick = in.Number(4);
+		const unsigned size = in.Number(1);
+		if (!in.ok || in.data.size() != size + p.abort.proof.size()) return false;
+		p.abort.reason.assign(in.data.data(), size);
+		in.data.remove_prefix(size);
+		for (auto &byte : p.abort.proof) byte = static_cast<uint8_t>(in.Get(1));
 		break;
+	}
 	default:
 		return false;
 	}

@@ -14,6 +14,10 @@ bool RejoinHooksReady();
 void RejoinNetworkStarted();
 // A local or remote desync was reported on this transport.
 bool RejoinDesyncReported();
+#if IMPERIVM_COORDINATED_TURNS
+// Game thread only. Active coordinated seats, or -1 while the native gate owns membership.
+int RejoinTurnMask();
+#endif
 
 void RejoinGameThreadTick();
 // Game thread only. The network match's own local exit; ignores a deferred request for a game that already ended.

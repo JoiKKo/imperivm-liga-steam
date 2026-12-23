@@ -53,6 +53,8 @@ void Report(const std::string &dir)
 	test::WriteFile(p.logsDir + "\\Maria-12.00.00-5.6.7.8\\vx.log", "crash of Maria at 5.6.7.8\r\nLast savegame loaded: Profiles/Rafa/x.snr\r\n");
 	test::WriteFile(p.logsDir + "\\Thiong-01.00.00\\desync.txt", "desync of Thiong\r\n");
 	test::WriteFile(p.logsDir + "\\comp_out.txt", "Now compiling 'a.vs'\r\n");
+	test::WriteFile(p.modDir + "\\rejoin\\turns.txt", "Origin: seat 5 (player 6, Steam 76561198000000001)\r\nOriginal tick: 1616\r\nReason: turn timeout\r\nSender: seat 2\r\n");
+	for (int i = 0; i < 3; ++i) test::WriteFile(p.modDir + "\\rejoin\\trace" + std::to_string(i) + ".txt", "trace");
 	test::WriteFile(p.modDir + "\\rejoin\\threads.txt", "threads of Thiong\r\n");
 	test::WriteFile(p.modDir + "\\rejoin\\objects-host.bin", "binary");
 
@@ -73,6 +75,7 @@ void Report(const std::string &dir)
 	CHECK(Listed(r, "game\\desync.txt"));
 	CHECK(Listed(r, "game\\comp_out.txt"));
 	CHECK(Listed(r, "rejoin\\threads.txt"));
+	CHECK(Listed(r, "rejoin\\turns.txt"));
 	CHECK(!Listed(r, "rejoin\\objects-host.bin"));
 	CHECK(r.path.compare(0, ReportFolder(p).size() + 1, ReportFolder(p) + "\\") == 0);
 	CHECK(test::Exists(r.path));
@@ -100,6 +103,10 @@ void Report(const std::string &dir)
 	CHECK(Has(test::ReadFile(out + "\\game\\desync.txt"), "desync of <you>"));
 	CHECK(Has(test::ReadFile(out + "\\game\\comp_out.txt"), "Now compiling 'a.vs'"));
 	CHECK(Has(test::ReadFile(out + "\\rejoin\\threads.txt"), "threads of <you>"));
+	const std::string turns = test::ReadFile(out + "\\rejoin\\turns.txt");
+	CHECK(Has(turns, "Origin: seat 5 (player 6, Steam <steamid2>)"));
+	CHECK(Has(turns, "Original tick: 1616\r\nReason: turn timeout\r\nSender: seat 2"));
+	CHECK(!Has(turns, "76561198000000001"));
 	const std::string info = test::ReadFile(out + "\\report-info.txt");
 	CHECK(Has(info, "Mod version: 0.0.1"));
 	CHECK(Has(info, "Privacy"));

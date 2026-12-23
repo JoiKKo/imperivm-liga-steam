@@ -34,6 +34,8 @@ Packet Example(Kind kind)
 	p.state.turn = 120;
 	p.state.speed = 1000;
 	p.state.clock = UINT32_MAX;
+	p.abort = {0, 41, "turn timeout"};
+	p.abort.proof[8] = 21;
 	for (unsigned i = 0; i < 8; ++i) p.state.counters[i] = 0xdeadbe00u + i;
 	return p;
 }
@@ -81,8 +83,13 @@ void RoundTripsAndTruncation()
 			for (unsigned i = 0; i < 8; ++i) CHECK_EQ(out.state.counters[i], p.state.counters[i]);
 		}
 		if (kind == Kind::Abort) {
-			const char expected[] = "IRTC\x0e\x05\x07\x81\x00\x99\xaa\xbb\xcc\xdd\xee\xff\x88\x77\x66\x55\x44\x33\x22\x11";
-			CHECK_EQ(wire, std::string(expected, sizeof(expected) - 1));
+			const char expected[] = "IRTC\x0f\x05\x07\x81\x00\x99\xaa\xbb\xcc\xdd\xee\xff\x88\x77\x66\x55\x44\x33\x22\x11"
+				"\x00\x29\x00\x00\x00\x0cturn timeout";
+			CHECK_EQ(wire.substr(0, sizeof(expected) - 1), std::string(expected, sizeof(expected) - 1));
+			CHECK_EQ(out.abort.origin, p.abort.origin);
+			CHECK_EQ(out.abort.tick, p.abort.tick);
+			CHECK_EQ(out.abort.reason, p.abort.reason);
+			CHECK(out.abort.proof == p.abort.proof);
 		}
 		out = Example(Kind::Frame);
 		out.match = 99;
@@ -92,6 +99,37 @@ void RoundTripsAndTruncation()
 		CHECK(!Decode(wire + '\0', out));
 		CHECK_EQ(Encode(out), before);
 	}
+}
+
+void InvalidAborts()
+{
+	Packet p = Example(Kind::Abort), out;
+	const std::string wire = Encode(p);
+	for (unsigned origin : {1u, kSeats, 255u}) {
+		p.abort.origin = origin;
+		CHECK(Encode(p).empty());
+		CHECK(!Decode(std::string(wire).replace(24, 1, 1, static_cast<char>(origin)), out));
+	}
+	p.abort.origin = p.seat;
+	for (unsigned tick : {0u, static_cast<unsigned>(INT_MAX), UINT_MAX}) {
+		p.abort.tick = tick;
+		CHECK(Encode(p).empty());
+	}
+	CHECK(!Decode(std::string(wire).replace(25, 4, 4, '\0'), out));
+	CHECK(!Decode(std::string(wire).replace(25, 4, 4, '\xff'), out));
+	CHECK(!Decode(std::string(wire).replace(29, 1, 1, '\xff'), out));
+	p.abort.tick = 123;
+	for (char ch : {'\0', '\n', '\r', '%', '[', '\x7f', '\xff'}) {
+		p.abort.reason = std::string("invalid") + ch + "message";
+		CHECK(Encode(p).empty());
+		CHECK(!Decode(std::string(wire).replace(31, 1, 1, ch), out));
+	}
+	p.abort.reason.clear();
+	CHECK(Encode(p).empty());
+	p.abort.reason.assign(255, 'a');
+	CHECK(Decode(Encode(p), out));
+	p.abort.reason += 'a';
+	CHECK(Encode(p).empty());
 }
 
 void MigrationMessages()
@@ -261,6 +299,7 @@ void MaximumFrame()
 int main()
 {
 	RoundTripsAndTruncation();
+	InvalidAborts();
 	MigrationMessages();
 	InvalidElectionFields();
 	BadHeadersAndRosters();

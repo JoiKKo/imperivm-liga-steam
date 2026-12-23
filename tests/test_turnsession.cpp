@@ -235,7 +235,7 @@ void FirstFrameAndAuthority()
 	CHECK(s.Record(State(kFirst, 0)));
 	CHECK(s.Submit(Batch(0, 1), kStepMs));
 	s.Abort("");
-	CHECK(!s.Error().empty());
+	CHECK_EQ(s.Error(), std::string("session aborted"));
 	CHECK(!s.Next(2 * kStepMs, f));
 
 	Ready(s);
@@ -445,24 +445,91 @@ void DivergenceAndAbort()
 	Packet abort;
 	CHECK(Decode(wires.front(), abort));
 	CHECK(abort.kind == Kind::Abort);
+	CHECK_EQ(s.AbortOrigin(), 0u);
+	CHECK_EQ(s.AbortSender(), 0u);
+	CHECK_EQ(s.AbortTick(), kFirst);
+	CHECK_EQ(abort.abort.reason, s.Error());
+	CHECK_EQ(abort.abort.tick, kFirst);
 	Session guest;
 	Ready(guest, 1);
 	CHECK(!guest.Receive(r.roster[0], wires.front(), 170));
-	CHECK_EQ(guest.Error(), std::string("abort received from seat 0"));
+	guest.Abort("invalid peer message");
+	CHECK_EQ(guest.Error(), s.Error());
+	CHECK_EQ(guest.AbortOrigin(), 0u);
+	CHECK_EQ(guest.AbortSender(), 0u);
+	CHECK_EQ(guest.AbortTick(), kFirst);
 	const auto forwarded = guest.TakeOutput();
 	CHECK_EQ(forwarded.size(), 1u);
 	if (!forwarded.empty()) {
-		CHECK_EQ(forwarded.front(), Encode(Message(Kind::Abort, 1)));
-		Session receiver;
-		Ready(receiver);
-		CHECK(!receiver.Receive(r.roster[1], forwarded.front(), 180));
-		CHECK_EQ(receiver.Error(), std::string("abort received from seat 1"));
+		abort.seat = 1;
+		CHECK_EQ(forwarded.front(), Encode(abort));
+		CHECK(!s.Receive(r.roster[1], forwarded.front(), 180));
+		CHECK(s.TakeOutput().empty());
+		CHECK_EQ(s.AbortSender(), 0u);
 	}
 	HostFirst(s);
+	CHECK_EQ(s.AbortOrigin(), kSeats);
+	CHECK_EQ(s.AbortSender(), kSeats);
+	CHECK_EQ(s.AbortTick(), 0u);
 	state.state = State(kFirst, 1);
 	++state.state.clock;
 	CHECK(!s.Receive(r.roster[1], Encode(state), 140));
 	CHECK(s.Error().find("clock") != std::string::npos);
+}
+
+void RelayedAbort()
+{
+	const auto r = Seats(0, 3);
+	Session origin, relay, receiver;
+	CHECK(origin.Start(Seats(2, 3), kFirst, 0));
+	CHECK(relay.Start(Seats(1, 3), kFirst, 0));
+	CHECK(receiver.Start(r, kFirst, 0));
+	const auto ready = origin.TakeOutput();
+	CHECK_EQ(ready.size(), 1u);
+	if (ready.empty()) return;
+	CHECK(relay.Receive(r.roster[2], ready.front(), 1));
+	CHECK(receiver.Receive(r.roster[2], ready.front(), 1));
+	origin.Abort("cannot submit input");
+	const auto direct = origin.TakeOutput();
+	CHECK_EQ(direct.size(), 1u);
+	if (direct.empty()) return;
+	CHECK(!relay.Receive(r.roster[2], direct.front(), 2));
+	const auto messages = relay.TakeOutput();
+	CHECK_EQ(messages.size(), 1u);
+	if (messages.empty()) return;
+	Packet p;
+	CHECK(Decode(messages.front(), p));
+	CHECK_EQ(p.seat, 1u);
+	CHECK_EQ(p.abort.origin, 2u);
+	CHECK_EQ(p.abort.tick, kFirst);
+	CHECK_EQ(p.abort.reason, origin.Error());
+	// No relay may attribute the cancellation to us, change the text or
+	// change the turn, even when it is a member of this same match.
+	auto forged = p;
+	forged.abort.origin = 0;
+	CHECK(receiver.Receive(r.roster[1], Encode(forged), 3));
+	forged = p;
+	forged.abort.reason = "turn timeout";
+	CHECK(receiver.Receive(r.roster[1], Encode(forged), 4));
+	forged = p;
+	++forged.abort.tick;
+	CHECK(receiver.Receive(r.roster[1], Encode(forged), 5));
+	forged = p;
+	forged.abort.proof = {};
+	CHECK(receiver.Receive(r.roster[1], Encode(forged), 6));
+	CHECK(receiver.Error().empty());
+	// The relay beats the original notice and a local timeout.
+	CHECK(!receiver.Receive(r.roster[1], messages.front(), 12001));
+	CHECK(!receiver.Receive(r.roster[2], direct.front(), 12002));
+	receiver.Abort("turn timeout");
+	CHECK_EQ(receiver.Error(), origin.Error());
+	CHECK_EQ(receiver.AbortOrigin(), 2u);
+	CHECK_EQ(receiver.AbortSender(), 1u);
+	CHECK_EQ(receiver.AbortTick(), kFirst);
+	CHECK_EQ(receiver.TakeOutput().size(), 1u);
+	Ready(receiver);
+	receiver.Abort("invalid\nmessage");
+	CHECK_EQ(receiver.Error(), std::string("session aborted"));
 }
 
 void SparseRoom()
@@ -529,6 +596,7 @@ void MissingMessagesAndBounds()
 	CHECK(s.Error().empty());
 	CHECK_EQ(s.Checked(), kWindow + 1);
 	CHECK(s.Observe(1, 0, (kWindow + 2) * kStepMs));
+	CHECK(!s.LastPlayer());
 	CHECK(s.Next((kWindow + 2) * kStepMs, f));
 	Ready(s);
 	CHECK(s.Next(120, f));
@@ -554,6 +622,7 @@ int main()
 	for (const auto mode : {CopyCase::Direct, CopyCase::Substituted, CopyCase::EarlyFrame,
 		CopyCase::BadProof, CopyCase::LateConflict}) ConfirmDirectInput(mode);
 	DivergenceAndAbort();
+	RelayedAbort();
 	SparseRoom();
 	MissingMessagesAndBounds();
 	return test::Summary("turnsession");
