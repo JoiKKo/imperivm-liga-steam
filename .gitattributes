@@ -5,6 +5,7 @@
 *.jpg binary
 *.ico binary
 *.bmp binary
+*.wav binary
 *.zip binary
 *.rar binary
 *.7z binary

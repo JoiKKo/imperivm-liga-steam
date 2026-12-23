@@ -14,7 +14,8 @@ namespace {
 void BackgroundGetsEverything()
 {
 	const PlayerAlertPlan p = PlayerAlertPlanFor(PlayerAlert::MatchFound, false, PlayerAlertOptions());
-	CHECK(p.sound);
+	CHECK(p.sound == PlayerAlertSound::Horn);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::CupMatchReady, true, PlayerAlertOptions()).sound == PlayerAlertSound::Horn);
 	CHECK(p.flash);
 	CHECK(p.front);
 }
@@ -22,7 +23,7 @@ void BackgroundGetsEverything()
 void ForegroundOnlySounds()
 {
 	const PlayerAlertPlan p = PlayerAlertPlanFor(PlayerAlert::Countdown, true, PlayerAlertOptions());
-	CHECK(p.sound);
+	CHECK(p.sound == PlayerAlertSound::Chime);
 	CHECK(!p.flash);
 	CHECK(!p.front);
 }
@@ -30,9 +31,9 @@ void ForegroundOnlySounds()
 void GameStartsOnlyInTheBackground()
 {
 	const PlayerAlertPlan fore = PlayerAlertPlanFor(PlayerAlert::GameStarts, true, PlayerAlertOptions());
-	CHECK(!fore.sound && !fore.flash && !fore.front);
+	CHECK(fore.sound == PlayerAlertSound::Silent && !fore.flash && !fore.front);
 	const PlayerAlertPlan back = PlayerAlertPlanFor(PlayerAlert::GameStarts, false, PlayerAlertOptions());
-	CHECK(back.sound && back.flash && back.front);
+	CHECK(back.sound == PlayerAlertSound::Chime && back.flash && back.front);
 }
 
 void OptionsAreRespected()
@@ -40,13 +41,15 @@ void OptionsAreRespected()
 	PlayerAlertOptions o;
 	o.matchSound = false;
 	// The sound of a match found is the league's option; the room's countdown keeps the online sounds.
-	CHECK(!PlayerAlertPlanFor(PlayerAlert::MatchFound, false, o).sound);
-	CHECK(!PlayerAlertPlanFor(PlayerAlert::CupMatchReady, false, o).sound);
-	CHECK(PlayerAlertPlanFor(PlayerAlert::Countdown, false, o).sound);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::MatchFound, false, o).sound == PlayerAlertSound::Silent);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::CupMatchReady, false, o).sound == PlayerAlertSound::Silent);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::Countdown, false, o).sound == PlayerAlertSound::Chime);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::GameStarts, false, o).sound == PlayerAlertSound::Chime);
 	o = PlayerAlertOptions();
 	o.sound = false;
-	CHECK(!PlayerAlertPlanFor(PlayerAlert::MatchFound, false, o).sound);
-	CHECK(!PlayerAlertPlanFor(PlayerAlert::Countdown, false, o).sound);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::MatchFound, false, o).sound == PlayerAlertSound::Silent);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::Countdown, false, o).sound == PlayerAlertSound::Silent);
+	CHECK(PlayerAlertPlanFor(PlayerAlert::GameStarts, false, o).sound == PlayerAlertSound::Silent);
 	// Without sounds the taskbar still flashes.
 	CHECK(PlayerAlertPlanFor(PlayerAlert::Countdown, false, o).flash);
 	o = PlayerAlertOptions();

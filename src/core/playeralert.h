@@ -5,9 +5,6 @@
 #include <cstdint>
 #include <vector>
 
-// Calling the player to the game, as the big online games do: a horn, the taskbar flashing and the window brought to the front. What is
-// decided here is pure; hooks/alerts.h does it.
-
 enum class PlayerAlert {
 	// A ranked match was found and waits for an answer.
 	MatchFound,
@@ -25,8 +22,11 @@ struct PlayerAlertOptions {
 	bool sound = true, matchSound = true, front = true;
 };
 
+enum class PlayerAlertSound { Silent, Horn, Chime };
+
 struct PlayerAlertPlan {
-	bool sound = false, flash = false, front = false;
+	PlayerAlertSound sound = PlayerAlertSound::Silent;
+	bool flash = false, front = false;
 };
 
 // What a call does with the game's window in the foreground or not. Only the sound plays in the foreground; the start of a game calls only a

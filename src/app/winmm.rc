@@ -30,6 +30,7 @@ BEGIN
 END
 
 LIGA_STEAM_EMBLEM RCDATA "../../assets/league/liga-steam.png"
+ROOM_START_CHIME RCDATA "../../assets/audio/room-start.wav"
 
 // The rank emblems of the league, baked by tools/rank-emblems/bake.js and decoded by src/ui/leaguerankart.cpp.
 LEAGUE_RECRUIT_256 RCDATA "../../assets/league/recruit-256.png"

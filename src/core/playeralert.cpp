@@ -11,7 +11,7 @@ PlayerAlertPlan PlayerAlertPlanFor(PlayerAlert kind, bool foreground, const Play
 	PlayerAlertPlan p;
 	if (kind == PlayerAlert::GameStarts && foreground) return p;
 	const bool league = kind == PlayerAlert::MatchFound || kind == PlayerAlert::CupMatchReady;
-	p.sound = o.sound && (!league || o.matchSound);
+	if (o.sound && (!league || o.matchSound)) p.sound = league ? PlayerAlertSound::Horn : PlayerAlertSound::Chime;
 	p.flash = !foreground;
 	p.front = !foreground && o.front;
 	return p;
