@@ -180,14 +180,17 @@ bool ReadGround(const Viewer &v, bool &extend)
 	__try {
 		const WorldNativeFog native = NativeFog(v);
 		Ground &a = g.land;
+		const auto known = [&](int wx, int wy) { return Known(v, wx, wy); };
 		a.window.Reset((native.left - a.left) / 16, (native.top - a.top) / 16, native.cols, native.rows);
 		for (int y = 0; y < a.rows; ++y) {
 			const int wy = a.top + y * 16;
 			for (int x = 0; x < a.cols; ++x) {
 				const size_t i = static_cast<size_t>(y) * a.cols + x;
-				if (a.window.Copy(x, y, native.shades, a.shades, i)) continue;
+				const int wx = a.left + x * 16;
+				const auto explored = [&] { return WorldFogHasExploration(wx, wy, known); };
+				if (a.window.Copy(x, y, native.shades, a.shades, i, explored)) continue;
 				extend = true;
-				a.shades[i] = Known(v, a.left + x * 16, wy) ? (v.vision ? 0x2000 : 0x3c00) : 0;
+				a.shades[i] = Known(v, wx, wy) ? (v.vision ? 0x2000 : 0x3c00) : 0;
 			}
 		}
 		return true;
@@ -209,7 +212,7 @@ bool SampleGround(const Viewer &v, const std::vector<WorldSight> &eyes)
 {
 	Ground &land = g.land;
 	land.shades.resize(static_cast<size_t>(land.cols) * land.rows);
-	land.window.rim.reserve(land.cols + land.rows);
+	land.window.saved.reserve(land.cols + land.rows);
 	bool extend = false;
 	if (!ReadGround(v, extend)) return false;
 	if (extend && v.vision) {

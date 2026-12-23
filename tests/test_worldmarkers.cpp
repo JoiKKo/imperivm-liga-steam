@@ -397,10 +397,10 @@ static void CheckScrollingFog()
 			for (int y = 0; y < rows + 4; ++y) {
 				for (int x = 0; x < pitch; ++x) {
 					const size_t i = y * pitch + x;
-					if (!window.Copy(x, y, native.data(), drawn, i)) drawn[i] = known;
+					if (!window.Copy(x, y, native.data(), drawn, i, [known] { return known != 0; })) drawn[i] = known;
 				}
 			}
-			CHECK(window.rim.size() == cols + rows - 1);
+			CHECK(window.saved.size() == cols + rows - 1);
 			CHECK(window.Inside(2, 2) && window.Inside(cols, rows));
 			CHECK(!window.Inside(1, 2) && !window.Inside(cols + 1, 2) && !window.Inside(2, rows + 1));
 			CHECK(std::all_of(drawn.begin(), drawn.end(), [known](uint16_t cell) { return cell == known; }));
@@ -411,15 +411,76 @@ static void CheckScrollingFog()
 	}
 
 	WorldFogWindow cropped;
+	const auto explored = [] { return true; };
 	cropped.Reset(-1, -1, 3, 3);
 	const uint16_t native[] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
 	std::vector<uint16_t> drawn(4);
-	CHECK(cropped.Copy(0, 0, native, drawn, 0) && drawn[0] == 4);
-	CHECK(!cropped.Copy(1, 1, native, drawn, 3));
+	CHECK(cropped.Copy(0, 0, native, drawn, 0, explored) && drawn[0] == 4);
+	CHECK(!cropped.Copy(1, 1, native, drawn, 3, explored));
 	cropped.Restore(drawn);
 	CHECK(drawn[3] == 8);
 	cropped.Reset(0, 0, 0, 0);
-	CHECK(cropped.rim.empty() && !cropped.Copy(0, 0, nullptr, drawn, 0));
+	CHECK(cropped.saved.empty() && !cropped.Copy(0, 0, nullptr, drawn, 0, explored));
+}
+
+static void CheckGroundFogSeams()
+{
+	constexpr int cols = 51, rows = 39;
+	for (int col : {0, 20, cols - 2, cols - 1}) {
+		for (int row : {0, 22, rows - 2, rows - 1}) {
+			WorldFogWindow window;
+			window.Reset(0, 0, cols, rows);
+			std::vector<uint16_t> native(cols * rows), drawn(cols * rows);
+			for (int y = 0; y < rows; ++y) native[y * cols + col] = 0x2000;
+			for (int x = 0; x < cols; ++x) native[row * cols + x] = 0x1e00;
+			for (int y = 0; y < rows; ++y) {
+				for (int x = 0; x < cols; ++x) {
+					const size_t i = y * cols + x;
+					if (!window.Copy(x, y, native.data(), drawn, i, [] { return false; })) drawn[i] = 0;
+				}
+			}
+			CHECK(std::all_of(drawn.begin(), drawn.end(), [](uint16_t cell) { return !cell; }));
+			window.Restore(drawn);
+			CHECK(drawn == native);
+		}
+	}
+
+	// A strip crossing explored ground must keep its exact shade, including
+	// the half step before the frontier. The same strip beyond it stays black.
+	const auto known = [](int x, int y) { return x == 32 && y == 32; };
+	for (int y : {0, 16, 32}) {
+		for (int x : {0, 16, 32}) CHECK(WorldFogHasExploration(x, y, known) == (x != 0 && y != 0));
+	}
+	WorldFogWindow window;
+	window.Reset(-1, -2, 6, 6);
+	std::vector<uint16_t> native(36), drawn(9);
+	native[2 * 6 + 2] = 0x2000;
+	native[3 * 6 + 2] = 0x1000;
+	native[4 * 6 + 2] = 0x1800;
+	native[4 * 6 + 3] = 0x3000;
+	for (int y = 0; y < 3; ++y) {
+		for (int x = 0; x < 3; ++x) {
+			const auto explored = [&] { return WorldFogHasExploration(16 * x, 16 * y, known); };
+			CHECK(window.Copy(x, y, native.data(), drawn, 3 * y + x, explored));
+		}
+	}
+	CHECK(!drawn[1] && drawn[4] == 0x1000 && drawn[7] == 0x1800 && drawn[8] == 0x3000);
+	window.Restore(drawn);
+	CHECK(drawn[1] == 0x2000);
+
+	// Ordinary gradients, live sight and darkness do not query exploration.
+	window.Reset(0, 0, 6, 6);
+	native.assign(36, 0);
+	native[0] = 0x0800;
+	native[1] = native[6] = 0x1000;
+	native[7] = 0x2000;
+	native[4] = 0x3000;
+	int probes = 0;
+	for (int i : {0, 1, 6, 7, 4, 8}) {
+		CHECK(window.Copy(i % 6, i / 6, native.data(), drawn, i, [&] { ++probes; return false; }));
+		CHECK(drawn[i] == native[i]);
+	}
+	CHECK(probes == 0 && window.saved.empty());
 }
 
 static void CheckClassicFog()
@@ -526,6 +587,7 @@ static void CheckFog()
 	CheckNativeFog();
 	CheckOverviewSight();
 	CheckScrollingFog();
+	CheckGroundFogSeams();
 	CheckClassicFog();
 	CheckFogUploads();
 	std::vector<uint8_t> soft;
