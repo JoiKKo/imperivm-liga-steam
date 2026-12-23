@@ -243,6 +243,14 @@ char *__cdecl HookLocFormat(void *db, char *out, const char *key, ...)
 	va_start(args, key);
 	if ((g_inSplit > 0 || g_inQuit > 0) && key && out && strncmp(key, "Player %s1 dropped", 18) == 0 &&
 		!reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)()) {
+#if IMPERIVM_COORDINATED_TURNS
+		// The confirmed roster change covers menu quits and closed windows alike.
+		if (RejoinTurnMask() >= 0) {
+			va_end(args);
+			*out = 0;
+			return out;
+		}
+#endif
 		const char *raw = va_arg(args, const char *);
 		std::string name = raw ? raw : "";
 		if (name.empty()) name = "A player";
@@ -325,6 +333,9 @@ void __cdecl HookCreateAI(int player, char *profile, short difficulty)
 		if (first && rankedQuit) LogI("match", "league game: player %d (%s) left; the AI does not replace them", player, name.c_str());
 		else if (first) {
 			LogI("match", "online game: player %d (%s) dropped; the AI does not replace them", player, name.c_str());
+#if IMPERIVM_COORDINATED_TURNS
+			if (RejoinTurnMask() >= 0) return;
+#endif
 			UiToast((name.empty() ? std::string("A player") : name) + Tr(" has disconnected. Their spot is now free: they can rejoin the game from Multiplayer."));
 		}
 		return;

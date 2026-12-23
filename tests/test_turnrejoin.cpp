@@ -22,6 +22,13 @@ ReturnRoster Original()
 void Admission()
 {
 	auto roster = Original();
+	CHECK_EQ(ReturnRoster{}.Absent(0), 0u);
+	CHECK_EQ(roster.Absent(31), 0u);
+	CHECK_EQ(roster.Absent(27), 4u);
+	CHECK_EQ(roster.Absent(19) & ~roster.Absent(27), 8u);
+	CHECK_EQ(roster.Absent(17) & ~roster.Absent(19), 2u);
+	CHECK_EQ(roster.Absent(17) & ~roster.Absent(27), 10u);
+	CHECK_EQ(roster.Absent(1), 30u);
 	CHECK(roster.Check(102, 2, 31, false, false) == ReturnStatus::Wait);
 	CHECK(roster.Check(102, 2, 27, true, false) == ReturnStatus::Wait);
 	CHECK(roster.Check(102, 2, 27, false, false) == ReturnStatus::Allow);
@@ -50,6 +57,8 @@ void Restore(unsigned active, unsigned host, unsigned returning, unsigned exclud
 	CHECK(roster.Check(id, returning, active, false, false) == ReturnStatus::Allow);
 	const unsigned restored = transportstart::ReloadMask(active, host, returning);
 	CHECK_EQ(restored, active | (1u << returning));
+	CHECK_EQ(roster.Absent(restored), roster.Absent(active) & ~(1u << returning));
+	CHECK_EQ(roster.Absent(restored) & excluded, excluded);
 	std::vector<SeatMember> members;
 	std::array<uint32_t, kSeats> addresses{};
 	OnlineRoom lobby;
@@ -169,12 +178,14 @@ void NewStream()
 		// before Steam readmits the guest and the host orders a shared reload.
 		uint64_t now = 99 * kStepMs;
 		for (unsigned i = 0; i < 4; ++i) CHECK(peers[i].Observe(15, 0, now));
+		CHECK_EQ(original.Absent(peers[0].Destinations()), 0u);
 		now += 1000;
 		for (unsigned i = 0; i < 4; ++i) {
 			CHECK(peers[i].Observe(15, 0, now));
 			deliver(i, now);
 		}
 		CHECK(original.Check(104, 4, peers[0].Mask(), peers[0].Migrating(), false) == ReturnStatus::Wait);
+		CHECK_EQ(original.Absent(peers[0].Destinations()), 16u);
 		for (unsigned pass = 0; pass < 2; ++pass) {
 			for (unsigned i = 0; i < 4; ++i) {
 				Frame frame;
@@ -183,6 +194,7 @@ void NewStream()
 			}
 		}
 		CHECK(original.Check(104, 4, peers[0].Mask(), peers[0].Migrating(), false) == ReturnStatus::Allow);
+		CHECK_EQ(original.Absent(peers[0].Destinations()), 16u);
 		CHECK(peers[0].Submit({0, 0, 1, "#RJ:4"}, now));
 		deliver(0, now);
 		now += kStepMs;

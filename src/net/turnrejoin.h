@@ -19,6 +19,15 @@ struct ReturnRoster {
 	std::array<uint64_t, kSeats> players{};
 	uint32_t generation = 0, excluded = 0;
 
+	unsigned Absent(unsigned active) const
+	{
+		unsigned missing = 0;
+		for (unsigned i = 0; i < kSeats; ++i) {
+			if (players[i] && !(active & (1u << i))) missing |= 1u << i;
+		}
+		return missing;
+	}
+
 	ReturnStatus Check(uint64_t peer, int slot, unsigned active, bool changing, bool ended) const
 	{
 		if (ended) return ReturnStatus::Ended;

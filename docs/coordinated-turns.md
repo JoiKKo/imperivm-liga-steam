@@ -48,6 +48,8 @@ After agreement the native wait mask is cleared for this game. Each participant 
 
 ## Pauses, departures and cancellation reports
 
+After a confirmed departure, check for one chat line naming the player and a **(left)** label on that player's F4 row. If two players use the same name, the chat line includes the seat number. Check the same label in diplomacy, statistics and the private chat target. A player excluded for lag gets a separate explanation. A successful return clears only that player's label. Cancelling a return keeps it. The labels are for display only and never become part of the saved names.
+
 The handoff keeps the two pending native pause flags. After that, a request to pause or resume travels as a signed control batch even when its sender has no orders. Peers apply the requested state at the same tick through the game's pause logic. Repeated requests for the same state have no further effect. Network turns continue while the simulation is paused. Test both a host and a guest pausing, a different player resuming after 30 seconds, and a pause around activation.
 
 The league reads connected seats from the running session once coordinated turns take over. When Steam shows only the local player as a member and owner of the same match for a full second, the mod checks the result before asking the game to declare victory. Test the host and a guest as the final survivor. Repeat with a defeated observer and with the results screen already open. Neither case should change the outcome.

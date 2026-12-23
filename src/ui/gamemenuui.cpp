@@ -132,6 +132,7 @@ void ReadRoster(View &v)
 	v.statsRoster = v.statsData->players;
 	for (StatsPlayerInfo &info : v.statsRoster) {
 		if (info.human) info.name = ClanDisplayName(seats.For(info.index), info.name);
+		MarkDepartedPlayer(info.index, info.name);
 	}
 }
 
@@ -215,6 +216,7 @@ void ReadEndSummary(View &v)
 		if (watching) r.player.local = false;
 		if (r.player.human) r.player.name = ClanDisplayName(seats.For(i), r.player.name);
 		if (r.player.name.empty()) r.player.name = TrFmt("Player %s", {std::to_string(i + 1)});
+		MarkDepartedPlayer(i, r.player.name);
 		r.result = endstats::Outcome(player.state);
 		r.civilization = EndPlayerCivilization(i);
 		r.recorded = recorded[i];

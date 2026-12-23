@@ -165,6 +165,7 @@ void DiplomacyUiGameTick()
 	for (const DiplomacyRow &row : state.rows) {
 		Card c;
 		c.name = row.ai ? row.name : ClanDisplayName(seats.For(row.player), row.name);
+		MarkDepartedPlayer(row.player, c.name);
 		c.rgb = row.rgb;
 		c.ai = row.ai;
 		c.team = row.team;

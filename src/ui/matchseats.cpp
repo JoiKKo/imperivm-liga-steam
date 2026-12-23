@@ -4,9 +4,12 @@
 #include "ui/matchseats.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "game/roomseat.h"
+#include "i18n/tr.h"
+#include "net/rejoin.h"
 #include "net/steamnet.h"
 
 MatchSeatIds ReadMatchSeats()
@@ -20,4 +23,9 @@ MatchSeatIds ReadMatchSeats()
 	std::vector<SeatMember> members;
 	for (const OnlineMember &m : room.members) members.push_back({m.id, {}, m.number});
 	return MatchSeatSteamIds(seats, members, ownId);
+}
+
+void MarkDepartedPlayer(int seat, std::string &displayName)
+{
+	if (seat >= 0 && seat < 8 && (RejoinDepartedSeats() & (1u << seat))) displayName += Tr(" (left)");
 }

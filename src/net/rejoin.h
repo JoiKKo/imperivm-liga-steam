@@ -18,6 +18,8 @@ bool RejoinDesyncReported();
 // Game thread only. Active coordinated seats, or -1 while the native gate owns membership.
 int RejoinTurnMask();
 #endif
+// A snapshot for the UI, including seats still absent after a shared reload.
+unsigned RejoinDepartedSeats();
 
 void RejoinGameThreadTick();
 // Game thread only. The network match's own local exit; ignores a deferred request for a game that already ended.
