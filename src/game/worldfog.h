@@ -195,6 +195,15 @@ struct WorldNativeFog {
 	}
 };
 
+// The 16-unit ground lattice interpolates the 32-unit exploration grid. At a
+// half step a neighbouring explored corner can contribute to the fade.
+template <class IsKnown>
+bool WorldFogHasExploration(int x, int y, const IsKnown &known)
+{
+	const int dx = x & 16, dy = y & 16;
+	return known(x, y) || (dx && known(x + dx, y)) || (dy && known(x, y + dy)) || (dx && dy && known(x + dx, y + dy));
+}
+
 // CVXFog allocates one more sample on each axis than it copies when scrolling.
 // The zoomed-out view can show that stale rim between two areas of known terrain.
 struct WorldFogWindow {
@@ -203,7 +212,7 @@ struct WorldFogWindow {
 		size_t index;
 		uint16_t shade;
 	};
-	std::vector<Sample> rim;
+	std::vector<Sample> saved;
 
 	void Reset(int x, int y, int cols, int rows)
 	{
@@ -212,7 +221,7 @@ struct WorldFogWindow {
 		stride = rows > 0 ? cols : 0;
 		right = left + (std::max)(0, cols - 1);
 		bottom = top + (std::max)(0, rows - 1);
-		rim.clear();
+		saved.clear();
 	}
 
 	bool Inside(int x, int y) const
@@ -220,22 +229,39 @@ struct WorldFogWindow {
 		return x >= left && x < right && y >= top && y < bottom;
 	}
 
-	bool Copy(int x, int y, const uint16_t *native, std::vector<uint16_t> &shades, size_t index)
+	// A single lit row and column can cross inside the view. Neither belongs to
+	// a lit 2x2 square, even at their intersection. Ignore the stale outer rim.
+	bool HasArea(int x, int y, const uint16_t *p) const
+	{
+		const bool west = x > left && p[-1], east = x + 1 < right && p[1];
+		const auto adjacent = [&](int dy) {
+			return p[dy] && ((west && p[dy - 1]) || (east && p[dy + 1]));
+		};
+		return (y > top && adjacent(-stride)) || (y + 1 < bottom && adjacent(stride));
+	}
+
+	template <class IsKnown>
+	bool Copy(int x, int y, const uint16_t *native, std::vector<uint16_t> &shades, size_t index, const IsKnown &known)
 	{
 		if (!native || stride <= 0 || x < left || x > right || y < top || y > bottom) return false;
-		const uint16_t shade = native[static_cast<size_t>(y - top) * stride + (x - left)];
+		const uint16_t *p = native + static_cast<size_t>(y - top) * stride + (x - left);
 		if (x == right || y == bottom) {
-			rim.push_back({index, shade});
+			saved.push_back({index, *p});
 			return false;
 		}
-		shades[index] = shade;
+		// Consult exploration only for thin, dim traces. Keep real paths and live sight intact.
+		if (*p && !WorldSightBright(*p) && !HasArea(x, y, p) && !known()) {
+			saved.push_back({index, *p});
+			shades[index] = 0;
+		}
+		else shades[index] = *p;
 		return true;
 	}
 
-	// Only the terrain gets a reconstructed rim. Unit visibility still uses the game's samples.
+	// Only the terrain is corrected. Unit visibility still uses the game's samples.
 	void Restore(std::vector<uint16_t> &shades) const
 	{
-		for (const Sample &sample : rim) shades[sample.index] = sample.shade;
+		for (const Sample &sample : saved) shades[sample.index] = sample.shade;
 	}
 };
 
