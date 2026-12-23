@@ -13,6 +13,12 @@
 namespace turns {
 enum class Kind : uint8_t { Ready = 1, Input, Frame, State, Abort, Confirm, Freeze, Replay, Resume, Exclude };
 
+struct AbortInfo {
+	unsigned origin = kSeats, tick = 0;
+	std::string reason;
+	Proof proof{};
+};
+
 struct Packet {
 	Kind kind = Kind::Ready;
 	uint64_t lobby = 0, match = 0;
@@ -26,10 +32,12 @@ struct Packet {
 	Input input;
 	Frame frame;
 	SyncSnapshot state;
+	AbortInfo abort;
 };
 
 // Header, tick and count, then one length-prefixed batch per seat.
 inline constexpr unsigned kMaxWire = 24 + 5 + kSeats * (9 + kMaxPacket + sizeof(Proof));
+bool ValidAbortReason(const std::string &reason);
 
 // Invalid packets encode as an empty string. Decode leaves its output unchanged
 // on error. The caller must bind the header to the current match and Steam peer.

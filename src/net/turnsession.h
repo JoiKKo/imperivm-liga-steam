@@ -29,6 +29,8 @@ public:
 	bool Start(const Room &room, unsigned tick, uint64_t now);
 	bool Receive(uint64_t peer, const std::string &wire, uint64_t now);
 	bool Observe(unsigned mask, unsigned owner, uint64_t now);
+	void ForgetObservation() { observed_ = 0; }
+	bool LastPlayer() const { return lastPlayer_; }
 	bool Migrating() const { return (move_.frozen & (1u << room_.local)) != 0; }
 	unsigned Mask() const { return mask_; }
 	unsigned Destinations() const { return Migrating() ? move_.remaining : mask_; }
@@ -44,6 +46,9 @@ public:
 	bool Record(const SyncSnapshot &state);
 	void Abort(const std::string &reason);
 	const std::string &Error() const { return error_; }
+	unsigned AbortOrigin() const { return abortOrigin_; }
+	unsigned AbortSender() const { return abortSender_; }
+	unsigned AbortTick() const { return abortTick_; }
 	unsigned Checked() const { return checked_; }
 	unsigned Coordinator() const { return election_.seat; }
 	const char *ElectionReason() const { return election_.reason; }
@@ -55,7 +60,8 @@ private:
 		SyncSnapshot state;
 		unsigned seen = 0, firstSeat = 0;
 	};
-	bool Fail(const std::string &reason);
+	bool Fail(const std::string &reason, unsigned tick = 0);
+	bool Stop(AbortInfo info, unsigned sender);
 	bool Broadcast(Packet packet);
 	bool Accept(Packet packet, uint64_t now);
 	bool Confirm(unsigned seat, unsigned candidate, uint64_t now);
@@ -103,6 +109,7 @@ private:
 	unsigned mask_ = 0, ready_ = 0, localSeq_ = 0, checked_ = 0, first_ = 0;
 	uint64_t time_ = 0, last_ = 0, progress_ = 0;
 	bool running_ = false, inTick_ = false;
+	bool lastPlayer_ = false;
 	TurnQueue queue_;
 	Receiver receiver_;
 	std::array<std::deque<Input>, kSeats> inputs_;
@@ -111,6 +118,7 @@ private:
 	std::deque<Frame> frames_;
 	std::map<unsigned, Check> checks_;
 	std::vector<std::string> output_;
+	unsigned abortOrigin_ = kSeats, abortSender_ = kSeats, abortTick_ = 0;
 	std::string error_;
 };
 }

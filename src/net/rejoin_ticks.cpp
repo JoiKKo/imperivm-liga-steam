@@ -14,6 +14,7 @@
 #include "net/nettune.h"
 #include "game/cheats.h"
 #include "net/steamnet.h"
+#include "net/turntiming.h"
 #include "net/transportstart.h"
 #include "addr/engine.h"
 #include "addr/net.h"
@@ -67,6 +68,25 @@ void SendOwnTickData(char *t)
 
 namespace rejoin_impl {
 namespace {
+void PrepareTurnArrivals(char *t)
+{
+	const int tick = *reinterpret_cast<const int *>(t + 0x54);
+	if (tick <= 0) return;
+	const char *gate = *reinterpret_cast<char **>(t + 0x50);
+	if (!gate) return;
+	const uint8_t peers = *reinterpret_cast<const uint8_t *>(gate + 0x108);
+	if (!peers) return;
+	const uint32_t start = *reinterpret_cast<const uint32_t *>(t + 0x60);
+	const uint32_t now = Now();
+	for (int i = 0; i < 8; ++i) {
+		if (!(peers & (1u << i))) continue;
+		char *record = Record(t, i, tick);
+		if (!*reinterpret_cast<char **>(record + 0x14)) continue;
+		auto &arrival = *reinterpret_cast<uint32_t *>(record + 0x1c);
+		arrival = NetTurnArrival(start, now, arrival);
+	}
+}
+
 void *__fastcall AdvanceTickInner(void *tp)
 {
 	char *t = static_cast<char *>(tp);
@@ -81,6 +101,7 @@ void *__fastcall AdvanceTickInner(void *tp)
 		*reinterpret_cast<int *>(t + 0x20) = 0;
 		return nullptr;
 	}
+	PrepareTurnArrivals(t);
 	if (g_session.firstAdvance) {
 		g_session.firstAdvance = false;
 		transportstart::SetRequest(t, {});

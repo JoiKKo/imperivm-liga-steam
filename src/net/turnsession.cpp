@@ -10,6 +10,13 @@ namespace turns {
 namespace {
 constexpr unsigned kTimeoutMs = 12000;
 constexpr unsigned kActiveTimeoutMs = 2 * kWindow * kStepMs;
+
+Input AbortProof(const AbortInfo &info)
+{
+	// Reserve a command count outside the input domain so an order
+	// signature can never stand in for a relayed cancellation.
+	return {info.origin, info.tick, kMaxCommands + 1, info.reason, info.proof};
+}
 }
 
 bool Session::Start(const Room &room, unsigned tick, uint64_t now)
@@ -29,28 +36,46 @@ bool Session::Start(const Room &room, unsigned tick, uint64_t now)
 	last_ = progress_ = now;
 	Packet hello;
 	if (!CreateKey(hello.publicKey)) return Fail("cannot create match key");
+	publicKeys_[room.local] = hello.publicKey;
 	hello.roster = room.roster;
 	hello.owner = room.host;
 	hello.costs = room.costs;
 	return Broadcast(std::move(hello));
 }
 
-bool Session::Fail(const std::string &reason)
-{
-	Abort(reason);
-	return false;
-}
-
 void Session::Abort(const std::string &reason)
 {
-	if (Removed() || !error_.empty()) return;
-	error_ = reason.empty() ? "session aborted" : reason;
+	Fail(reason);
+}
+
+bool Session::Fail(const std::string &reason, unsigned tick)
+{
+	if (Removed() || LastPlayer() || !error_.empty()) return false;
+	AbortInfo info;
+	info.origin = Started() ? room_.local : kSeats;
+	info.tick = tick ? tick : receiver_.Next() - (inTick_ ? 1u : 0u);
+	info.reason = ValidAbortReason(reason) ? reason : "session aborted";
+	if (Started() && publicKeys_[room_.local] != Proof{}) {
+		Input signedInfo = AbortProof(info);
+		if (Sign(signedInfo)) info.proof = signedInfo.proof;
+	}
+	return Stop(std::move(info), Started() ? room_.local : kSeats);
+}
+
+bool Session::Stop(AbortInfo info, unsigned sender)
+{
+	error_ = info.reason;
+	abortOrigin_ = info.origin;
+	abortSender_ = sender;
+	abortTick_ = info.tick;
 	output_.clear();
-	if (mask_) {
+	if (wireMask_) {
 		Packet p;
 		p.kind = Kind::Abort;
+		p.abort = std::move(info);
 		Broadcast(std::move(p));
 	}
+	return false;
 }
 
 bool Session::Broadcast(Packet p)
@@ -162,7 +187,7 @@ bool Session::AdvanceClock(uint64_t now)
 
 bool Session::Receive(uint64_t peer, const std::string &wire, uint64_t now)
 {
-	if (Removed()) return true;
+	if (Removed() || LastPlayer()) return true;
 	if (!Started() || !error_.empty()) return false;
 	if (!peer || peer == room_.roster[room_.local] || std::find(room_.roster.begin(), room_.roster.end(), peer) == room_.roster.end()) return true;
 	Packet p;
@@ -178,7 +203,7 @@ bool Session::Receive(uint64_t peer, const std::string &wire, uint64_t now)
 		move_.future.push_back(std::move(p));
 		return true;
 	}
-	return AdvanceClock(now) && (Removed() || Accept(std::move(p), now));
+	return (p.kind == Kind::Abort || AdvanceClock(now)) && (Removed() || Accept(std::move(p), now));
 }
 
 bool Session::Confirm(unsigned seat, unsigned candidate, uint64_t now)
@@ -201,7 +226,14 @@ bool Session::Confirm(unsigned seat, unsigned candidate, uint64_t now)
 bool Session::Accept(Packet p, uint64_t now)
 {
 	const unsigned bit = 1u << p.seat;
-	if (p.kind == Kind::Abort) return Fail("abort received from seat " + std::to_string(p.seat));
+	if (p.kind == Kind::Abort) {
+		const unsigned origin = p.abort.origin;
+		if (origin == room_.local || !(Destinations() & (1u << origin)) || p.abort.tick < first_) return true;
+		// Steam authenticates direct notices even if Ready could not be sent.
+		// Only the original player's match key can authenticate a relay.
+		if (origin != p.seat && (!(ready_ & (1u << origin)) || !Verify(AbortProof(p.abort)))) return true;
+		return Stop(std::move(p.abort), p.seat);
+	}
 	if (p.kind == Kind::Ready) {
 		if ((ready_ & bit) || p.roster != room_.roster || p.owner != room_.host) return Fail("inconsistent seat map or owner");
 		costs_[p.seat] = p.costs;
@@ -265,12 +297,12 @@ bool Session::Accept(Packet p, uint64_t now)
 
 bool Session::HasInputCredit() const
 {
-	return running_ && !Migrating() && error_.empty() && inputs_[room_.local].size() < kInputCredit;
+	return running_ && !LastPlayer() && !Migrating() && error_.empty() && inputs_[room_.local].size() < kInputCredit;
 }
 
 bool Session::Submit(Input input, uint64_t now)
 {
-	if (!running_ || Migrating() || nextState_[room_.local] == first_ || !error_.empty() || !AdvanceClock(now) || Removed()) return false;
+	if (!running_ || LastPlayer() || Migrating() || nextState_[room_.local] == first_ || !error_.empty() || !AdvanceClock(now) || Removed()) return false;
 	Packet p;
 	p.seat = room_.local;
 	p.kind = Kind::Input;
@@ -296,7 +328,7 @@ bool Session::ConfirmInputs(const Frame &frame) const
 
 bool Session::Next(uint64_t now, Frame &frame)
 {
-	if (!Started() || Removed() || !error_.empty() || !AdvanceClock(now) || !running_) return false;
+	if (!Started() || Removed() || LastPlayer() || !error_.empty() || !AdvanceClock(now) || !running_) return false;
 	if (inTick_) return Fail("missing local state");
 	if (Migrating() && !Migrate(now)) return false;
 	if (!Migrating() && election_.seat == room_.local && frames_.empty() && queue_.Due(time_)) {
@@ -340,7 +372,7 @@ bool Session::CheckState(unsigned seat, const SyncSnapshot &state)
 				" (seats " + std::to_string(check.firstSeat) + " and " + std::to_string(seat);
 			if (check.state.counters[5] != state.counters[5])
 				why += ", netcmds " + std::to_string(check.state.counters[5]) + " and " + std::to_string(state.counters[5]);
-			return Fail(why + ")");
+			return Fail(why + ")", static_cast<unsigned>(state.tick));
 		}
 	}
 	check.seen |= 1u << seat;
@@ -353,7 +385,7 @@ bool Session::CheckState(unsigned seat, const SyncSnapshot &state)
 
 bool Session::Record(const SyncSnapshot &state)
 {
-	if (!error_.empty()) return false;
+	if (Removed() || LastPlayer() || !error_.empty()) return false;
 	if (!inTick_ || state.tick < 0 || static_cast<unsigned>(state.tick) != receiver_.Next() - 1) return Fail("wrong local state tick");
 	inTick_ = false;
 	Packet p;

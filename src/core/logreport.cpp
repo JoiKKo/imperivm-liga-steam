@@ -288,7 +288,11 @@ ReportResult ReportCreate(const LogPaths &paths, const ReportInput &input)
 
 	std::vector<Entry> traces;
 	for (const Entry &e : ListFolder(paths.modDir + "\\rejoin")) {
-		if (!e.directory && e.name.size() > 4 && e.name.compare(e.name.size() - 4, 4, ".txt") == 0) traces.push_back(e);
+		if (e.directory || e.name.size() <= 4 || e.name.compare(e.name.size() - 4, 4, ".txt") != 0) continue;
+		// Keep the small cancellation summary even if four newer traces exist.
+		if (e.name == "turns.txt") {
+			out.AddFile("rejoin\\turns.txt", paths.modDir + "\\rejoin\\turns.txt", 4096, false, "last cancellation, " + LocalTime(e.time));
+		} else traces.push_back(e);
 	}
 	std::sort(traces.begin(), traces.end(), [](const Entry &a, const Entry &b) { return a.time > b.time; });
 	if (traces.size() > kRejoinFiles) traces.resize(kRejoinFiles);

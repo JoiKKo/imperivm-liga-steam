@@ -4,6 +4,7 @@
 #include "check.h"
 #include "net/turnsampling.h"
 #include "net/turnsession.h"
+#include "net/turnvictory.h"
 
 #include <array>
 #include <cstdint>
@@ -269,12 +270,17 @@ struct Match {
 		CHECK(missing != 0);
 	}
 
-	void Drop(unsigned seat, unsigned owner)
+	void Remaining(unsigned mask, unsigned owner)
 	{
 		previous = current;
-		current = {current.mask & ~(1u << seat), owner};
+		current = {mask, owner};
 		changed = now;
 		for (auto &peer : peers) peer.view = current;
+	}
+
+	void Drop(unsigned seat, unsigned owner)
+	{
+		Remaining(current.mask & ~(1u << seat), owner);
 	}
 
 	void Verify(unsigned coordinator)
@@ -334,6 +340,9 @@ void Departure(unsigned slow, unsigned initial, unsigned leaving, unsigned owner
 	old.match = 902;
 	old.mask = kAll;
 	old.seat = leaving;
+	old.abort.origin = old.seat;
+	old.abort.tick = kFirst;
+	old.abort.reason = "turn timeout";
 	CHECK(match.peers[owner].session.Receive(Id(leaving), Encode(old), match.now));
 	match.Drain();
 }
@@ -381,6 +390,135 @@ void BriefAbsence()
 	if (!match.Play(3000)) return;
 	match.Verify(1);
 	match.Drain();
+}
+
+void LastPlayer(unsigned survivor)
+{
+	Match match(1, 2);
+	if (!match.Play(3500)) return;
+	auto &peer = match.peers[survivor];
+	auto &s = peer.session;
+	match.Drop(1 - survivor, survivor);
+	if (!match.Play(750)) return;
+	CHECK(!s.LastPlayer());
+	if (!match.Play(1500)) return;
+	CHECK(s.LastPlayer());
+	CHECK(!s.Removed() && !s.Migrating() && s.Error().empty());
+	CHECK_EQ(s.Mask(), 1u << survivor);
+	CHECK_EQ(s.Owner(), survivor);
+	CHECK_EQ(match.freezes, 0u);
+	const auto last = peer.next;
+	if (!match.Play(40000)) return;
+	CHECK_EQ(peer.next, last);
+	CHECK(s.TakeOutput().empty());
+	CHECK(s.Start(peer.room, kFirst, match.now));
+	CHECK(!s.LastPlayer());
+}
+
+void LastPlayerDuringHandoff()
+{
+	Match match(5, 6);
+	if (!match.Play(3500)) return;
+	auto &s = match.peers[5].session;
+	CHECK(s.Observe(0b111100, 2, match.now));
+	CHECK(s.Observe(0b111100, 2, match.now + 1000));
+	CHECK(s.Migrating());
+	CHECK(s.Observe(0b110000, 4, match.now + 1250));
+	CHECK(s.Observe(0b110000, 4, match.now + 2750));
+	CHECK(s.Migrating() && !s.LastPlayer());
+	CHECK(s.Observe(0b100000, 5, match.now + 3000));
+	CHECK(!s.LastPlayer());
+	CHECK(s.Observe(0b100000, 5, match.now + 4000));
+	CHECK(s.LastPlayer() && !s.Migrating() && s.Error().empty());
+	CHECK(s.TakeOutput().empty());
+}
+
+void SuccessiveDepartures()
+{
+	Match match(5, 6);
+	if (!match.Play(3500)) return;
+	match.Remaining(0b111100, 2);
+	if (!match.Play(1750)) return;
+	CHECK(match.freezes > 0);
+	match.Remaining(0b110000, 4);
+	if (!match.Play(2250)) return;
+	match.Remaining(0b100000, 5);
+	if (!match.Play(3500)) return;
+	CHECK(match.peers[5].session.LastPlayer());
+}
+
+void DepartureAfterTimeout()
+{
+	Match match(1, 2);
+	if (!match.Play(3500)) return;
+	// No replies from seat 1, but Steam still lists both players.
+	match.current.mask = match.previous.mask = 1;
+	match.transit.clear();
+	if (!match.Play((kWindow + 20) * kStepMs)) return;
+	auto &s = match.peers[0].session;
+	CHECK_EQ(s.Mask(), 1u);
+	CHECK_EQ(s.Excluded(), 2u);
+	CHECK(!s.LastPlayer());
+	match.peers[0].view.mask = 1;
+	if (!match.Play(1750)) return;
+	CHECK(s.LastPlayer() && s.Error().empty());
+}
+
+void IncompleteDeparture()
+{
+	Match match(1, 2);
+	auto &s = match.peers[0].session;
+	CHECK(s.Observe(1, 0, 0));
+	CHECK(s.Observe(1, 0, 1000));
+	CHECK(!s.LastPlayer());
+	match.now = 1000;
+	if (!match.Play(3500)) return;
+	CHECK(s.Observe(1, 0, match.now));
+	s.ForgetObservation();
+	CHECK(s.Observe(1, 0, match.now + 1500));
+	CHECK(!s.LastPlayer());
+	CHECK(s.Observe(3, 0, match.now + 2000));
+	CHECK(s.Observe(1, 0, match.now + 2500));
+	CHECK(!s.LastPlayer());
+	s.Abort("turn timeout");
+	CHECK(!s.Observe(1, 0, match.now + 4000));
+	CHECK(!s.LastPlayer());
+	auto &other = match.peers[1].session;
+	CHECK(!other.Observe(1, 0, match.now));
+	CHECK(!other.LastPlayer());
+}
+
+void PreserveResult()
+{
+	std::array<char, layout::kGamePlayers + layout::kPlayerSize * layout::kPlayerCount> storage{};
+	std::array<char, layout::kSettingsEntries + layout::kSettingsEntrySize * layout::kSettingsEntryCount> entries{};
+	auto game = storage.data(), settings = entries.data();
+	auto local = layout::PlayerAt(game, 3);
+	At<char *>(game, layout::kGameLocalPlayer) = local;
+	At<int>(local, layout::kPlayerId) = 3;
+	auto &state = At<int>(local, layout::kPlayerState);
+	state = layout::kStatePlaying;
+	CHECK(CanWinByDeparture(game, settings, 3));
+	CHECK(!CanWinByDeparture(game, settings, kSeats));
+	CHECK(!CanWinByDeparture(game, settings, 0));
+	state = 2;
+	CHECK(!CanWinByDeparture(game, settings, 3));
+	state = 3;
+	CHECK(!CanWinByDeparture(game, settings, 3));
+	state = layout::kStatePlaying;
+	auto &other = At<int>(layout::PlayerAt(game, 7), layout::kPlayerState);
+	other = 3;
+	CHECK(!CanWinByDeparture(game, settings, 3));
+	other = 2;
+	CHECK(CanWinByDeparture(game, settings, 3));
+	At<int>(local, layout::kPlayerControl) = layout::kControlNeutral;
+	CHECK(!CanWinByDeparture(game, settings, 3));
+	At<int>(local, layout::kPlayerControl) = 0;
+	At<void *>(local, layout::kPlayerAi) = game;
+	CHECK(!CanWinByDeparture(game, settings, 3));
+	At<void *>(local, layout::kPlayerAi) = nullptr;
+	At<int>(layout::SettingsEntry(settings, 3), layout::kEntryType) = layout::kEntryTypeAi;
+	CHECK(!CanWinByDeparture(game, settings, 3));
 }
 
 void Disagreement(bool owner)
@@ -439,6 +577,9 @@ void EightWithSpectators(unsigned slow, unsigned initial, unsigned leaving, unsi
 	std::array<unsigned, kSeats> next{};
 	for (unsigned i = 0; i < kSeats; ++i) next[i] = match.peers[i].next;
 	match.viewers = 5;
+	viewer.abort.origin = viewer.seat;
+	viewer.abort.tick = kFirst;
+	viewer.abort.reason = "turn timeout";
 	fromViewer(Kind::Abort);
 	if (!match.Play(1200)) return;
 	match.specLobby = 78;
@@ -536,6 +677,13 @@ int main(int argc, char **argv)
 	LostDirectInput(true);
 	TwoDepartures();
 	BriefAbsence();
+	LastPlayer(0);
+	LastPlayer(1);
+	LastPlayerDuringHandoff();
+	SuccessiveDepartures();
+	DepartureAfterTimeout();
+	IncompleteDeparture();
+	PreserveResult();
 	Disagreement(true);
 	Disagreement(false);
 	DifferentHistory();

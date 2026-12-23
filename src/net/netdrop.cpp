@@ -14,8 +14,11 @@
 
 #include "net/netdrop.h"
 #include "net/leagueclient.h"
+#include "net/rejoin.h"
 #include "net/spectator.h"
+#include "net/turnvictory.h"
 #include "MinHook.h"
+#include "hooks/gamestate.h"
 #include "hooks/hookcount.h"
 #include "core/log.h"
 #include "i18n/tr.h"
@@ -330,6 +333,24 @@ void NetDropNetworkStarted()
 bool NetDropHooksReady()
 {
 	return g_hooksReady;
+}
+
+void NetDropLastPlayerVictory(void *expectedGame, unsigned local)
+{
+	auto game = *reinterpret_cast<char **>(addr::kGame);
+	const auto settings = *reinterpret_cast<const char *const *>(addr::kGameSettings);
+	if (!game || game != expectedGame || !GameIsMultiplayer() || !*reinterpret_cast<void **>(addr::kMap) ||
+		TeamRules(false) || RejoinDesyncReported() || reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)() ||
+		!turns::CanWinByDeparture(game, settings, local)) {
+		LogI("match", "coordinated turns: last seat %u has no active match to win, keeping the result", local);
+		return;
+	}
+	// CVXBasicGame::OnPlayerGameOver with defeat = 0 declares team victory
+	// and opens the game's result screen. It also finalizes the statistics.
+	int who = static_cast<int>(local);
+	void **vt = *reinterpret_cast<void ***>(game);
+	LogI("match", "coordinated turns: all other players left, declaring victory for seat %u", local);
+	reinterpret_cast<void(__fastcall *)(void *, void *, int *, int)>(vt[0x48 / 4])(game, nullptr, &who, 0);
 }
 
 void NetDropReset()
