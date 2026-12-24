@@ -7,6 +7,17 @@
 namespace {
 void CheckAccess(int visibility, bool password)
 {
+	OnlineCreateSettings create;
+	create.visibility = visibility;
+	create.password = password ? "test" : "";
+	const auto initial = turns::InitialModeKey(create, 20);
+	CHECK(initial == "1/20/0");
+	CHECK(!turns::ModeConfirmed(initial, nullptr));
+	CHECK(turns::ModeConfirmed(initial, initial.c_str()));
+	const auto off = turns::ModeKey(false, 20, 1);
+	CHECK(!turns::ModeEnabled(off));
+	CHECK(!turns::ModeConfirmed(off, initial.c_str()));
+	CHECK(!turns::ModeConfirmed(turns::ModeKey(true, 20, 2), initial.c_str()));
 	OnlineRoom room;
 	room.id = room.info.id = 42;
 	room.info.visibility = visibility;
@@ -16,7 +27,7 @@ void CheckAccess(int visibility, bool password)
 	room.transfer.key = "switch";
 	CHECK(!turns::CanChooseMode(room));
 	room.transfer.key.clear();
-	room.info.coordinatedTurns = true;
+	room.info.coordinatedTurns = turns::ModeEnabled(initial);
 	CHECK(turns::EligibleRoom(room));
 	room.info.specLobby = 77;
 	room.info.specDelay = 30;
@@ -76,6 +87,19 @@ int main()
 	CHECK(!turns::ModeConfirmed(off, on.c_str()));
 	CHECK(!turns::ModeConfirmed(off, turns::ModeKey(false, 90, 3).c_str()));
 	CHECK(turns::ModeConfirmed(off, off.c_str()));
+	CHECK(!turns::ModeEnabled(""));
+	OnlineCreateSettings create;
+	const auto excluded = [&](auto change) {
+		auto s = create;
+		change(s);
+		CHECK(turns::InitialModeKey(s, 20).empty());
+	};
+	excluded([](auto &s) { s.savedGame = true; });
+	excluded([](auto &s) { s.leagueTag = "ranked:123"; });
+	excluded([](auto &s) { s.leagueTag = "tournament:123"; });
+	excluded([](auto &s) { s.mode = "WAR CLANS 1 Alpha Beta"; });
+	excluded([](auto &s) { s.visibility = 2; });
+	excluded([](auto &s) { s.visibility = -1; });
 	CheckAccess(0, false);
 	CheckAccess(0, true);
 	CheckAccess(1, false);
