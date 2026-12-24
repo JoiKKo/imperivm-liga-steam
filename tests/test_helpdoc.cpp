@@ -298,6 +298,15 @@ void Keys()
 
 int main()
 {
+	const std::string cls = "<class id='LeaderA' cpp_class='CVXHero'><properties icon='gameres/icons/Rank_4.bmp'/></class>";
+	CHECK(HeroIconPath(cls, "LeaderA") == "UI/icons/Rank_4.bmp");
+	CHECK(HeroIconPath(cls, "Other").empty());
+	CHECK(HeroIconPath("<class id='A' cpp_class='CVXHero'><properties icon='gameres/icons/../x.bmp'/></class>", "A").empty());
+	CHECK(HeroIconPath("<class id='A' cpp_class='CVXUnit'><properties icon='gameres/icons/a.bmp'/></class>", "A").empty());
+	CHECK(!ValidPortraitId("../file"));
+	CHECK(!ValidPortraitId("A\\B"));
+	CHECK(!ValidPortraitId(""));
+	CHECK(ValidPortraitId("Leader-7_A"));
 	Parsing();
 	Links();
 	Index();

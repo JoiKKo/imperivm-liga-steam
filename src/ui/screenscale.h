@@ -39,6 +39,13 @@ inline int StatisticsViewportHeight(int screenW, int screenH, int panelW, int pl
 	return std::max(0, screenH - (10 + 19 * (rows + 1)));
 }
 
+// The Controls keyboard is 23 units wide and 6.5 high. Leave a heading and at least one row of key uses below it.
+inline int ControlsKeyUnit(int width, int height, int preferred)
+{
+	constexpr int details = 88;
+	return std::max(1, std::min({preferred, (width - 8) / 23, (height - details) * 2 / 13}));
+}
+
 // The screens that fill the whole screen are laid out in pixels of a 1920x1080 one: the scale follows the height, so a 4K screen shows
 // the 1080p layout twice as large, and never makes the design narrower than 1200 units.
 struct ScreenView {

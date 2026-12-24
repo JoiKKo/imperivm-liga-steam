@@ -37,6 +37,8 @@ struct Row {
 	StatsPlayerInfo player;
 	Result result = Result::Unknown;
 	StatSample sample;
+	StatsHealth health;
+	int mvpHundredths = -1;
 	std::string civilization;
 	std::string mostUsedUnit;
 	unsigned mostUsedCount = 0;
@@ -49,6 +51,23 @@ struct Summary {
 	uint32_t clockMs = 0;
 	std::string title;
 	std::vector<Row> rows;
+	std::string heroName;
+	int heroLevel = 0;
+	std::shared_ptr<const BattleImage> heroPortrait;
+
+	// Keep all MVP badges on a tie, but show one player on the card. The tie-break must not depend on the local team.
+	const Row *Featured() const
+	{
+		const Row *best = nullptr, *local = nullptr;
+		for (const Row &r : rows) {
+			if (r.player.local) local = &r;
+			if (!r.mvp) continue;
+			const int damage = r.sample.values[kStatDamageDealt];
+			if (!best || damage > best->sample.values[kStatDamageDealt] ||
+				(damage == best->sample.values[kStatDamageDealt] && r.player.index < best->player.index)) best = &r;
+		}
+		return best ? best : local;
+	}
 
 	void GroupTeams()
 	{
@@ -61,19 +80,64 @@ struct Summary {
 	}
 };
 
-// The bonus only ranks the end screen. It does not change the score in the game or on Steam.
+inline std::string MvpNumber(const Row &r)
+{
+	return r.mvpHundredths < 0 ? "—" : std::to_string((r.mvpHundredths + 50) / 100);
+}
+
+// IRResumen 63 compares hundredths, then adjusted damage. Only the portrait rounds to whole points.
 inline void MarkMvp(std::vector<Row> &rows)
 {
-	auto points = [](const Row &r) {
-		return r.recorded ? static_cast<int64_t>(r.sample.values[kStatScore]) * (r.result == Result::Victory ? 5 : 4) : 0;
+	struct Entry {
+		Row &row;
+		double damage, kills, killedHealth, captures, losses, lostHealth;
 	};
-	int64_t best = 0;
-	bool finished = false;
-	for (const auto &r : rows) {
-		if (r.result == Result::Victory) finished = true;
-		if (points(r) > best) best = points(r);
+	bool hasNonWinner = false;
+	for (auto &r : rows) {
+		r.mvp = false;
+		r.mvpHundredths = -1;
+		if (r.recorded && r.result != Result::Victory) hasNonWinner = true;
 	}
-	for (auto &r : rows) r.mvp = finished && best > 0 && points(r) == best;
+	std::vector<Entry> entries;
+	entries.reserve(rows.size());
+	for (auto &r : rows) {
+		if (!r.recorded) continue;
+		const auto &s = r.sample.values;
+		// If a load lost the capture history, guessing zero would also change everyone else's score.
+		if (r.settlements < 0 || r.health.killed < 0 || r.health.lost < 0 ||
+			s[kStatDamageDealt] < 0 || s[kStatKilled] < 0 || s[kStatLost] < 0) return;
+		const double f = hasNonWinner && r.result == Result::Victory ? 1.25 : 1.0;
+		entries.push_back({r, s[kStatDamageDealt] * f, s[kStatKilled] * f, r.health.killed * f,
+			r.settlements * f, s[kStatLost] / f, r.health.lost / f});
+	}
+	if (entries.size() < 2) {
+		if (rows.size() == 1 && rows.front().recorded) rows.front().mvpHundredths = 0;
+		return;
+	}
+	double damage = 0, kills = 0, killedHealth = 0, captures = 0;
+	double losses = entries.front().losses, lostHealth = entries.front().lostHealth;
+	for (const auto &e : entries) {
+		damage = (std::max)(damage, e.damage);
+		kills = (std::max)(kills, e.kills);
+		killedHealth = (std::max)(killedHealth, e.killedHealth);
+		captures = (std::max)(captures, e.captures);
+		losses = (std::min)(losses, e.losses);
+		lostHealth = (std::min)(lostHealth, e.lostHealth);
+	}
+	const auto percent = [](double value, double maximum) { return maximum > 0 ? value * 100.0 / maximum : 0.0; };
+	int best = -1;
+	double bestDamage = 0;
+	for (auto &e : entries) {
+		const double score = percent(e.damage, damage) * 0.20 + percent(e.kills, kills) * 0.10 +
+			percent(e.killedHealth, killedHealth) * 0.10 + percent(e.captures, captures) * 0.30 +
+			percent(losses + 10, e.losses + 10) * 0.20 + percent(lostHealth + 4000, e.lostHealth + 4000) * 0.10;
+		e.row.mvpHundredths = static_cast<int>(score * 100.0 + 0.5);
+		if (e.row.mvpHundredths > best || (e.row.mvpHundredths == best && e.damage > bestDamage)) {
+			best = e.row.mvpHundredths;
+			bestDamage = e.damage;
+		}
+	}
+	for (auto &e : entries) e.row.mvp = e.row.mvpHundredths == best && e.damage == bestDamage;
 }
 
 inline std::string Ratio(int kills, int losses)
@@ -83,7 +147,7 @@ inline std::string Ratio(int kills, int losses)
 	return std::to_string(hundredths / 100) + "." + (hundredths % 100 < 10 ? "0" : "") + std::to_string(hundredths % 100);
 }
 
-inline std::string Grouped(int value)
+inline std::string Grouped(int64_t value)
 {
 	if (value < 0) return "—";
 	std::string text = std::to_string(value);
@@ -92,6 +156,36 @@ inline std::string Grouped(int value)
 }
 
 enum Column { Kills, Losses, KillRatio, Damage, Captures, Level, Gold, Food };
+
+struct TeamTotal {
+	int id = 0;
+	bool local = false, won = false;
+	int64_t damage = 0, captures = 0;
+};
+
+inline std::vector<TeamTotal> Teams(const Summary &summary)
+{
+	std::vector<TeamTotal> teams;
+	for (const Row &r : summary.rows) {
+		if (teams.empty() || teams.back().id != r.player.team) teams.push_back({r.player.team});
+		auto &team = teams.back();
+		team.local |= r.player.local;
+		team.won |= r.result == Result::Victory;
+		const int damage = r.sample.values[kStatDamageDealt];
+		if (!r.recorded || damage < 0) team.damage = -1;
+		else if (team.damage >= 0) team.damage += damage;
+		if (r.settlements < 0) team.captures = -1;
+		else if (team.captures >= 0) team.captures += r.settlements;
+	}
+	if (teams.size() == 2 && (teams.front().local || (!teams.back().local && teams.front().won))) std::swap(teams.front(), teams.back());
+	return teams;
+}
+
+inline int ShareWidth(int width, int64_t left, int64_t right)
+{
+	if (left < 0 || right < 0 || left + right == 0) return width / 2;
+	return static_cast<int>((width * left + (left + right) / 2) / (left + right));
+}
 
 inline double Value(const Row &r, Column col)
 {

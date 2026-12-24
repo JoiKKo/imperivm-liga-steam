@@ -9,12 +9,14 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "ui/helpui_view.h"
 #include "core/helpdoc.h"
 #include "core/winpath.h"
 #include "game/helpdialog.h"
 #include "game/profiles.h"
+#include "hooks/gamefiles.h"
 #include "mods/mods.h"
 
 namespace {
@@ -79,6 +81,28 @@ Picture Load(const std::string &path)
 	return visible ? std::make_shared<const BattleImage>(ShrinkBattleImage(std::move(image), 128)) : nullptr;
 }
 
+}
+
+std::shared_ptr<const BattleImage> EndHeroPortrait(const std::string &id)
+{
+	if (!ValidPortraitId(id)) return {};
+	static uint64_t serial = 0;
+	static std::map<std::string, Picture> cache;
+	const uint64_t current = ModsListSerial();
+	if (serial != current || cache.size() >= 256) {
+		cache.clear();
+		serial = current;
+	}
+	auto [entry, added] = cache.emplace(id, Picture());
+	if (!added) return entry->second;
+	std::vector<char> data;
+	if (ReadGameFile(("data/classes/" + id + ".sc.xml").c_str(), 1, data)) {
+		const auto path = HeroIconPath(std::string(data.begin(), data.end()), id);
+		if (!path.empty()) entry->second = Load(path);
+	}
+	// Some versions of CHero4 refer to a missing Anibal.bmp but ship an icon under the class id.
+	if (!entry->second) entry->second = Load("UI/icons/" + id + ".bmp");
+	return entry->second;
 }
 
 std::shared_ptr<const BattleImage> EndPortrait(const std::string &unit)

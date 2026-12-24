@@ -6,6 +6,21 @@ struct TrRow {
 };
 
 extern const TrRow kTrRows[] = {
+	{"End of match", "Final de la partida", "Fine partita"},
+	{"Summary format", "Formato de estadísticas", "Formato delle statistiche"},
+	{"Choose the summary shown after victory or defeat. Only your screen changes.", "Elige el resumen que verás al ganar o perder. Solo cambia tu pantalla.", "Scegli il riepilogo da vedere dopo una vittoria o una sconfitta. Cambia solo la tua schermata."},
+	{"Classic table (IRResumen)", "Tabla clásica (IRResumen)", "Tabella classica (IRResumen)"},
+	{"Teams and MVP", "Equipos y MVP", "Squadre e MVP"},
+	{"Opposing team", "Equipo rival", "Squadra avversaria"},
+	{"Captures", "Capturas", "Conquiste"},
+	{"Total damage", "Daño total", "Danni totali"},
+	{"Hit damage", "Daño", "Danni"},
+	{"Team %s", "Equipo %s", "Squadra %s"},
+	{"MVP", "=", "="},
+	{"MVP score", "Puntuación MVP", "Punteggio MVP"},
+	{"No hero recorded", "Sin héroe registrado", "Nessun eroe registrato"},
+	{"View map", "Ver mapa", "Vedi mappa"},
+	{"Back to summary", "Volver al resumen", "Torna al riepilogo"},
 	{"In the league", "En la Liga", "In Lega"},
 	{"In queue", "Buscando", "In coda"},
 	{"League activity", "Actividad de la Liga", "Attività della Lega"},

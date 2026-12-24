@@ -20,6 +20,7 @@ std::wstring ModArtFile(const wchar_t *folder, const wchar_t *name);
 std::wstring BrandFile(const wchar_t *name);
 // Decodes a PNG or JPEG with WIC: false when it is missing, unreadable or larger than 4096 pixels on a side.
 bool LoadPicture(const std::wstring &file, Picture &out);
+bool LoadResourcePicture(const wchar_t *name, Picture &out);
 bool LoadLeagueEmblem(Picture &out);
 
 }

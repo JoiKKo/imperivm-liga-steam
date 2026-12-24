@@ -6,6 +6,7 @@
 
 #include <vector>
 
+#include "ui/endboard.h"
 #include "ui/screenscale.h"
 #include "ui/scrollpane.h"
 
@@ -21,6 +22,32 @@ static void StatisticsLeaveTheScoreboardVisible()
 	CHECK_EQ(StatisticsViewportHeight(1920, 1080, 1200, 8), 1080);
 	CHECK_EQ(StatisticsViewportHeight(1920, 1080, 1202, 8), 899);
 	CHECK_EQ(StatisticsViewportHeight(160, 90, 152, 8), 0);
+}
+
+static void EndBoardLeavesTheMapVisible()
+{
+	using namespace gamemenuui;
+	const int sizes[][2] = {{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1366, 768}, {1600, 900},
+		{1680, 1050}, {1920, 1080}, {1920, 1200}, {2554, 1351}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
+	for (const auto &size : sizes) {
+		const int w = size[0], h = size[1];
+		for (int players = 1; players <= 8; ++players) {
+			const auto layout = EndBoardLayoutFor(w, h, players);
+			const auto px = [&](int units) { return static_cast<int>(std::lround(units * layout.scale)); };
+			CHECK(layout.x >= 0 && layout.x + px(kBoardWidth) <= w);
+			CHECK(layout.y >= 0 && layout.y + px(kBoardHeight) <= h);
+			CHECK(layout.y >= 78 && layout.y + px(905) <= h - 50);
+			if (w >= 1280 && h >= 720) CHECK(px(21) >= 14);
+			if (w >= 1680 && h >= 1050) {
+				CHECK(layout.x + px(1624) <= w - 360 || layout.y + px(905) <= h - 65 - 19 * (players + 1));
+				CHECK(px(kBoardHeight) <= h * 3 / 4);
+			}
+		}
+	}
+	const auto window = EndBoardLayoutFor(2554, 1351, 5);
+	CHECK(Near(window.scale, 0.74f * 1351 / kBoardHeight));
+	CHECK_EQ(window.x, (2554 - static_cast<int>(std::lround(kBoardWidth * window.scale))) / 2);
+	CHECK_EQ(window.y, (1351 - static_cast<int>(std::lround(kBoardHeight * window.scale))) / 2);
 }
 
 static void ScreensFollowTheHeight()
@@ -103,6 +130,25 @@ static void HeadersTighten()
 	l = ScreenLayoutFor(1920, 1080, false);
 	CHECK_EQ(l.infoH, 0);
 	CHECK_EQ(l.top, 182);
+}
+
+static void ControlsKeepTheFooterClear()
+{
+	CHECK_EQ(ControlsKeyUnit(1792, 600, 56), 56);
+	CHECK_EQ(ControlsKeyUnit(848, 390, 36), 36);
+	CHECK_EQ(ControlsKeyUnit(1100, 500, 56), 47);
+	// On a short, wide window the last hotkey and the final category used to overlap Export and Import.
+	for (int height : {480, 540, 600, 720, 1080}) {
+		const auto view = ScreenViewFor(1280, height);
+		const auto header = ScreenLayoutFor(view.w, view.h);
+		const int bottom = view.h - header.margin - 48 - 24;
+		const int room = bottom - header.top - 34 - 30 - 24;
+		const int unit = ControlsKeyUnit(view.w - 2 * header.margin, room, 56);
+		CHECK(unit > 0);
+		CHECK(13 * unit / 2 + 88 <= room);
+		const int nav = bottom - 16 - header.top - 12;
+		CHECK(FitRowHeight(nav, 86, 11, 40, 18) * 11 + 86 <= nav);
+	}
 }
 
 static void RowsShortenBeforeScrolling()
@@ -190,7 +236,9 @@ int main()
 	SmallScreensKeepTheTextReadable();
 	WindowsGrowWithTheScreen();
 	StatisticsLeaveTheScoreboardVisible();
+	EndBoardLeavesTheMapVisible();
 	HeadersTighten();
+	ControlsKeepTheFooterClear();
 	RowsShortenBeforeScrolling();
 	TheWheelScrollsThePaneUnderIt();
 	TheBarAndRevealStayInRange();

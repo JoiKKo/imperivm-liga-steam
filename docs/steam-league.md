@@ -83,7 +83,13 @@ En las salas y los torneos, elige un color personalizado en el anillo exterior y
 
 La paleta **Liga** te muestra en azul, a tus aliados en tonos verdes y a tus rivales en rojos y violetas. Se activa al usar los ajustes predeterminados y respeta las paletas personalizadas. Puedes cambiarla en Opciones.
 
-Al terminar, la tabla muestra las civilizaciones y resalta en amarillo los máximos de cada columna. El resultado depende del estado de tu jugador. Para elegir al MVP, la tabla da un 25 % adicional a la puntuación de los vencedores. Ese cálculo solo afecta al distintivo. Las capturas cuentan los cambios de dueño registrados durante la partida. Un guion indica que falta el dato. Pulsa el icono del gráfico para ver las estadísticas detalladas o la flecha para abrir el menú final.
+En **Opciones → Partida → Formato de estadísticas** puedes elegir qué ver al ganar o perder. **Tabla clásica (IRResumen)** viene seleccionada por defecto. **Equipos y MVP** agrupa a los jugadores por equipo y muestra al héroe de mayor nivel registrado del MVP. En ambos resúmenes puedes pulsar F4 para ver el mapa y el marcador y Esc para volver. **Juego original** conserva la pantalla del juego. La elección se guarda en tu equipo.
+
+Al terminar, la tabla muestra las civilizaciones y resalta en amarillo los máximos de cada columna. En la tabla clásica el retrato identifica la unidad más usada y el número muestra la puntuación MVP sobre 100, redondeada al entero más cercano. Pasa el ratón por encima para consultar las centésimas y, si está disponible, la cantidad de unidades de ese tipo. Pulsa el icono del gráfico para ver las estadísticas detalladas o la flecha para abrir el menú final.
+
+Los dos resúmenes del mod aplican la puntuación de IRResumen 63. Las capturas valen hasta 30 puntos, el daño infligido 20, las bajas causadas 10 y la salud de las unidades eliminadas 10. Cada valor se compara con el mayor de la partida. Conservar unidades aporta hasta 20 puntos y minimizar la salud perdida hasta 10. Estas dos comparaciones usan el mínimo de la partida y suman 10 unidades o 4000 puntos de salud a ambos valores antes de dividir. Si solo algunos jugadores han ganado, sus cuatro métricas ofensivas se multiplican por 1,25 y las dos de pérdidas se dividen por 1,25 antes de la comparación.
+
+También se puede obtener el MVP tras una derrota, aunque la partida continúe. En un empate a centésimas se compara el daño ajustado y, si sigue el empate, se comparte el distintivo. Las capturas cuentan los cambios de dueño registrados durante la partida. Cuando faltan datos necesarios para comparar, por ejemplo tras cargar sin historial de capturas, aparece un guion. Esta puntuación solo afecta al resumen y no cambia la clasificación de Steam.
 
 ## Accesos directos en el mapa estratégico
 

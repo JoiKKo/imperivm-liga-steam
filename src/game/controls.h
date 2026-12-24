@@ -33,6 +33,7 @@ enum ModKey {
 	kModKeyPerfCapture,
 };
 bool ControlsModKeyPressed(int id, unsigned vk);
+bool ControlsScoreboardKey(unsigned vk);
 bool ControlsMouseButton(unsigned msg, unsigned wp, unsigned &vk, bool &down);
 // Some key action of the game has that mouse button.
 bool ControlsMouseBound(unsigned short vk);

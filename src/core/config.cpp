@@ -231,6 +231,7 @@ void LoadConfig()
 	}
 #endif
 	g_config.pauseInBackground = ini.Flag("Game", "PauseInBackground", false);
+	g_config.endFormat = EndFormatFromIndex(ini.Number("Game", "EndFormat", 0));
 	g_config.respawnTimers = ini.Flag("Game", "RespawnTimers", true);
 	g_config.zoomExtras = ini.Flag("Map", "ZoomExtras", true);
 	g_config.zoomSpeed = ini.Clamped("Map", "ZoomSpeed", 100, 50, 200);
@@ -338,6 +339,7 @@ void SaveConfig()
 	ini.WriteFlag("Game", "LeaguePaletteMigrated", true);
 #endif
 	ini.WriteFlag("Game", "PauseInBackground", g_config.pauseInBackground);
+	ini.WriteNumber("Game", "EndFormat", static_cast<int>(g_config.endFormat));
 	ini.WriteFlag("Game", "RespawnTimers", g_config.respawnTimers);
 	ini.WriteNumber("Map", "ZoomSpeed", g_config.zoomSpeed);
 	ini.WriteFlag("Map", "AnimatedOverview", g_config.animatedOverview);

@@ -30,6 +30,7 @@ BEGIN
 END
 
 LIGA_STEAM_EMBLEM RCDATA "../../assets/league/liga-steam.png"
+LIGA_END_BOARD RCDATA "../../assets/endboard/arena.png"
 ROOM_START_CHIME RCDATA "../../assets/audio/room-start.wav"
 LIGA_GPL RCDATA "../../LICENSE"
 LIGA_STEAMWORKS_EXCEPTION RCDATA "../../ADDITIONAL-PERMISSION.md"
