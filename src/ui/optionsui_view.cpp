@@ -193,7 +193,7 @@ const char *TipOf(const Row &r)
 	case kCheckUpdates: return "Looks right now for a newer version of the mod.";
 	case kLogLevel: return "How much the mod writes down of what happens. The detailed one helps to find a problem; the normal one is enough to play.";
 	case kOpenLogs: return "Opens the folder with the files where the mod writes down what happens.";
-	case kCreateReport: return "Puts everything needed to look into a problem in one file, for you to send to us.";
+	case kCreateReport: return "Read 00-summary.txt in the ZIP to find the last recorded incidents. Reports stay on your PC.";
 	default: return "";
 	}
 }

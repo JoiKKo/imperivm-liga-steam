@@ -52,7 +52,11 @@ La Liga y los torneos conservan su propio sistema de reconexión. Consulta [los 
 
 ## Si algo falla
 
-En **Opciones** puedes abrir la carpeta de registros o crear un informe. Revisa el contenido antes de compartirlo en una [incidencia](https://github.com/JoiKKo/imperivm-liga-steam/issues). Los registros se guardan en `Logs\imperivm` dentro de la carpeta del juego.
+En **Opciones → Sistema → Si algo falla → Informe del problema**, pulsa **Crear**. Si el juego se ha cerrado, vuelve a abrirlo y crea el informe antes de iniciar otra partida.
+
+Abre `00-summary.txt` dentro del ZIP. Ahí verás las incidencias detectadas por sesión, el turno y la línea del registro donde buscar. Si varios jugadores tuvieron el mismo problema, cada uno puede crear su informe. Comprobad que coincidan el identificador de partida y el turno original.
+
+Los cinco últimos ZIP se guardan en `Logs\imperivm\reports` dentro de la carpeta del juego. Si la compresión falla, se abre la carpeta con los archivos. El mod no envía los informes. Revisa el contenido antes de compartirlo en una [incidencia](https://github.com/JoiKKo/imperivm-liga-steam/issues).
 
 ## Desarrollo y créditos
 

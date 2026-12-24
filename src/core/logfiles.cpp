@@ -85,6 +85,7 @@ LogPaths MakeLogPaths(const std::string &gameDir)
 	p.modDir = p.logsDir + "\\imperivm";
 	p.current = p.modDir + "\\imperivm-mod.log";
 	p.crashed = p.modDir + "\\imperivm-mod.crashed.log";
+	p.previousCrash = p.modDir + "\\imperivm-mod.crashed.1.log";
 	p.lock = p.modDir + "\\session.lock";
 	return p;
 }
@@ -137,7 +138,7 @@ struct FolderFile {
 	bool kept;
 };
 
-void CollectFiles(const std::string &dir, std::vector<FolderFile> &out)
+void CollectFiles(const std::string &dir, std::vector<FolderFile> &out, bool root = true)
 {
 	WIN32_FIND_DATAA fd;
 	HANDLE h = FindFirstFileA((dir + "\\*").c_str(), &fd);
@@ -146,7 +147,9 @@ void CollectFiles(const std::string &dir, std::vector<FolderFile> &out)
 		const std::string name = fd.cFileName;
 		if (name == "." || name == "..") continue;
 		if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
-		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) CollectFiles(dir + "\\" + name, out);
+		// Reports have their own rotation. The log quota must not remove exported ZIPs or partial folders.
+		if (root && _stricmp(name.c_str(), "reports") == 0) continue;
+		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) CollectFiles(dir + "\\" + name, out, false);
 		else out.push_back({dir + "\\" + name, (static_cast<unsigned long long>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow, FileTimeValue(fd.ftLastWriteTime), false});
 	} while (FindNextFileA(h, &fd));
 	FindClose(h);
@@ -161,7 +164,8 @@ void PruneLogFolder(const LogPaths &p, unsigned long long maxBytes, int keep)
 	unsigned long long total = 0;
 	for (FolderFile &f : files) {
 		total += f.size;
-		f.kept = f.path == p.current || f.path == p.crashed || f.path == p.lock;
+		f.kept = f.path == p.current || f.path == p.crashed || f.path == p.previousCrash || f.path == p.lock ||
+			f.path == p.modDir + "\\rejoin\\turns.txt" || f.path == p.modDir + "\\rejoin\\desync.txt";
 		for (int n = 1; n < keep; n++) f.kept = f.kept || f.path == p.Numbered(n);
 	}
 	if (total <= maxBytes) return;
@@ -197,6 +201,7 @@ LogFilesState PrepareLogFiles(const LogPaths &p, int keep)
 
 	if (Exists(p.current)) {
 		if (state.previousUnclean) {
+			if (Exists(p.crashed)) Move(p.crashed, p.previousCrash);
 			Move(p.current, p.crashed);
 		}
 		else {

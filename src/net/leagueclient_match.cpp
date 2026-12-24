@@ -18,6 +18,7 @@
 #include "addr/net.h"
 #include "addr/state.h"
 #include "addr/world.h"
+#include "core/buildid.h"
 #include "core/guard.h"
 #include "core/json.h"
 #include "core/league.h"
@@ -27,6 +28,7 @@
 #include "core/leagueteam.h"
 #include "core/log.h"
 #include "core/tournament.h"
+#include "core/version.h"
 #include "core/warclans.h"
 #include "core/warreport.h"
 #include "game/civs.h"
@@ -79,6 +81,7 @@ struct Match {
 	bool active = false;
 	LeagueMatchInfo info;
 	int64_t localStartMs = 0;
+	int64_t loggedStartMs = 0;
 	std::map<int, Seat> seats;
 	std::set<int> surrendered;
 	uint32_t clockMs = 0, decidedMs = 0;
@@ -126,6 +129,15 @@ Match g_match;
 Outbox g_out;
 // Read from the game's hooks without the lock.
 std::atomic<bool> g_rankedNow{false}, g_teamNow{false}, g_dropNow{false};
+
+void ResetMatch()
+{
+	if (g_match.active) {
+		const auto id = g_match.loggedStartMs ? g_match.loggedStartMs : g_match.info.startedAtMs;
+		if (id > 0) LogI("match", "session end id=%lld", id);
+	}
+	g_match = Match();
+}
 
 // A name without the "(AI)" the game puts after a player the AI plays for, so the 2v2's seats keep their names.
 std::string WithoutAiSuffix(const std::string &name)
@@ -389,15 +401,37 @@ void NoteWarStart(Match &m)
 	m.warTicket.clear();
 }
 
+void LogSessionStart(Match &m, const OnlineRoom &room, int local)
+{
+	// Only the Steam start time is shared. Never substitute this PC's clock.
+	if (m.loggedStartMs || !room.id || room.id != m.info.lobby || room.info.lan || local < 0 || local >= 8) return;
+	const auto id = m.info.startedAtMs ? m.info.startedAtMs : room.info.startedMs;
+	if (id <= 0) return;
+	m.loggedStartMs = id;
+	int host = room.owner ? local : -1;
+	for (const auto &member : room.members) {
+		if (!member.owner || member.me || !member.number) continue;
+		for (const auto &seat : m.seatNumbers) {
+			if (seat.first != local && seat.second == member.number) host = seat.first;
+		}
+	}
+	const char *mode = m.ranked ? "ranked" : m.dropRules ? "tournament" : IsWar(m) ? "war" : !room.info.saveName.empty() ? "saved" : "normal";
+	const auto build = BuildShortId(BuildSha256());
+	LogI("match", "session start id=%lld local=%d host=%d mode=%s turns=%d version=%s build=%s", id, local, host, mode,
+		room.info.coordinatedTurns ? 1 : 0, ModVersionText(), build.empty() ? "unknown" : build.c_str());
+}
+
 // Under g_mx: the room's members and the seats' numbers as they are now, kept for the whole game (who drops leaves the room), and the
 // ticket's players once the ranked queue knows them.
-void NoteWhoIsWho(Match &m)
+void NoteWhoIsWho(Match &m, int local)
 {
 	for (int i = 0; i < 8; i++) {
 		const int k = SeatNumberAt(i);
 		if (k && !m.seatNumbers.count(i)) m.seatNumbers[i] = k;
 	}
-	RememberMembers(m, SteamCurrentRoom());
+	const auto room = SteamCurrentRoom();
+	RememberMembers(m, room);
+	LogSessionStart(m, room, local);
 	LeagueMatchTicket ticket;
 	if (m.ranked && m.ticketIds.empty() && RankedTicketOf(m.rankedId, ticket)) {
 		for (const LeaguePlayerCard &p : ticket.players) {
@@ -455,7 +489,7 @@ void Poll(Match &m)
 	int localIndex = -1;
 	const int mask = ConnectedMask(localIndex);
 	m.clockMs = clock;
-	NoteWhoIsWho(m);
+	NoteWhoIsWho(m, localIndex);
 	const bool steamRanked = SteamLeagueEnabled() && m.ranked;
 	for (const StatsLivePlayer &p : live) {
 		if (!p.playable || p.info.index >= 8) continue;
@@ -806,7 +840,7 @@ void LeagueMatchPlaying(const LeagueMatchInfo &info)
 	const bool dropRules = ranked || kind == LeagueMatchKind::Tournament;
 	std::lock_guard<std::mutex> lock(g_mx);
 	if (!g_match.active || g_match.info.lobby != info.lobby) {
-		g_match = Match();
+		ResetMatch();
 		g_match.active = true;
 		g_match.info = info;
 		g_match.localStartMs = NowMs();
@@ -946,7 +980,7 @@ void LeagueMatchEnded()
 		}
 		else if (g_match.reported) {
 			// Reported when it was decided.
-			g_match = Match();
+			ResetMatch();
 			g_lastGameOver = true;
 			return;
 		}
@@ -957,7 +991,7 @@ void LeagueMatchEnded()
 			g_lastGameOver = true;
 			rankedId = g_match.rankedId;
 			why = "local desync after defeat before a result";
-			g_match = Match();
+			ResetMatch();
 		}
 		else {
 			NoteWarStart(g_match);
@@ -967,7 +1001,7 @@ void LeagueMatchEnded()
 			facts = g_match.facts;
 			factsRead = g_match.factsRead;
 			ready = BuildReport(g_match, report, why);
-			g_match = Match();
+			ResetMatch();
 		}
 	}
 	if (!ready) {

@@ -19,6 +19,7 @@ struct ReportFile {
 	size_t bytes = 0;
 	size_t replaced = 0;
 	std::string note;
+	unsigned long long modified = 0;
 };
 
 struct ReportResult {
