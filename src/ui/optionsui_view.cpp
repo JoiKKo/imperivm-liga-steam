@@ -172,6 +172,7 @@ const char *TipOf(const Row &r)
 	case kMuteBackground: return "The game goes silent while you are in another program.";
 	case kMatchFoundSound: return "Plays a soft chime when a ranked match is found or your cup match is ready, even if you are in another program.";
 	case kGameSpeed: return "How fast the game goes. 100 % is the normal pace.";
+	case kEndFormat: return "Choose the summary shown after victory or defeat. Only your screen changes.";
 	case kScrollSpeed: return "How fast the map moves with the arrow keys or with the cursor at the edge of the screen.";
 	case kZoomSpeed: return "Hold Ctrl and turn the mouse wheel to zoom between 50% and 200%. This setting changes the size of each step.";
 	case kPauseInBackground: return "Playing alone, the game pauses when you go to another program. Online games never stop.";
@@ -502,6 +503,11 @@ Page GamePage(const Values &v)
 	Row speed = Slider(v, "Game speed", kGameSpeed, 1, 100);
 	speed.shown = GameSpeedPercent(speed.value);
 	page.cards.push_back({"Pace", {speed, Toggle(v, "Pause in the background", kPauseInBackground)}});
+#ifdef IMPERIVM_STEAM_LEAGUE
+	Row format = Combo(v, "Summary format", kEndFormat);
+	format.items = {Tr("Classic table (IRResumen)"), Tr("Teams and MVP"), Tr("Original game")};
+	page.cards.push_back({"End of match", {format}});
+#endif
 	page.cards.push_back({"Camera and mouse", {Slider(v, "Scroll speed", kScrollSpeed, 1, 100), Slider(v, "Zoom speed", kZoomSpeed, 50, 200),
 		Toggle(v, "Trap the mouse", kTrapMouse)}});
 	page.cards.push_back({"Multiplayer", {Toggle(v, "Bring the game to the front", kAlertFront)}});
@@ -653,7 +659,7 @@ void PaintFullScreen(Painter &p, const View &v, const std::vector<Page> &pages, 
 	PaintScreenTitle(p, l, "Options", PageTabs(pages, current), right, mx, my);
 
 	// On a wider screen a row would put each control too far from its label.
-	const int x = l.margin, contentW = std::min(1792, l.w - 2 * l.margin);
+	const int x = l.margin, contentW = std::min(kPageMaxWidth, l.w - 2 * l.margin);
 	RECT dropAnchor = {};
 	std::vector<std::string> dropItems;
 	int dropSel = -1;

@@ -65,15 +65,20 @@ bool LoadPicture(const std::wstring &file, Picture &out)
 	return DecodePicture(file.c_str(), nullptr, 0, out);
 }
 
-bool LoadLeagueEmblem(Picture &out)
+bool LoadResourcePicture(const wchar_t *name, Picture &out)
 {
 	HMODULE self = nullptr;
 	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-		reinterpret_cast<LPCWSTR>(&LoadLeagueEmblem), &self)) return false;
-	const HRSRC res = FindResourceW(self, L"LIGA_STEAM_EMBLEM", reinterpret_cast<LPCWSTR>(RT_RCDATA));
+		reinterpret_cast<LPCWSTR>(&LoadResourcePicture), &self)) return false;
+	const HRSRC res = FindResourceW(self, name, reinterpret_cast<LPCWSTR>(RT_RCDATA));
 	const HGLOBAL loaded = res ? LoadResource(self, res) : nullptr;
 	const auto *data = loaded ? static_cast<const BYTE *>(LockResource(loaded)) : nullptr;
 	return data && DecodePicture(nullptr, data, SizeofResource(self, res), out);
+}
+
+bool LoadLeagueEmblem(Picture &out)
+{
+	return LoadResourcePicture(L"LIGA_STEAM_EMBLEM", out);
 }
 
 }

@@ -14,5 +14,6 @@ struct Painter;
 
 // Game thread: the original name from GameStatsRecordOf. Missing or ambiguous portraits return null.
 std::shared_ptr<const BattleImage> EndPortrait(const std::string &unit);
+std::shared_ptr<const BattleImage> EndHeroPortrait(const std::string &id);
 // Render thread: only the pixels retained by the end screen.
 void PaintEndPortrait(ui::Painter &p, const BattleImage &image, int x, int y, int size);

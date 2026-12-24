@@ -16,6 +16,7 @@
 #include "game/endstats.h"
 #include "game/gamehook.h"
 #include "game/gamelayout.h"
+#include "game/heropeaks.h"
 #include "game/loadcurtain.h"
 #include "game/unitproduction.h"
 #include "hooks/gameload.h"
@@ -31,10 +32,25 @@ const char kFileSuffix[] = ".stats";
 typedef int(__fastcall *UnitSetPlayer_t)(void *unit, void *edx, int player);
 UnitSetPlayer_t g_origUnitSetPlayer = nullptr;
 UnitProduction g_production[kStatMaxPlayers];
+HeroPeaks g_heroes;
 
 void ClearProduction()
 {
 	for (auto &player : g_production) player.Clear();
+	g_heroes.Clear();
+}
+
+bool ObserveHeroes(const char *game, uint32_t clock, bool final)
+{
+	__try {
+		const char *map = *reinterpret_cast<const char *const *>(addr::kMap);
+		if (!map) return false;
+		g_heroes.Observe(game, map, clock, final);
+		return true;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
 }
 
 // CVXUnit::SetPlayer increments produced only for military units that change owner, including the first owner.
@@ -72,6 +88,20 @@ bool ReadClassText(const char *type, size_t offset, char *out, size_t capacity)
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER) {
 		return false;
+	}
+}
+
+void ReadClassFacts(const char *type, std::string &name, std::string &id, std::string &help)
+{
+	char text[128] = {};
+	if (ReadClassText(type, kClassDisplayName, text, sizeof(text))) name = text;
+	if (ReadClassText(type, kClassId, text, sizeof(text))) id = text;
+	// A variant can share another class's help page, even when it has its own icon.
+	if (ReadClassText(type, kClassHelp, text, sizeof(text))) {
+		const std::string path = text;
+		const size_t slash = path.find_last_of("/\\");
+		const std::string topic = slash == std::string::npos ? path : path.substr(slash + 1);
+		if (topic != "**Invalid**" && topic != id) help = topic;
 	}
 }
 #endif
@@ -127,6 +157,7 @@ bool ReadTotals(int player, Totals &totals)
 }
 
 struct RawPlayer {
+	StatsHealth health;
 	bool active = false, playing = false, human = false, local = false, ally = false;
 	int state = 0, control = 0;
 	char name[64] = {};
@@ -182,7 +213,7 @@ bool ReadAllied(const char *game, int a, int b)
 	}
 }
 
-bool ReadRecord(const char *game, int index, StatSample &s, int &killRatio, int &storedStrength)
+bool ReadRecord(const char *game, int index, StatSample &s, StatsHealth &health, int &killRatio, int &storedStrength)
 {
 	__try {
 		const char *record = game + kGameStats + (index + 1) * kStatsRecordSize;
@@ -202,7 +233,9 @@ bool ReadRecord(const char *game, int index, StatSample &s, int &killRatio, int 
 		s.values[kStatGoldOther] = Field<int>(record, 0xb4);
 		s.values[kStatGoldTotal] = s.values[kStatGoldCaptured] + s.values[kStatGoldTaxes] + s.values[kStatGoldOther];
 		s.values[kStatDevelopment] = static_cast<int>(static_cast<unsigned>(goldSpent) / 500);
-		const unsigned killed = Field<unsigned>(record, 0xbc) >> 1, died = Field<unsigned>(record, 0xc0) >> 1;
+		health.killed = Field<int>(record, 0xbc);
+		health.lost = Field<int>(record, 0xc0);
+		const unsigned killed = static_cast<unsigned>(health.killed) >> 1, died = static_cast<unsigned>(health.lost) >> 1;
 		// As CPlayerStats::GetKillRatioPercent.
 		killRatio = static_cast<int>((killed + 1000 + Field<int>(record, 0xa4)) * 100 / (died + 10000 + Field<int>(record, 0xa0)));
 		s.values[kStatMilitary] = killRatio;
@@ -248,7 +281,7 @@ bool ReadSample(const char *game, int index, uint32_t clock, RawPlayer &raw, Sta
 	s.ms = clock;
 	s.values[kStatInGame] = raw.playing ? 1 : 0;
 	int killRatio = 100, strength = 0;
-	if (!ReadRecord(game, index, s, killRatio, strength)) return false;
+	if (!ReadRecord(game, index, s, raw.health, killRatio, strength)) return false;
 	// A player out of the game keeps the strength the game stored when they lost; the totals would find nothing.
 	Totals totals;
 	if (raw.playing && ReadTotals(index, totals)) {
@@ -415,6 +448,9 @@ void AfterGameLoad(const char *path, int result)
 
 void Reset(char *game)
 {
+#ifdef IMPERIVM_STEAM_LEAGUE
+	g_heroes.Clear();
+#endif
 	g_history.Clear();
 	for (bool &seen : g_seen) seen = false;
 	g_game = game;
@@ -465,11 +501,14 @@ void GameStatsTick()
 	// The clock may stop once the game is won: the end is looked for at every tick of a game that ran.
 	if (g_startSec) NoteEnd(game);
 	if (!advanced || firstTick) return;
+#ifdef IMPERIVM_STEAM_LEAGUE
+	ObserveHeroes(game, clock, false);
+#endif
 	if (g_sampled && clock - g_lastSample < g_history.IntervalMs()) return;
 	Sample(game, clock);
 }
 
-int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers])
+int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers], StatsHealth *health)
 {
 	int n = 0;
 	for (int index = 0; index < kStatMaxPlayers; index++) active[index] = false;
@@ -480,6 +519,7 @@ int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayer
 	for (int index = 0; index < kStatMaxPlayers; index++) {
 		RawPlayer raw;
 		if (!ReadSample(game, index, clock, raw, out[index])) continue;
+		if (health) health[index] = raw.health;
 		active[index] = true;
 		n++;
 	}
@@ -597,19 +637,28 @@ bool GameStatsRecordOf(int player, GameRecordFacts &out, bool includeMostUsed)
 #ifdef IMPERIVM_STEAM_LEAGUE
 	if (includeMostUsed) {
 		const auto most = g_production[player].MostUsed(game, out.produced);
-		if (most.type && ReadClassText(most.type, kClassDisplayName, unit, sizeof(unit))) {
-			out.mostUsedUnit = unit;
-			out.mostUsedCount = most.count;
-			if (ReadClassText(most.type, kClassId, unit, sizeof(unit))) out.mostUsedId = unit;
-			// A variant can share another class's help page, even when it has its own icon.
-			if (ReadClassText(most.type, kClassHelp, unit, sizeof(unit))) {
-				const std::string path = unit;
-				const size_t slash = path.find_last_of("/\\");
-				const std::string topic = slash == std::string::npos ? path : path.substr(slash + 1);
-				if (topic != "**Invalid**" && topic != out.mostUsedId) out.mostUsedHelp = topic;
-			}
-		}
+		if (most.type) ReadClassFacts(most.type, out.mostUsedUnit, out.mostUsedId, out.mostUsedHelp);
+		if (!out.mostUsedUnit.empty()) out.mostUsedCount = most.count;
 	}
 #endif
 	return true;
+}
+
+bool GameStatsStrongestHero(int player, GameHeroFacts &out)
+{
+	out = GameHeroFacts();
+#ifdef IMPERIVM_STEAM_LEAGUE
+	const char *game = *reinterpret_cast<const char *const *>(addr::kGame);
+	uint32_t clock = 0;
+	if (!game || player < 0 || player >= kStatMaxPlayers || !ReadClock(game, clock) || !ObserveHeroes(game, clock, true)) return false;
+	const auto best = g_heroes.Best(player);
+	if (!best.type) return false;
+	ReadClassFacts(best.type, out.name, out.id, out.help);
+	if (out.name.empty() && out.id.empty() && out.help.empty()) return false;
+	out.level = best.level;
+	return true;
+#else
+	(void)player;
+	return false;
+#endif
 }

@@ -16,9 +16,11 @@
 #include "game/controls.h"
 #include "ui/controlsui.h"
 #include "ui/optionsui.h"
+#include "ui/optionsui_view.h"
 #include "ui/fullscreen.h"
 #include "ui/keycaps.h"
 #include "ui/screenkit.h"
+#include "ui/scrollpane.h"
 #include "core/log.h"
 #include "ui/widgets.h"
 #include "i18n/tr.h"
@@ -27,7 +29,7 @@ using namespace ui;
 
 namespace {
 
-const int kW = 880, kH = 580;
+const int kSearchHeight = 30;
 const COLORREF kSpecial = pal::text;
 const DWORD kUndoMs = 15000;
 
@@ -46,25 +48,28 @@ const Metrics &MetricsFor(bool full)
 	return full ? kScreenMetrics : kWindowMetrics;
 }
 
-// Where the parts go. Over a running game the screen stays the window of kW x kH; over the menus it fills the screen, in the units of
-// ScreenView, and its parts are glass cards (`pad` is how far a card reaches past its content).
+// The Controls tab keeps the same window and scale as the other options. Help has its own smaller dialog.
 struct Layout {
+	explicit Layout(bool inOptions)
+		: w(inOptions ? optionsui::kScreenW : 880), h(inOptions ? optionsui::kScreenH : 580),
+		  top(inOptions ? kWindowHeaderH + kSearchHeight + 20 : 72) {}
+
 	bool full = false;
-	int w = kW, h = kH, pad = 0;
-	int top = 72, navTop = 72;
+	int w, h, pad = 0;
+	int top, navTop = top;
 	int navX = 16, navW = 182;
-	int listX = 212, listW = kW - 212 - 16, listBottom = kH - 60 - 8;
+	int listX = 212, listW = w - listX - 16, listBottom = h - 60 - 8;
 	// The toasts sit above footerY.
-	int footerY = kH - 60, buttonY = kH - 48, buttonH = 34;
-	int kbX = 16, kbW = kW - 32;
+	int footerY = h - 60, buttonY = h - 48, buttonH = 34;
+	int kbX = 16, kbW = w - 32;
 };
 
-Layout LayoutFor(bool full, int w, int h)
+Layout FullLayout(bool inOptions, int w, int h)
 {
-	Layout l;
-	if (!full) return l;
+	Layout l(inOptions);
 	const ScreenLayout s = ScreenLayoutFor(w, h);
-	const int m = s.margin, contentW = std::min(1560, w - 2 * m), navCardW = s.roomy ? 300 : 260, gap = 24;
+	const int m = s.margin, contentW = std::min(inOptions ? optionsui::kPageMaxWidth : 1560, w - 2 * m);
+	const int navCardW = s.roomy ? 300 : 260, gap = 24;
 	l.full = true;
 	l.w = w;
 	l.h = h;
@@ -500,6 +505,7 @@ void DrawNav(Painter &p, const State &st, const Layout &l, int mx, int my)
 {
 	const Metrics &m = MetricsFor(l.full);
 	const int x = l.navX, w = l.navW;
+	const int itemH = FitRowHeight(l.listBottom - l.navTop, 2 * m.navLabelH + 10, kPageCount, m.navItemH, 18);
 	int y = l.navTop;
 	for (int page = 0; page < kPageCount; page++) {
 		if (!PageShown(st, page)) continue;
@@ -512,25 +518,25 @@ void DrawNav(Painter &p, const State &st, const Layout &l, int mx, int my)
 			y += m.navLabelH;
 		}
 		const bool sel = st.search.empty() && st.page == page;
-		const bool hov = p.Hover(x, y, w, m.navItemH, mx, my);
+		const bool hov = p.Hover(x, y, w, itemH, mx, my);
 		if (sel) {
-			p.Fill(x, y, w, m.navItemH, pal::raised);
-			p.Fill(x, y, 3, m.navItemH, pal::red);
+			p.Fill(x, y, w, itemH, pal::raised);
+			p.Fill(x, y, 3, itemH, pal::red);
 		}
 		else if (hov) {
-			p.Fill(x, y, w, m.navItemH, pal::field);
+			p.Fill(x, y, w, itemH, pal::field);
 		}
 		p.Font(sel ? 1 : 0);
 		const char *name = ControlsPageName(page);
 		if (page == kPageMod && p.TextWidth(name) > w - 50) name = "Liga Steam";
-		p.Text(x + 14, y, w - 50, m.navItemH, name, sel ? pal::text : pal::textDim);
+		p.Text(x + 14, y, w - 50, itemH, name, sel ? pal::text : pal::textDim);
 		const int changed = ChangedOnPage(st, page);
 		if (changed) {
 			p.Font(4);
-			p.Text(x + w - 44, y, 34, m.navItemH, std::to_string(changed), kSpecial, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+			p.Text(x + w - 44, y, 34, itemH, std::to_string(changed), kSpecial, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 		}
-		p.AddHit(x, y, w, m.navItemH, kNav, page);
-		y += m.navItemH;
+		p.AddHit(x, y, w, itemH, kNav, page);
+		y += itemH;
 	}
 }
 
@@ -598,7 +604,8 @@ void DrawRow(Painter &p, const State &st, const Layout &l, int row, int y, int l
 	}
 	auto hit = [&](int hx, int hy, int hw, int hh, int action, int arg) {
 		const int top = std::max(hy, listTop), bottom = std::min(hy + hh, listBottom);
-		if (bottom > top && inList) p.AddHit(hx, top, hw, bottom - top, action, arg);
+		// A click can arrive before another render after the pointer leaves the tab strip.
+		if (active && p.S(bottom) > p.S(top)) p.AddHit(hx, top, hw, bottom - top, action, arg);
 	};
 	if (off) {
 		p.Font(3);
@@ -876,9 +883,10 @@ void DrawKeyboardView(Painter &p, const State &st, const Layout &l, int mx, int 
 
 	const std::vector<KbKey> &keys = Keyboard();
 	const KeyUses uses = UsesOf(st);
-	const int u = std::min(m.keyUnit, (w0 - 8) / 23);
-	const int kx = x0 + (w0 - 23 * u) / 2, ky = y0 + ctlH + (l.full ? 30 : 14);
-	const float keyFontScale = l.full ? 1.3f : 1.0f;
+	const int ky = y0 + ctlH + (l.full ? 30 : 14), detailsGap = l.full ? 24 : 8;
+	const int u = ControlsKeyUnit(w0, areaBottom - ky - detailsGap, m.keyUnit);
+	const int kx = x0 + (w0 - 23 * u) / 2;
+	const float keyFontScale = std::min(l.full ? 1.3f : 1.0f, u / 30.0f);
 	if (l.full) PaintGlassCard(p, x0, ky - 16, w0, static_cast<int>(6.5f * u) + 28);
 	int hover = -1;
 	for (int i = 0; i < static_cast<int>(keys.size()); i++) {
@@ -956,7 +964,7 @@ void DrawKeyboardView(Painter &p, const State &st, const Layout &l, int mx, int 
 		}
 	}
 
-	const int bx = l.full ? x0 : x0 + 10, bw = l.full ? w0 : w0 - 20, dy = ky + static_cast<int>(6.5f * u) + (l.full ? 24 : 8), dh = areaBottom - dy;
+	const int bx = l.full ? x0 : x0 + 10, bw = l.full ? w0 : w0 - 20, dy = ky + static_cast<int>(6.5f * u) + detailsGap, dh = areaBottom - dy;
 	PaintGlassCard(p, bx, dy, bw, dh);
 	static int lastHover = -1;
 	const bool inBox = p.Hover(bx, dy, bw, dh, mx, my);
@@ -1048,25 +1056,28 @@ void GoToRow(State &st, int row)
 	st.flashAt = GetTickCount();
 }
 
-}
-
-void ControlsUiOpen()
+void OpenControls(bool inOptions, std::vector<std::string> tabs)
 {
 	ControlsNoteLayout();
 	std::lock_guard<std::mutex> lock(g_lock);
 	g_s = State();
 	g_s.open = true;
+	g_s.inOptions = inOptions;
+	g_s.optionTabs = std::move(tabs);
 	Refresh(g_s);
 	LogD("controls", "screen open (%d rows)", static_cast<int>(g_s.rows.size()));
 }
 
+}
+
+void ControlsUiOpen()
+{
+	OpenControls(false, {});
+}
+
 void ControlsUiOpenInOptions()
 {
-	const std::vector<std::string> tabs = OptionsUiPageTitles();
-	ControlsUiOpen();
-	std::lock_guard<std::mutex> lock(g_lock);
-	g_s.inOptions = true;
-	g_s.optionTabs = tabs;
+	OpenControls(true, OptionsUiPageTitles());
 }
 
 bool ControlsUiNeedsDraw()
@@ -1108,18 +1119,20 @@ void PaintHeader(Painter &p, const State &st, const Layout &l, int mx, int my)
 		const ScreenLayout sl = ScreenLayoutFor(l.w, l.h);
 		const int right = PaintHeaderActions(p, sl, {{"Back", kClose, true, true}}, mx, my);
 		searchW = 360;
-		searchH = kHeaderButtonH;
-		searchX = right - 16 - searchW;
-		searchY = sl.margin;
-		PaintScreenTitle(p, sl, title, views, searchX - 16, mx, my);
+		// Keep the full header width for the tabs. The search fits in the unused caption line below.
+		searchH = st.inOptions ? 36 : kHeaderButtonH;
+		searchX = (st.inOptions ? l.kbX + l.kbW : right - 16) - searchW;
+		searchY = st.inOptions ? sl.infoY + 4 : sl.margin;
+		PaintScreenTitle(p, sl, title, views, st.inOptions ? right : searchX - 16, mx, my);
 	}
 	else {
-		PaintWindowCard(p, kW, kH);
+		PaintWindowCard(p, l.w, l.h);
 		searchW = 280;
-		searchH = 30;
-		searchX = kW - 24 - searchW;
-		searchY = 22;
-		PaintWindowHeading(p, kW, title, std::string(), views, searchX - 12, mx, my, l.top - 6);
+		searchH = kSearchHeight;
+		searchX = l.w - 24 - searchW;
+		searchY = st.inOptions ? kWindowHeaderH + 10 : 22;
+		PaintWindowHeading(p, l.w, title, std::string(), views, st.inOptions ? 0 : searchX - 12, mx, my,
+			st.inOptions ? kWindowHeaderH : l.top - 6);
 	}
 	PaintEditField(p, searchX, searchY, searchW, searchH, st.search, "Search action or key", st.searchFocus, false, st.edit, kSearchAction);
 	if (!st.search.empty()) {
@@ -1364,12 +1377,12 @@ void PaintFooter(Painter &p, const State &st, const Layout &l, int mx, int my)
 		if (canUndo) p.Button(right - bw, by, bw, bh, "Undo", kUndo, 0, mx, my);
 	}
 	else {
-		p.Fill(16, fy + 2, kW - 32, 1, pal::hairline);
+		p.Fill(16, fy + 2, l.w - 32, 1, pal::hairline);
 		p.Button(24, by, 96, bh, "Export", kCopyConfig, 0, mx, my, true, false, 3);
 		p.Button(24 + 96 + 8, by, 96, bh, "Import", kPasteConfig, 0, mx, my, true, false, 3);
 		p.Button(24 + (96 + 8) * 2, by, p.ButtonWidth("Reset", 96, 3), bh, "Reset", kResetAll, 0, mx, my, true, false, 3);
-		p.Button(kW - 24 - 130, by, 130, bh, "Close", kClose, 0, mx, my, true, true);
-		int right = kW - 24 - 130 - 12;
+		p.Button(l.w - 24 - 130, by, 130, bh, "Close", kClose, 0, mx, my, true, true);
+		int right = l.w - 24 - 130 - 12;
 		if (st.inOptions) right = PaintViewSwitch(p, st, right, by, bh, 96, mx, my) - 12;
 		const int undoW = p.ButtonWidth("Undo", 110);
 		if (canUndo) p.Button(right - undoW, by, undoW, bh, "Undo", kUndo, 0, mx, my, true, false, 4);
@@ -1467,13 +1480,13 @@ void ControlsUiDraw(uint32_t *buf, int w, int h)
 	}
 	PanelRender r(g_canvas, buf, w, h);
 	// Over a running game the screen stays a window, so the map shows around it.
-	Layout l;
+	Layout l(st.inOptions);
 	if (*reinterpret_cast<void **>(addr::kGame) == nullptr) {
 		const ScreenView view = ScreenViewFor(w, h);
-		if (!BeginFullScreen(r, view, ui::BackdropId::Controls)) return;
-		l = LayoutFor(true, view.w, view.h);
+		if (!BeginFullScreen(r, view, st.inOptions ? BackdropId::Options : BackdropId::Controls)) return;
+		l = FullLayout(st.inOptions, view.w, view.h);
 	}
-	else if (!BeginWindow(r, kW, kH)) return;
+	else if (!BeginWindow(r, l.w, l.h, st.inOptions ? optionsui::kWindowMargin : 24)) return;
 	st.full = l.full;
 	r.Focus(st.tabAction, st.tabArg);
 	Painter &p = r.p;

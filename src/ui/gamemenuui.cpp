@@ -10,8 +10,10 @@
 #include <utility>
 #include <vector>
 
+#include "core/config.h"
 #include "core/guard.h"
 #include "core/log.h"
+#include "game/controls.h"
 #include "game/gamemenu.h"
 #include "game/gamestats.h"
 #include "game/options.h"
@@ -22,6 +24,7 @@
 #include "net/spectator.h"
 #include "net/warmedia.h"
 #include "ui/clans.h"
+#include "ui/endboard.h"
 #include "ui/endportrait.h"
 #include "ui/fullscreen.h"
 #include "ui/gamemenuui_view.h"
@@ -37,7 +40,7 @@ using namespace gamemenuui;
 
 namespace {
 
-const int kNativeLoad = 0x1001, kNativeYes = 0x1002, kNativeNo = 0x1003, kNativeBack = 0x1007, kNativeQuit = 0x1006, kNativeQuitReplay = 0x100b;
+const int kNativeLoad = 0x1001, kNativeYes = 0x1002, kNativeNo = 0x1003, kNativeBack = 0x1007;
 const int kTitleId = 0x1007f, kEndMessageId = 0x1009, kRatingIds[] = {0x100c, 0x100d};
 const DWORD kReadEveryMs = 120;
 
@@ -54,7 +57,7 @@ const RowSpec kMenuRows[] = {
 	{0x1003, "Options", false, false},
 	{0x1004, "Restart", false, true},
 	{0x1005, "Surrender", false, false},
-	{kNativeQuit, "Quit", false, false},
+	{kEndQuit, "Quit", false, false},
 };
 
 const RowSpec kEndRows[] = {
@@ -64,8 +67,8 @@ const RowSpec kEndRows[] = {
 	{0x1002, "Save game", false, false},
 	{0x1003, "Options", false, false},
 	{0x1004, "Restart", false, true},
-	{kNativeQuit, "Quit", false, false},
-	{kNativeQuitReplay, "Quit", false, false},
+	{kEndQuit, "Quit", false, false},
+	{kEndQuitReplay, "Quit", false, false},
 };
 
 enum Screen { kScreenNone, kScreenMenu, kScreenEnd, kScreenStats, kScreenConfirm };
@@ -84,7 +87,12 @@ struct State {
 std::mutex g_lock;
 State g_s;
 Canvas g_canvas;
-bool g_swallowUp = false, g_escArmed = false, g_enterArmed = false;
+bool g_swallowUp = false;
+struct KeyOwner {
+	Screen screen = kScreenNone;
+	void *dlg = nullptr;
+};
+KeyOwner g_escArmed, g_enterArmed;
 
 // The mod's own screens and the room handle what the game asks behind them.
 bool OtherScreenOwnsInput() { return ModUiIsOpen() || MpUiNeedsDraw(); }
@@ -108,7 +116,7 @@ std::vector<Row> ReadRows(void *dlg, const RowSpec (&specs)[N], bool onlyVisible
 }
 
 // A screen with no buttons would leave the player with nothing to press: the game's own takes over.
-Screen CurrentScreen(void *&dlg)
+Screen CurrentScreen(void *&dlg, bool *nativeEnd = nullptr)
 {
 	dlg = nullptr;
 	if (OtherScreenOwnsInput()) return kScreenNone;
@@ -116,8 +124,13 @@ Screen CurrentScreen(void *&dlg)
 	if (dlg) return kScreenConfirm;
 	if (OptionsDialogOpen() || SavesUiNeedsDraw()) return kScreenNone;
 	dlg = StatisticsOpen();
+	if (dlg && GetConfig().endFormat == EndFormat::Original) return kScreenNone;
 	if (dlg) return NativeButton(dlg, kStatsClose).exists ? kScreenStats : kScreenNone;
 	dlg = EndMenuVisible();
+	if (dlg && GetConfig().endFormat == EndFormat::Original) {
+		if (nativeEnd) *nativeEnd = true;
+		return kScreenNone;
+	}
 	if (dlg) return ReadRows(dlg, kEndRows, true).empty() ? kScreenNone : kScreenEnd;
 	dlg = GameMenuVisible();
 	if (dlg) return ReadRows(dlg, kMenuRows, false).empty() ? kScreenNone : kScreenMenu;
@@ -194,6 +207,7 @@ void ApplyStatsClick(StatsFilters &f, int action, int arg)
 #ifdef IMPERIVM_STEAM_LEAGUE
 void ReadEndSummary(View &v)
 {
+	v.endFormat = GetConfig().endFormat;
 	std::vector<StatsLivePlayer> live;
 	if (!GameStatsLive(live, v.end.clockMs)) return;
 	const bool watching = SpectatorViewing() || GameStatsIsReplay();
@@ -203,8 +217,9 @@ void ReadEndSummary(View &v)
 	else if (watching) v.title = Tr("Summary");
 
 	StatSample samples[kStatMaxPlayers];
+	StatsHealth health[kStatMaxPlayers];
 	bool recorded[kStatMaxPlayers] = {};
-	if (!GameStatsReadAll(samples, recorded)) return;
+	if (!GameStatsReadAll(samples, recorded, health)) return;
 	v.end.title = EndGameTitle();
 	if (v.end.title.empty()) v.end.title = Tr("Summary");
 	const MatchSeatIds seats = ReadMatchSeats();
@@ -222,6 +237,7 @@ void ReadEndSummary(View &v)
 		r.recorded = recorded[i];
 		if (r.recorded) {
 			r.sample = samples[i];
+			r.health = health[i];
 			const std::string n = std::to_string(i + 1);
 			if (ModVarsHas("EEE_kills" + n) && ModVarsHas("EEE_deaths" + n)) {
 				r.sample.values[kStatKilled] = std::max(0, ModVarsGet("EEE_kills" + n));
@@ -230,7 +246,7 @@ void ReadEndSummary(View &v)
 		}
 		r.settlements = GameSettlementsTaken(i);
 		GameRecordFacts facts;
-		if (GameStatsRecordOf(i, facts, true) && facts.mostUsedCount) {
+		if (v.endFormat == EndFormat::Table && GameStatsRecordOf(i, facts, true) && facts.mostUsedCount) {
 			r.mostUsedUnit = ProfileUnitName(facts.mostUsedUnit);
 			r.mostUsedCount = facts.mostUsedCount;
 			r.portrait = EndPortrait(facts.mostUsedId);
@@ -241,6 +257,16 @@ void ReadEndSummary(View &v)
 	}
 	v.end.GroupTeams();
 	endstats::MarkMvp(v.end.rows);
+	const auto *featured = v.end.Featured();
+	GameHeroFacts hero;
+	if (v.ShowBoard() && featured && GameStatsStrongestHero(featured->player.index, hero)) {
+		v.end.heroName = ProfileUnitName(hero.name.empty() ? hero.id : hero.name);
+		v.end.heroLevel = hero.level;
+		v.end.heroPortrait = EndHeroPortrait(hero.id);
+		if (!v.end.heroPortrait) v.end.heroPortrait = EndPortrait(hero.id);
+		if (!v.end.heroPortrait) v.end.heroPortrait = EndPortrait(hero.help);
+		if (!v.end.heroPortrait) v.end.heroPortrait = EndPortrait(hero.name);
+	}
 }
 #endif
 
@@ -291,7 +317,8 @@ void GameMenuUiGameTick(bool rendererAvailable)
 {
 	GameStatsTick();
 	void *dlg = nullptr;
-	Screen screen = CurrentScreen(dlg);
+	bool nativeEnd = false;
+	Screen screen = CurrentScreen(dlg, &nativeEnd);
 	if (!rendererAvailable && screen == kScreenStats) {
 		dlg = nullptr;
 		screen = kScreenNone;
@@ -325,13 +352,16 @@ void GameMenuUiGameTick(bool rendererAvailable)
 	else if (screen == kScreenConfirm) fresh.question = ConfirmText();
 	else if (screen == kScreenStats) ReadStatistics(dlg, fresh);
 	std::unique_ptr<WarCapture> capture;
-	Guard("WAR CLANS final map", [&] { capture = FinalWarView(screen == kScreenEnd); });
+	Guard("WAR CLANS final map", [&] { capture = FinalWarView(nativeEnd || screen == kScreenEnd); });
 	std::lock_guard<std::mutex> lock(g_lock);
 	if (capture) g_s.pending = std::move(capture);
 	fresh.mouseX = g_s.view.mouseX;
 	fresh.mouseY = g_s.view.mouseY;
 	fresh.stats = opened ? opening : g_s.view.stats;
-	if (screen == kScreenEnd && screen == g_s.screen && g_s.dlg == dlg) fresh.endMenu = g_s.view.endMenu;
+	if (screen == kScreenEnd && screen == g_s.screen && g_s.dlg == dlg) {
+		fresh.endMenu = g_s.view.endMenu;
+		fresh.endMap = g_s.view.endMap;
+	}
 	g_s.screen = screen;
 	g_s.dlg = dlg;
 	g_s.view = std::move(fresh);
@@ -342,6 +372,12 @@ bool GameMenuUiNeedsDraw()
 {
 	std::lock_guard<std::mutex> lock(g_lock);
 	return g_s.screen != kScreenNone || g_s.pending;
+}
+
+bool GameMenuUiKeepsMap()
+{
+	std::lock_guard<std::mutex> lock(g_lock);
+	return g_s.screen == kScreenEnd && (g_s.view.ShowEndTable() || g_s.view.endMap);
 }
 
 void GameMenuUiSyncStatisticsControls()
@@ -381,7 +417,9 @@ void GameMenuUiDraw(uint32_t *buf, int w, int h, void *coveredStats)
 	const int designW = screen == kScreenConfirm ? kConfirmW : screen == kScreenStats ? kStatsW : kMenuW;
 	const int designH = screen == kScreenConfirm ? kConfirmH : screen == kScreenStats ? kStatsH : MenuHeight(view);
 	PanelRender r(g_canvas, buf, w, h);
-	const bool began = screen == kScreenEnd && view.ShowEndTable() ? BeginEndTable(r, view, coveredStats == dlg) :
+	const bool began = view.endMap ? r.Begin(236, 42, 0, false, std::min(w / 640.0f, std::clamp(h / 960.0f, 0.8f, 2.0f))) :
+		view.ShowBoard() ? BeginEndBoard(r, static_cast<int>(view.end.rows.size())) :
+		screen == kScreenEnd && view.ShowEndTable() ? BeginEndTable(r, view, coveredStats == dlg) :
 		screen == kScreenEnd ? r.Begin(designW, designH, 16) :
 		screen == kScreenStats ? BeginStatisticsWindow(r, view) : BeginWindow(r, designW, designH, 16);
 	if (!began) {
@@ -394,7 +432,12 @@ void GameMenuUiDraw(uint32_t *buf, int w, int h, void *coveredStats)
 		return;
 	}
 	r.Press(previous, mouseDown, {view.mouseX, view.mouseY});
-	if (screen == kScreenConfirm) PaintConfirm(r.p, view);
+	if (view.endMap) {
+		r.p.oy = r.oy = h - r.ph - 8;
+		r.p.Button(0, 0, 236, 42, Tr("Back to summary"), kActEndMap, 0, view.mouseX, view.mouseY);
+	}
+	else if (view.ShowBoard()) PaintEndBoard(r.p, view);
+	else if (screen == kScreenConfirm) PaintConfirm(r.p, view);
 	else if (screen == kScreenStats) PaintStatistics(r.p, view);
 	else PaintMenu(r.p, view);
 	// Only blend over a game frame captured after the native statistics controls were hidden.
@@ -404,7 +447,7 @@ void GameMenuUiDraw(uint32_t *buf, int w, int h, void *coveredStats)
 		else r.End();
 	}
 	std::lock_guard<std::mutex> lock(g_lock);
-	if (g_s.screen == screen && g_s.dlg == dlg) {
+	if (g_s.screen == screen && g_s.dlg == dlg && view.endMap == g_s.view.endMap && view.endMenu == g_s.view.endMenu) {
 		if (screen == kScreenStats && g_s.hits.empty() && !r.hits.empty()) MpUiWakeGameThread();
 		g_s.hits = std::move(r.hits);
 		g_s.statsShown = screen == kScreenStats && present;
@@ -425,6 +468,14 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 	if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) g_swallowUp = false;
 	void *dlg = nullptr;
 	const Screen screen = CurrentScreen(dlg);
+	// A mouse click can replace a dialog between key-down and key-up. Never accept a new confirmation with an earlier key press.
+	KeyOwner *key = wp == VK_ESCAPE ? &g_escArmed : wp == VK_RETURN ? &g_enterArmed : nullptr;
+	bool released = false;
+	if (msg == WM_KEYUP && key && key->screen != kScreenNone) {
+		released = key->screen == screen && key->dlg == dlg;
+		*key = {};
+		if (!released) return true;
+	}
 #ifdef IMPERIVM_STEAM_LEAGUE
 	// If the renderer is unavailable, the game's visible end menu still owns the input.
 	if (screen == kScreenEnd && !EndMenuCovered()) return false;
@@ -433,21 +484,23 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		std::lock_guard<std::mutex> lock(g_lock);
 		if (g_s.dlg != dlg || !g_s.statsShown) return false;
 	}
-	if (screen == kScreenNone) {
-		// The screen went away with the key still down: its release is not for the game, which opens its menu on it.
-		if (msg == WM_KEYUP && ((wp == VK_ESCAPE && g_escArmed) || (wp == VK_RETURN && g_enterArmed))) {
-			g_escArmed = g_enterArmed = false;
-			return true;
-		}
-		return false;
-	}
+	if (screen == kScreenNone) return false;
 	const POINT at = {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
 	if (screen == kScreenEnd && msg != WM_MOUSEMOVE) {
 		bool pass = false;
 		{
 			std::lock_guard<std::mutex> lock(g_lock);
-			if (g_s.screen == screen && g_s.dlg == dlg && g_s.view.ShowEndTable())
+			if (g_s.screen == screen && g_s.dlg == dlg && (g_s.view.ShowEndTable() || g_s.view.endMap)) {
+				// Let the game handle its own scoreboard, including a player's custom bindings.
+				if ((msg == WM_KEYDOWN || msg == WM_KEYUP) && ControlsScoreboardKey(static_cast<unsigned>(wp))) {
+					if (msg == WM_KEYDOWN && !g_s.view.endMap) {
+						g_s.view.endMap = true;
+						g_s.hits.clear();
+					}
+					return false;
+				}
 				pass = EndTablePasses(msg, wp, TopHitAt(g_s.hits, at) != nullptr);
+			}
 		}
 		const bool press = msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK;
 		if (pass && (!press || EndMenuCanSelect(at.x, at.y))) return false;
@@ -465,7 +518,7 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 	case WM_LBUTTONDOWN:
 	case WM_LBUTTONDBLCLK: {
 		std::lock_guard<std::mutex> lock(g_lock);
-		if (g_s.screen != screen) break;
+		if (g_s.screen != screen || g_s.dlg != dlg) break;
 		g_s.mouseDown = true;
 		g_swallowUp = true;
 		int arg = 0;
@@ -475,6 +528,10 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 			g_s.view.stats.dragStartX = at.x;
 			g_s.view.stats.dragLeft = rect.left;
 			g_s.view.stats.dragRight = rect.right;
+		}
+		else if (action == kActEndMap && screen == kScreenEnd) {
+			g_s.view.endMap = !g_s.view.endMap;
+			g_s.hits.clear();
 		}
 		else if (action == kActEndToggle && screen == kScreenEnd) {
 			g_s.view.endMenu = !g_s.view.endMenu;
@@ -492,15 +549,18 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		break;
 	}
 	case WM_KEYDOWN:
-		if (wp == VK_ESCAPE) g_escArmed = true;
-		else if (wp == VK_RETURN) g_enterArmed = true;
+		if (key && !(lp & (1L << 30))) *key = {screen, dlg};
 		break;
 	// On the release, as the game does: closing on the press would leave it the release, and it would open its menu again.
 	case WM_KEYUP:
-		if (wp == VK_ESCAPE && g_escArmed) {
-			g_escArmed = false;
+		if (wp == VK_ESCAPE && released) {
 			if (screen == kScreenEnd) {
 				std::lock_guard<std::mutex> lock(g_lock);
+				if (g_s.view.endMap) {
+					g_s.view.endMap = false;
+					g_s.hits.clear();
+					break;
+				}
 				if (g_s.view.ShowEndTable()) {
 					g_s.view.endMenu = true;
 					g_s.hits.clear();
@@ -509,8 +569,7 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 			}
 			clickId = EscapeButton(screen, dlg);
 		}
-		else if (wp == VK_RETURN && g_enterArmed) {
-			g_enterArmed = false;
+		else if (wp == VK_RETURN && released) {
 			if (screen == kScreenConfirm) clickId = kNativeYes;
 		}
 		break;
@@ -521,6 +580,11 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		break;
 	}
 	// The game's dialog can close itself and call back into the mod: no lock here.
+	if (screen == kScreenEnd && clickId) {
+		if (dlg != EndMenuVisible()) return consumed;
+		const auto button = NativeButton(dlg, clickId);
+		if (!button.exists || !button.visible || !button.enabled) return consumed;
+	}
 	if ((screen == kScreenStats && clickId == kStatsClose) || (screen == kScreenEnd && clickId)) SetCoveredStatistics(nullptr);
 	if (clickId == kNativeLoad && screen == kScreenEnd) EndMenuLoadGame(dlg);
 	else if (clickId) NativeButtonClick(dlg, clickId);

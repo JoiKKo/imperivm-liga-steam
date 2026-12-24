@@ -213,6 +213,7 @@ void SetExtras(Values &v, const Config &c)
 	SetDisplayExtras(v, c);
 	SetPanelExtras(v, c);
 	v.combos[kHealthBars] = c.healthBarOwners;
+	v.combos[kEndFormat] = static_cast<int>(c.endFormat);
 	v.combos[kAllyPalette] = c.allyPalette;
 	v.combos[kAllySelf] = static_cast<int>(c.allyRgb[0]);
 	v.combos[kAllyAllies] = static_cast<int>(c.allyRgb[1]);
@@ -281,6 +282,7 @@ void CopyExtras(Values &to, const Values &from)
 	CopySystemExtras(to, from);
 	for (int id : {kPauseInBackground, kHealthBarHeroes, kChatBadges, kMatchFoundSound, kAlertFront, kAllyColors, kRespawnTimers, kOwnerOutlines, kAnimatedOverview}) CopyId(to.checks, from.checks, id);
 	CopyId(to.combos, from.combos, kHealthBars);
+	CopyId(to.combos, from.combos, kEndFormat);
 	CopyId(to.combos, from.combos, kAllyPalette);
 	for (int id : {kAllySelf, kAllyAllies, kAllyEnemies}) CopyId(to.combos, from.combos, id);
 	CopyDisplayExtras(to, from);
@@ -362,6 +364,8 @@ void CommitExtras(const Values &v)
 	Config &c = MutableConfig();
 	ApplyPanelSettings(c, v);
 	const auto bars = v.combos.find(kHealthBars);
+	const int format = ComboIndex(v, kEndFormat, 3);
+	if (format >= 0) c.endFormat = EndFormatFromIndex(format);
 	if (bars != v.combos.end()) c.healthBarOwners = bars->second;
 	const auto palette = v.combos.find(kAllyPalette);
 	if (palette != v.combos.end()) c.allyPalette = palette->second >= 0 && palette->second <= kAllyPaletteMax ? palette->second : 0;
@@ -616,6 +620,11 @@ bool Handle(UINT msg, WPARAM wp, LPARAM lp, Command &cmd)
 		RECT rect = {};
 		const int action = HitAt(g_s, at, arg, &rect);
 		switch (action) {
+		case kActControls:
+			// The new tab takes the button release.
+			g_s.mouseDown = false;
+			cmd.action = action;
+			break;
 		case kActPage:
 			v.page = arg;
 			v.dropId = 0;
@@ -736,6 +745,8 @@ void OptionsUiShowPage(int page)
 	g_s.view.page = page;
 	g_s.view.dropId = 0;
 	g_s.view.scroll.Reset();
+	g_s.hits.clear();
+	g_s.panes.clear();
 }
 
 void OptionsUiBack()
@@ -772,7 +783,7 @@ void OptionsUiDraw(uint32_t *buf, int w, int h)
 				if (*reinterpret_cast<void **>(addr::kGame) == nullptr) {
 					if (BeginFullScreen(shell, ScreenViewFor(w, h), ui::BackdropId::Options)) shell.End();
 				}
-				else if (BeginWindow(shell, kScreenW, kScreenH, 16)) {
+				else if (BeginWindow(shell, kScreenW, kScreenH, kWindowMargin)) {
 					PaintWindowCard(shell.p, kScreenW, kScreenH);
 					shell.End();
 				}
@@ -794,7 +805,7 @@ void OptionsUiDraw(uint32_t *buf, int w, int h)
 		view.screenH = screen.h;
 		if (!BeginFullScreen(r, screen, ui::BackdropId::Options)) return;
 	}
-	else if (!BeginWindow(r, kScreenW, kScreenH, 16)) return;
+	else if (!BeginWindow(r, kScreenW, kScreenH, kWindowMargin)) return;
 	r.Press(previous, mouseDown, {view.mouseX, view.mouseY});
 	PaintOptionsScreen(r.p, view);
 	r.End();

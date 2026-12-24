@@ -10,5 +10,6 @@
 void GameMenuUiGameTick(bool rendererAvailable);
 void GameMenuUiSyncStatisticsControls();
 bool GameMenuUiNeedsDraw();
+bool GameMenuUiKeepsMap();
 void GameMenuUiDraw(uint32_t *buf, int w, int h, void *coveredStats);
 bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp);

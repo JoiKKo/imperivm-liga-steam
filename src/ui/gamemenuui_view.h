@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "core/endformat.h"
 #include "game/gamestats.h"
 #include "game/endstats.h"
 #include "ui/uikit.h"
@@ -15,7 +16,7 @@ namespace ui { struct PanelRender; }
 
 namespace gamemenuui {
 
-enum Action { kActNone, kActButton, kActYes, kActNo, kActCategory, kActView, kActMetric, kActZoomOut, kActGroup, kActPlayer, kActChartArea, kActEndToggle };
+enum Action { kActNone, kActButton, kActYes, kActNo, kActCategory, kActView, kActMetric, kActZoomOut, kActGroup, kActPlayer, kActChartArea, kActEndToggle, kActEndMap };
 enum StatsViewKind { kViewSummary, kViewPlayers, kViewTeams };
 
 struct Row {
@@ -42,8 +43,10 @@ struct View {
 	std::vector<std::string> notes;
 	std::vector<Row> rows;
 	endstats::Summary end;
-	bool endMenu = false;
-	bool ShowEndTable() const { return !endMenu && !end.rows.empty(); }
+	EndFormat endFormat = EndFormat::Table;
+	bool endMenu = false, endMap = false;
+	bool ShowEndTable() const { return endFormat != EndFormat::Original && !endMenu && !endMap && !end.rows.empty(); }
+	bool ShowBoard() const { return endFormat == EndFormat::Board && ShowEndTable(); }
 	std::string question;
 	StatsFilters stats;
 	std::vector<int> statsPlayers;
@@ -55,6 +58,7 @@ struct View {
 constexpr int kMenuW = 460, kConfirmW = 560, kConfirmH = 220, kStatsW = 1040, kStatsH = 680;
 constexpr int kStatsClose = 8;
 constexpr int kEndStatistics = 0x1005;
+constexpr int kEndQuit = 0x1006, kEndQuitReplay = 0x100b;
 
 // A release belonging to a summary button has already been consumed before this check.
 inline bool EndTablePasses(UINT msg, WPARAM wp, bool overControl)

@@ -143,6 +143,10 @@ struct HelpCounters {
 };
 HelpCounters ParseCounterUnits(const std::string &xml);
 
+// Different hero classes may point at a common help topic but use different portraits.
+bool ValidPortraitId(const std::string &id);
+std::string HeroIconPath(const std::string &xml, const std::string &classId);
+
 struct HelpMatchups {
 	// The classes it counters and the ones that counter it, the strongest first.
 	std::vector<HelpCounter> strong, weak;

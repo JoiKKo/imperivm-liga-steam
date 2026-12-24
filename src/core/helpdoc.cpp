@@ -740,6 +740,37 @@ std::vector<HelpHit> HelpMergeHits(std::vector<HelpHit> pages, const std::vector
 	return pages;
 }
 
+bool ValidPortraitId(const std::string &id)
+{
+	return !id.empty() && id.size() <= 120 && id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos;
+}
+
+std::string HeroIconPath(const std::string &xml, const std::string &classId)
+{
+	if (!ValidPortraitId(classId) || xml.empty() || xml.size() > 1024 * 1024) return {};
+	std::string path;
+	bool hero = false;
+	XmlHandler h;
+	h.start = [&](const std::string &name, const std::vector<XmlAttr> &attrs) {
+		if (name == "class") {
+			const auto *id = Attr(attrs, "id"), *type = Attr(attrs, "cpp_class");
+			hero = id && type && Lower(*id) == Lower(classId) && *type == "CVXHero";
+		}
+		if (!hero || name != "properties" || !path.empty()) return;
+		const auto *attr = Attr(attrs, "icon");
+		if (!attr) return;
+		std::string icon = *attr;
+		std::replace(icon.begin(), icon.end(), '\\', '/');
+		const std::string key = Lower(icon), prefix = "gameres/icons/";
+		if (key.size() <= prefix.size() + 4 || key.compare(0, prefix.size(), prefix) || key.compare(key.size() - 4, 4, ".bmp")) return;
+		const auto base = icon.substr(prefix.size(), icon.size() - prefix.size() - 4);
+		if (ValidPortraitId(base)) path = "UI/icons/" + base + ".bmp";
+	};
+	h.end = [&](const std::string &name) { if (name == "class") hero = false; };
+	ScanXml(AsUtf8(xml), h);
+	return path;
+}
+
 HelpCounters ParseCounterUnits(const std::string &xml)
 {
 	HelpCounters out;

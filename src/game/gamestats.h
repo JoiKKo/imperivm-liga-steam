@@ -21,9 +21,14 @@ void InstallGameStats(bool knownExe);
 void GameStatsTick();
 // One more sample now, whatever the time since the last one.
 void GameStatsSampleNow();
+// The raw health totals used by the final summary. Kept out of saved samples and league reports.
+struct StatsHealth {
+	int killed = -1, lost = -1;
+};
+
 // Every player's values now, without keeping them: what the league reports, read at the same tick of the game on every computer. The
 // number of players read; `active` marks them. 0 outside a game.
-int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers]);
+int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers], StatsHealth *health = nullptr);
 std::shared_ptr<const StatsSnapshot> GameStatsSnapshot();
 
 struct StatsLivePlayer {
@@ -48,6 +53,12 @@ struct GameRecordFacts {
 	unsigned mostUsedCount = 0;
 };
 bool GameStatsRecordOf(int player, GameRecordFacts &out, bool includeMostUsed = false);
+// The highest-level hero observed for this player since the match started or was loaded, even if it has since died.
+struct GameHeroFacts {
+	std::string name, id, help;
+	int level = 0;
+};
+bool GameStatsStrongestHero(int player, GameHeroFacts &out);
 // What this computer noted of its last games (MatchNote), oldest first: one is taken the first time the local player wins or loses a
 // game that ran on this computer.
 std::vector<MatchNote> GameStatsNotes();

@@ -766,7 +766,8 @@ void DrawUi(const UiNeeds &n, uint32_t *buf, int w, int h)
 			MpUiDraw(buf, w, h);
 		}
 		if (n.saves) SavesUiDraw(buf, w, h);
-		if (n.options) OptionsUiDraw(buf, w, h);
+		// Controls paints the whole tab, including the Options frame and backdrop.
+		if (n.options && !n.controls) OptionsUiDraw(buf, w, h);
 		if (n.diplomacy) DiplomacyUiDraw(buf, w, h);
 		if (n.drop) LeagueDropUiDraw(buf, w, h);
 		if (n.gameMenu) GameMenuUiDraw(buf, w, h, g_cleanCoveredStats);
@@ -945,7 +946,7 @@ DWORD WINAPI RenderThread(LPVOID)
 			if (ui && (newFrame || needs.credits || needs.animating || now - lastUiDraw >= 33)) {
 				if (!newFrame) CopyGameFrame(local, fw, fh);
 				mapCleared = false;
-				if (covered || needs.gameMenu) {
+				if (covered || (needs.gameMenu && !GameMenuUiKeepsMap())) {
 					WorldCamSample cam;
 					if (const std::shared_ptr<const WorldFrame> world = worldNow(video, cam)) {
 						ClearMapView(local, fw, world->map);

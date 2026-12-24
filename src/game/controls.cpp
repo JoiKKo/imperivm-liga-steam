@@ -948,6 +948,14 @@ bool Hook(uintptr_t addr, void *detour, void **orig, const char *what)
 
 }
 
+bool ControlsScoreboardKey(unsigned vk)
+{
+	const Decision d = vk < 256 && g_downSeen[vk] ? g_down[vk] : Decide(static_cast<unsigned short>(vk), CurrentMods());
+	if (d.act == kSwallow) return false;
+	const unsigned target = d.act == kTranslate ? d.target : vk;
+	return target == VK_F4 || target == VK_OEM_2 || target == VK_OEM_PERIOD;
+}
+
 bool ControlsModKeyPressed(int id, unsigned vk)
 {
 	if (id < kModKeyPanel || id > kModKeyPerfCapture) return false;

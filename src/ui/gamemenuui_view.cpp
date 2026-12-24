@@ -594,16 +594,16 @@ int EndTableHeight(const View &v)
 	return h;
 }
 
-void PaintUnitCount(Painter &p, const endstats::Row &row, int y)
+void PaintMvpScore(Painter &p, const endstats::Row &row, int y)
 {
 	constexpr int size = 44;
 	if (row.portrait) PaintEndPortrait(p, *row.portrait, kEndPad, y + 4, size);
 	else p.Fill(kEndPad, y + 4, size, size, pal::well);
-	const std::string count = row.mostUsedCount ? std::to_string(row.mostUsedCount) : "—";
-	SelectObject(p.dc, BrandFont(BrandFace::Display, count.size() > 3 ? 23 : 29, p.s));
-	// A one-pixel shadow on each side keeps the count legible over both armour and sky.
+	const std::string score = endstats::MvpNumber(row);
+	SelectObject(p.dc, BrandFont(BrandFace::Display, !LoadBrandFonts() && score.size() == 3 ? 22 : 29, p.s));
+	// A one-pixel shadow on each side keeps the score legible over both armour and sky.
 	const RECT rect = p.R(kEndPad, y + 4, size, size);
-	const std::wstring text = W(count);
+	const std::wstring text = W(score);
 	for (int offset : {-1, 1, 0}) {
 		RECT at = rect;
 		OffsetRect(&at, offset, offset);
@@ -643,9 +643,9 @@ void PaintEndTable(Painter &p, const View &v)
 	PaintEndControls(p, v);
 
 	const std::string labels[] = {Tr("Player"), Tr("K / D"), Tr("Ratio"), Tr("Damage\ndealt"),
-		Tr("Structures\ncaptured"), Tr("Highest\nlevel"), Tr("Gold\nused"), Tr("Food\nused")};
+		LoadBrandFonts() ? Tr("Structures\ncaptured") : Tr("Captures"), Tr("Highest\nlevel"), Tr("Gold\nused"), Tr("Food\nused")};
 	static_assert(std::size(labels) == std::size(kEndWidths));
-	SelectObject(p.dc, BrandFont(BrandFace::Display, 19, p.s));
+	SelectObject(p.dc, BrandFont(BrandFace::Display, LoadBrandFonts() ? 19 : 16, p.s));
 	int x = kEndPad;
 	for (int col = 0; col < 8; ++col) {
 		const int w = kEndWidths[col];
@@ -670,8 +670,8 @@ void PaintEndTable(Painter &p, const View &v)
 		const auto ink = [&](Column col) { return Leads(rows, row, col) ? kLead : kWhite; };
 		const auto value = [&](Column col) { return Grouped(static_cast<int>(Value(row, col))); };
 		const COLORREF color = ColorOf(row.player);
-		PaintUnitCount(p, row, y);
-		if (!row.mostUsedUnit.empty() && p.Hover(kEndPad, y, 48, kEndRowH, v.mouseX, v.mouseY)) {
+		PaintMvpScore(p, row, y);
+		if (p.Hover(kEndPad, y, 48, kEndRowH, v.mouseX, v.mouseY)) {
 			hovered = &row;
 			tipY = y;
 		}
@@ -705,9 +705,16 @@ void PaintEndTable(Painter &p, const View &v)
 		rule();
 	}
 	if (hovered) {
+		const int points = hovered->mvpHundredths;
+		const std::string score = points < 0 ? "—" : TrFmt("%s.%s", {std::to_string(points / 100),
+			std::to_string(100 + points % 100).substr(1)});
+		std::vector<TipLine> lines;
+		if (!hovered->mostUsedUnit.empty())
+			lines.push_back({Tr("Most used unit") + "  ·  " + hovered->mostUsedUnit + "  × " + std::to_string(hovered->mostUsedCount)});
 		p.raw = true;
-		PaintTipBox(p, kEndPad + 50, tipY, 0, Tr("Most used unit"), kWhite,
-			{{hovered->mostUsedUnit + "  × " + std::to_string(hovered->mostUsedCount)}}, kEndW, EndTableHeight(v));
+		const std::string title = Tr("MVP score") + "  ·  " + score;
+		const int above = tipY - TipBoxSize(p, title, lines).cy - 3;
+		PaintTipBox(p, kEndPad, above >= 4 ? above : tipY + kEndRowH + 3, kEndRowH + 6, title, kWhite, lines, kEndW, EndTableHeight(v));
 		p.raw = false;
 	}
 }

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 
+#include "core/endformat.h"
 #include "core/log.h"
 #ifdef IMPERIVM_STEAM_LEAGUE
 #include "core/leaguepalette.h"
@@ -85,6 +86,7 @@ struct Config {
 #endif
 	uint32_t allyRgb[3] = {0x0000ff, 0xffff00, 0xff0000};
 	bool pauseInBackground = false;
+	EndFormat endFormat = EndFormat::Table;
 	// [Game] RespawnTimers: the time until the item sites seen have their item back (game/respawnsites.h).
 	bool respawnTimers = true;
 	// [Map] ZoomExtras: the icons of the groups 6 to 0 on the bar (game/quickicons.h).
