@@ -41,6 +41,19 @@ bool Session::Start(const Room &room, unsigned tick, uint64_t now)
 	costs_[room.local] = room.costs;
 	last_ = progress_ = now;
 	Packet hello;
+	if (room.teams) {
+		hello.kind = Kind::TeamReady;
+		hello.teams = room.teams;
+		hello.teamSide = room.teamSide;
+		hello.waitUsed = room.waitUsed;
+		hello.waitLeftMs = room.waitLeftMs;
+		for (unsigned i = 0; i < kSeats; ++i) {
+			if (!room.waitLeftMs[i]) continue;
+			waiting_ |= 1u << i;
+			const auto left = room.waitLeftMs[i];
+			waitUntil_[i] = now + (room.reloadElapsed >= left ? 0 : left - room.reloadElapsed);
+		}
+	}
 	if (!CreateKey(hello.publicKey)) return Fail("cannot create match key");
 	publicKeys_[room.local] = hello.publicKey;
 	hello.roster = room.roster;
@@ -134,6 +147,9 @@ bool Session::Exclude(const Packet &p)
 	if (room_.local == Coordinator() && !queue_.Reduce(p.remaining)) return Fail("cannot reduce turn queue");
 	excluded_ |= dropped;
 	mask_ = p.remaining;
+	// The coordinator executes this frame immediately. A guest may still
+	// have older frames queued when the exclusion changes the winning side.
+	exclusionTick_ = p.next;
 	if (Removed()) {
 		LeaveLocally();
 		return true;
@@ -190,6 +206,8 @@ std::vector<std::string> Session::TakeOutput()
 
 void Session::ResumeAfterReloadCancel(uint64_t now)
 {
+	teamSave_ = -1;
+	waitStalledSince_ = 0;
 	if (!running_ || Removed() || LastPlayer() || !error_.empty() || now < last_) return;
 	// The reload wait counts toward neither the turn clock nor the grace
 	// period for a departure that Steam must still confirm.
@@ -200,6 +218,17 @@ void Session::ResumeAfterReloadCancel(uint64_t now)
 bool Session::AdvanceClock(uint64_t now)
 {
 	if (now < last_) return Fail("local clock moved backwards");
+	if (WaitMask() && !Migrating()) {
+		// Only the owner can release the pause. A missing first state
+		// after a reload must not keep everyone at zero indefinitely.
+		bool counting = false;
+		for (unsigned i = 0; i < kSeats; ++i) counting |= WaitLeftMs(i, now) != 0;
+		if (counting || teamSave_ >= 0) waitStalledSince_ = 0;
+		else if (!waitStalledSince_) waitStalledSince_ = now;
+		else if (now - waitStalledSince_ > kActiveTimeoutMs) return Fail("team wait timeout");
+		last_ = progress_ = now;
+		return true;
+	}
 	// A guest can stall immediately after agreement, before applying
 	// even the first frame. Its timeout must outlive the 128-turn window.
 	const bool active = running_ && !Migrating() && (room_.local != Coordinator() || receiver_.Next() > first_);
@@ -265,8 +294,10 @@ bool Session::Accept(Packet p, uint64_t now)
 		if (origin != p.seat && (!(ready_ & (1u << origin)) || !Verify(AbortProof(p.abort)))) return true;
 		return Stop(std::move(p.abort), p.seat);
 	}
-	if (p.kind == Kind::Ready) {
-		if ((ready_ & bit) || p.roster != room_.roster || p.owner != room_.host) return Fail("inconsistent seat map or owner");
+	if (p.kind == Kind::Ready || p.kind == Kind::TeamReady) {
+		if ((ready_ & bit) || p.roster != room_.roster || p.owner != room_.host || p.teams != room_.teams ||
+			p.teamSide != room_.teamSide || p.waitUsed != room_.waitUsed || p.waitLeftMs != room_.waitLeftMs)
+			return Fail("inconsistent seat map or owner");
 		costs_[p.seat] = p.costs;
 		publicKeys_[p.seat] = p.publicKey;
 		ready_ |= bit;
@@ -288,7 +319,11 @@ bool Session::Accept(Packet p, uint64_t now)
 		return Exclude(p);
 	case Kind::Freeze:
 	case Kind::Resume:
+	case Kind::TeamResume:
 		return Marker(p, now);
+	case Kind::TeamExpiry:
+	case Kind::TeamSave:
+		return TeamControl(p, now);
 	case Kind::Replay:
 		return Replay(std::move(p));
 	case Kind::Input: {
@@ -328,12 +363,13 @@ bool Session::Accept(Packet p, uint64_t now)
 
 bool Session::HasInputCredit() const
 {
-	return running_ && !LastPlayer() && !Migrating() && !WaitingForDeparture() && error_.empty() && inputs_[room_.local].size() < kInputCredit;
+	return running_ && !LastPlayer() && !Migrating() && !WaitMask() && !WaitingForDeparture() &&
+		error_.empty() && inputs_[room_.local].size() < kInputCredit;
 }
 
 bool Session::Submit(Input input, uint64_t now)
 {
-	if (!running_ || LastPlayer() || Migrating() || nextState_[room_.local] == first_ || !error_.empty() || !AdvanceClock(now) || Removed()) return false;
+	if (!running_ || LastPlayer() || Migrating() || WaitMask() || nextState_[room_.local] == first_ || !error_.empty() || !AdvanceClock(now) || Removed()) return false;
 	Packet p;
 	p.seat = room_.local;
 	p.kind = Kind::Input;
@@ -361,7 +397,13 @@ bool Session::Next(uint64_t now, Frame &frame)
 {
 	if (!Started() || Removed() || LastPlayer() || !error_.empty() || !AdvanceClock(now) || !running_) return false;
 	if (inTick_) return Fail("missing local state");
-	if (Migrating() && !Migrate(now)) return false;
+	if (Migrating()) {
+		if (!Migrate(now)) return false;
+		// Let the game resolve an abandoned side on the agreed checkpoint
+		// before publishing the next frame, even on a repeated departure.
+		if (room_.teams && !Migrating()) return false;
+	}
+	if (!Migrating() && WaitMask()) return false;
 	// A peer may need to reach a disputed tick to cast its own vote.
 	// Once isolated, the normal Steam departure drives the handoff,
 	// including replay and a new election if the coordinator was defeated.
@@ -506,7 +548,7 @@ bool Session::Record(const SyncSnapshot &state, unsigned defeated)
 	p.kind = Kind::State;
 	p.state = state;
 	p.state.mask = StateMask();
-	p.defeated = defeated & mask_;
+	p.defeated = lastDefeated_ = defeated & mask_;
 	return CheckState(room_.local, p.state, p.defeated) && Broadcast(std::move(p));
 }
 }

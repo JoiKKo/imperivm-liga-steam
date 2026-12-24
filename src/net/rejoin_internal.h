@@ -296,6 +296,7 @@ bool LoadSettings(const std::string &vfsPath, int slot);
 enum ReloadPhase { kRNone, kRWaitData, kRWaitSlot, kRWaitGo, kRWaitAcks, kRQuit, kRStart, kRLoading };
 struct ReloadState {
 	turns::ReturnRoster turns;
+	uint64_t receivedAt = 0;
 	int phase = kRNone;
 	uint64_t from = 0;
 	std::string returning;
@@ -342,6 +343,7 @@ struct RejoinSession {
 	DWORD saveAskedAt = 0;
 	std::string savePath;
 	uint64_t lobby = 0;
+	uint64_t invitedMatch = 0;
 	bool saveDone = false;
 	bool pendingLoad = false;
 	bool filterHost = false;
@@ -370,6 +372,11 @@ uint64_t TurnFreezeHost();
 bool TurnCanFreeze(const void *cmd, int slot);
 bool TurnReloadMatches(const ReloadState &reload);
 turns::ReturnStatus TurnReturnStatus(uint64_t peer, int slot);
+bool TurnDuelWaiting();
+bool TurnWaitWantsWake();
+bool TurnTeamWaiting();
+bool TurnDuelExpired();
+bool TurnBeginPausedReload(uint64_t peer, int slot);
 bool TurnPrepareReload(turns::ReturnRoster &roster);
 void TurnResumeAfterFreeze();
 bool TurnBeforeAdvance(char *transport);

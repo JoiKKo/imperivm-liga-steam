@@ -40,6 +40,98 @@ void Session::Remember(const Frame &frame)
 	history_.push_back(frame);
 }
 
+void Session::WaitForDepartures(unsigned dropped, unsigned defeated, uint64_t now)
+{
+	exclusionTick_ = 0;
+	waitStalledSince_ = 0;
+	if (teamFinished_) return;
+	const unsigned fresh = dropped & room_.teams & ~(room_.waitUsed | defeated | excluded_ | desynced_);
+	for (unsigned i = 0; i < kSeats; ++i) {
+		if (fresh & (1u << i)) waitUntil_[i] = now + kTeamWaitMs;
+	}
+	waiting_ |= fresh;
+	room_.waitUsed |= fresh;
+	teamSave_ = -1;
+}
+
+void Session::TeamFinished()
+{
+	teamFinished_ = true;
+	waiting_ = 0;
+	teamSave_ = -1;
+}
+
+unsigned Session::WaitLeftMs(unsigned seat, uint64_t now) const
+{
+	if (seat >= kSeats || !(waiting_ & (1u << seat)) || now >= waitUntil_[seat]) return 0;
+	return static_cast<unsigned>(std::min<uint64_t>(waitUntil_[seat] - now, kTeamWaitMs));
+}
+
+bool Session::OwnsWait() const
+{
+	if (!WaitMask() || room_.host != room_.local || teamSave_ >= 0 || inTick_ || move_.frozen || Removed()) return false;
+	// A second reservation may survive a shared load. Neither expiry nor
+	// the next save can overtake a peer's first native-to-coordinated step.
+	for (unsigned i = 0; i < kSeats; ++i) {
+		if ((mask_ & (1u << i)) && nextState_[i] == first_) return false;
+	}
+	return true;
+}
+
+bool Session::PollTeamWait(uint64_t now)
+{
+	if (!OwnsWait()) return true;
+	if (!error_.empty() || now < last_) return false;
+	unsigned keep = waiting_;
+	for (unsigned i = 0; i < kSeats; ++i) {
+		if (!WaitLeftMs(i, now)) keep &= ~(1u << i);
+	}
+	if (keep == waiting_) return true;
+	if (!LastPlayer()) {
+		Packet p;
+		p.kind = Kind::TeamExpiry;
+		p.next = receiver_.Next();
+		p.waiting = keep;
+		if (!Broadcast(p)) return false;
+	}
+	waiting_ = keep;
+	last_ = progress_ = now;
+	return true;
+}
+
+bool Session::RequestTeamSave(unsigned slot, uint64_t now)
+{
+	if (!OwnsWait() || (!LastPlayer() && observed_) || slot >= kSeats || !(room_.teams & ~mask_ & ~excluded_ & (1u << slot)) ||
+		!PollTeamWait(now) || !WaitMask()) return false;
+	if (!LastPlayer()) {
+		Packet p;
+		p.kind = Kind::TeamSave;
+		p.next = receiver_.Next();
+		p.saveSlot = slot;
+		if (!Broadcast(p)) return false;
+	}
+	teamSave_ = static_cast<int>(slot);
+	return true;
+}
+
+bool Session::TeamControl(const Packet &p, uint64_t now)
+{
+	if (teamFinished_) return true;
+	if (!room_.teams || p.seat != room_.host || !waiting_ || p.next != receiver_.Next())
+		return Fail("invalid team wait");
+	if (p.kind == Kind::TeamExpiry) {
+		if (p.waiting & ~waiting_) return Fail("invalid team expiry");
+		waiting_ = p.waiting;
+		progress_ = now;
+		return true;
+	}
+	if (move_.frozen || observed_) return true;
+	if (!(room_.teams & ~mask_ & ~excluded_ & (1u << p.saveSlot)) || teamSave_ >= 0)
+		return Fail("invalid team save");
+	teamSave_ = static_cast<int>(p.saveSlot);
+	return true;
+}
+
 bool Session::Observe(unsigned mask, unsigned owner, uint64_t now)
 {
 	if (Removed() || LastPlayer()) return true;
@@ -82,6 +174,7 @@ bool Session::Observe(unsigned mask, unsigned owner, uint64_t now)
 	// A confirmed departure of the last peer can also interrupt a handoff.
 	// No peer remains to exchange Freeze/Resume or to accept another turn.
 	if (alone) {
+		WaitForDepartures(mask_ & ~local, lastDefeated_, now);
 		lastPlayer_ = true;
 		running_ = false;
 		mask_ = local;
@@ -141,11 +234,14 @@ bool Session::Marker(const Packet &p, uint64_t now)
 		m.frozen |= bit;
 		m.at[p.seat] = p.next;
 	} else {
+		if ((p.kind == Kind::TeamResume) != (room_.teams != 0) || (p.waiting & ~room_.waitUsed))
+			return Fail("inconsistent team wait");
 		if (p.remaining != m.remaining || m.votes[p.seat] != m.remaining || p.owner != m.owner)
 			return Fail("migration disagreement");
 		if (!(m.frozen & bit) || (m.resumed & bit) || (m.resumed && (m.end != p.next || m.digest != p.history)))
 			return Fail("migration history mismatch");
 		m.resumed |= bit;
+		m.waiting[p.seat] = p.waiting;
 		m.end = p.next;
 		m.digest = p.history;
 	}
@@ -213,7 +309,8 @@ bool Session::Migrate(uint64_t now)
 	if (receiver_.Next() < m.target) return !frames_.empty();
 	if (!(m.resumed & (1u << room_.local))) {
 		Packet p;
-		p.kind = Kind::Resume;
+		p.kind = room_.teams ? Kind::TeamResume : Kind::Resume;
+		p.waiting = waiting_;
 		p.seat = room_.local;
 		p.remaining = m.remaining;
 		p.owner = m.owner;
@@ -234,6 +331,12 @@ bool Session::FinishMigration(uint64_t now, unsigned present)
 	if (!checks_.empty() && checks_.begin()->first < m.target) return Fail("incomplete migration state");
 	checks_.clear();
 	if (!receiver_.Reduce(m.remaining)) return Fail("invalid resumed roster");
+	// If the old owner left halfway through an expiry broadcast, a
+	// survivor's receipt retires the wait at the common checkpoint.
+	for (unsigned i = 0; i < kSeats; ++i) {
+		if (present & (1u << i)) waiting_ &= m.waiting[i];
+	}
+	WaitForDepartures(mask_ & ~m.remaining, previousDefeats_.Agreed(present), now);
 	wireMask_ = mask_ = ready_ = confirmed_ = m.remaining;
 	room_.host = m.owner;
 	election_ = m.election;

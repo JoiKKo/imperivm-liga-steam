@@ -230,6 +230,10 @@ void __fastcall HookSurrender(void *cmd)
 	if (!demo) {
 		const std::string name = PlayerName(index);
 		LogI("match", "online game: player %d (%s) surrenders", index, name.c_str());
+#if IMPERIVM_COORDINATED_TURNS
+		RejoinDuelSurrendered(index);
+		RejoinTeamSurrendered(index);
+#endif
 		LeagueMatchSurrendered(index);
 		ConsoleMessage((name.empty() ? std::string("A player") : name) + Tr(" has surrendered."));
 	}
@@ -286,6 +290,10 @@ void __cdecl HookCreateAI(int player, char *profile, short difficulty)
 	// A live broadcast is the replay of a game played with this rule, so its drops must not bring the AI either, or
 	// the spectator's copy drifts from the game. Saved replays keep the game's behaviour: they may come from without the mod.
 	const bool demo = reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)() != 0;
+#if IMPERIVM_COORDINATED_TURNS
+	// A menu quit must leave the army available during a reconnect pause.
+	if (g_inQuit > 0 && (demo ? SpectatorReservesArmy() : RejoinActiveDuel() || RejoinActiveTeams())) return;
+#endif
 	// Under the drop rules the AI plays for whoever drops, and for whoever quits only with a partner to play beside (a 2v2): a 1v1's quitter
 	// has lost. The partner is read from the game's state, the same on every computer and in the broadcast.
 	const bool rules = (g_inSplit > 0 || g_inQuit > 0) && TeamRules(demo);
@@ -358,22 +366,35 @@ bool NetDropHooksReady()
 	return g_hooksReady;
 }
 
-void NetDropLastPlayerVictory(void *expectedGame, unsigned local)
+namespace {
+bool DeclareDepartureVictory(void *expectedGame, unsigned winner, bool lastPlayer)
 {
 	auto game = *reinterpret_cast<char **>(addr::kGame);
 	const auto settings = *reinterpret_cast<const char *const *>(addr::kGameSettings);
 	if (!game || game != expectedGame || !GameIsMultiplayer() || !*reinterpret_cast<void **>(addr::kMap) ||
 		TeamRules(false) || RejoinDesyncReported() || reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)() ||
-		!turns::CanWinByDeparture(game, settings, local)) {
-		LogI("match", "coordinated turns: last seat %u has no active match to win, keeping the result", local);
-		return;
+		!(lastPlayer ? turns::CanWinByDeparture(game, settings, winner) : turns::CanWinTeam(game, settings, winner))) {
+		LogI("match", "coordinated turns: seat %u has no active match to win, keeping the result", winner);
+		return false;
 	}
 	// CVXBasicGame::OnPlayerGameOver with defeat = 0 declares team victory
 	// and opens the game's result screen. It also finalizes the statistics.
-	int who = static_cast<int>(local);
+	int who = static_cast<int>(winner);
 	void **vt = *reinterpret_cast<void ***>(game);
-	LogI("match", "coordinated turns: all other players left, declaring victory for seat %u", local);
+	LogI("match", "coordinated turns: no opponents remaining, declaring victory for seat %u", winner);
 	reinterpret_cast<void(__fastcall *)(void *, void *, int *, int)>(vt[0x48 / 4])(game, nullptr, &who, 0);
+	return true;
+}
+}
+
+void NetDropLastPlayerVictory(void *expectedGame, unsigned local)
+{
+	DeclareDepartureVictory(expectedGame, local, true);
+}
+
+bool NetDropTeamVictory(void *expectedGame, unsigned winner)
+{
+	return DeclareDepartureVictory(expectedGame, winner, false);
 }
 
 void NetDropReset()

@@ -40,6 +40,13 @@ bool ValidBatch(const Input &b, unsigned mask)
 bool ValidBody(const Packet &p)
 {
 	switch (p.kind) {
+	case Kind::TeamReady:
+		if (!p.teamSide || p.teamSide == p.teams || p.teams >= (1u << kSeats) || ((p.mask | p.waitUsed | p.teamSide) & ~p.teams))
+			return false;
+		for (unsigned i = 0; i < kSeats; ++i) {
+			if (p.waitLeftMs[i] > kTeamWaitMs || (p.waitLeftMs[i] && !Active(p.waitUsed & ~p.mask, i))) return false;
+		}
+		[[fallthrough]];
 	case Kind::Ready:
 		if (!Active(p.mask, p.owner)) return false;
 		for (unsigned i = 0; i < kSeats; ++i) {
@@ -56,6 +63,13 @@ bool ValidBody(const Packet &p)
 	case Kind::Exclude:
 		return p.remaining != p.mask && (p.remaining & p.mask) == p.remaining && Active(p.remaining, p.seat) &&
 			p.next < INT_MAX && p.oldest && p.oldest < p.next && p.next - p.oldest == kWindow;
+	case Kind::TeamExpiry:
+		return p.next && p.next < INT_MAX && p.waiting < (1u << kSeats) && !(p.waiting & p.mask);
+	case Kind::TeamSave:
+		return p.next && p.next < INT_MAX && p.saveSlot < kSeats && !Active(p.mask, p.saveSlot);
+	case Kind::TeamResume:
+		if (p.waiting >= (1u << kSeats) || (p.waiting & p.mask)) return false;
+		[[fallthrough]];
 	case Kind::Freeze:
 	case Kind::Resume:
 		return p.remaining != p.mask && (p.remaining & p.mask) == p.remaining && (p.remaining & (p.remaining - 1)) &&
@@ -146,6 +160,12 @@ std::string Encode(const Packet &p)
 	Put(out, p.lobby, 8);
 	Put(out, p.match, 8);
 	switch (p.kind) {
+	case Kind::TeamReady:
+		Put(out, p.teams, 1);
+		Put(out, p.teamSide, 1);
+		Put(out, p.waitUsed, 1);
+		for (unsigned left : p.waitLeftMs) Put(out, left, 4);
+		[[fallthrough]];
 	case Kind::Ready:
 		for (uint64_t id : p.roster) Put(out, id, 8);
 		Put(out, p.owner, 1);
@@ -160,6 +180,14 @@ std::string Encode(const Packet &p)
 		Put(out, p.next, 4);
 		Put(out, p.oldest, 4);
 		break;
+	case Kind::TeamExpiry:
+	case Kind::TeamSave:
+		Put(out, p.next, 4);
+		Put(out, p.kind == Kind::TeamExpiry ? p.waiting : p.saveSlot, 1);
+		break;
+	case Kind::TeamResume:
+		Put(out, p.waiting, 1);
+		[[fallthrough]];
 	case Kind::Freeze:
 	case Kind::Resume:
 		Put(out, p.remaining, 1);
@@ -210,6 +238,12 @@ bool Decode(const std::string &wire, Packet &packet)
 	p.match = in.Get(8);
 	if (!ValidHeader(p)) return false;
 	switch (p.kind) {
+	case Kind::TeamReady:
+		p.teams = in.Number(1);
+		p.teamSide = in.Number(1);
+		p.waitUsed = in.Number(1);
+		for (auto &left : p.waitLeftMs) left = in.Number(4);
+		[[fallthrough]];
 	case Kind::Ready:
 		for (auto &id : p.roster) id = in.Get(8);
 		p.owner = in.Number(1);
@@ -224,6 +258,15 @@ bool Decode(const std::string &wire, Packet &packet)
 		p.next = in.Number(4);
 		p.oldest = in.Number(4);
 		break;
+	case Kind::TeamExpiry:
+	case Kind::TeamSave:
+		p.next = in.Number(4);
+		if (p.kind == Kind::TeamExpiry) p.waiting = in.Number(1);
+		else p.saveSlot = in.Number(1);
+		break;
+	case Kind::TeamResume:
+		p.waiting = in.Number(1);
+		[[fallthrough]];
 	case Kind::Freeze:
 	case Kind::Resume:
 		p.remaining = in.Number(1);

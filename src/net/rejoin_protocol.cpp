@@ -70,6 +70,7 @@ namespace rejoin_impl {
 void HostCancel(const std::string &why)
 {
 	LogW("rejoin", "cancelled (%s)", why.c_str());
+	if (g_session.phase == kHWaitJoin && g_session.invitedMatch) SteamRejoinClose(g_session.lobby, g_session.invitedMatch);
 	if (g_session.phase == kHWaitFreeze && !g_session.frozen) g_session.ignoreFreezeUntil = GetTickCount() + 120000;
 	// Before the stop command there is nothing for the others to cancel.
 	// A premature cancel would make them ignore the next valid stop.
@@ -86,17 +87,35 @@ void HostCancel(const std::string &why)
 
 void HostOnRequest(uint64_t peer, int number)
 {
+	bool duel = false, pausedReturn = false, invite = false;
+#if IMPERIVM_COORDINATED_TURNS
+	if (TurnControlsTransport()) {
+		duel = TurnDuelWaiting();
+		pausedReturn = duel || TurnTeamWaiting();
+		invite = duel || RejoinActiveTeams();
+		if (TurnDuelExpired()) return HostDeny(peer, "The game has ended");
+	}
+#endif
+	bool retry = false;
 	if (g_session.role == kHost && peer == g_session.peer) {
-		if (g_session.phase == kHWaitJoin) return;
-		LogI("rejoin", "%llu asks to join again (their game closed halfway); starting over",
-			static_cast<unsigned long long>(peer));
-		Unfreeze();
-		ResetRole();
+		if (g_session.phase == kHWaitJoin) {
+			if (!invite || SlotOfNumber(number) != g_session.slot) return;
+			retry = true;
+		}
+		else {
+			// A delayed retry must not interrupt a save in progress.
+			if (invite) return;
+			LogI("rejoin", "%llu asks to join again (their game closed halfway); starting over",
+				static_cast<unsigned long long>(peer));
+			Unfreeze();
+			ResetRole();
+		}
 	}
 	if (g_session.role == kBack) return HostDeny(peer, std::string(kDenyOut) + "is not in the game either");
-	if (g_session.role != kNoRole || g_reload.phase != kRNone) return HostDeny(peer, std::string(kDenyBusy) + "another player is already rejoining");
+	if ((!retry && g_session.role != kNoRole) || g_reload.phase != kRNone) return HostDeny(peer, std::string(kDenyBusy) + "another player is already rejoining");
 	if (!InOnlineGame()) return HostDeny(peer, std::string(kDenyOut) + "the host is no longer in that game");
 	const OnlineRoom room = SteamCurrentRoom();
+	if (invite && !room.info.playing) return HostDeny(peer, "The game has ended");
 	if (!room.owner) {
 		for (const OnlineMember &m : room.members) {
 			if (!m.owner || m.me || m.id == peer) continue;
@@ -108,7 +127,7 @@ void HostOnRequest(uint64_t peer, int number)
 		return HostDeny(peer, std::string(kDenyOut) + "the host is no longer in that game");
 	}
 	void *game = Game();
-	if (reinterpret_cast<IntThis_t>(Vt(game)[kSlotIsPaused])(game)) {
+	if (!pausedReturn && reinterpret_cast<IntThis_t>(Vt(game)[kSlotIsPaused])(game)) {
 		return HostDeny(peer, "the game is paused; ask them to resume it and try again");
 	}
 	char *t = Transport();
@@ -186,9 +205,16 @@ void HostOnRequest(uint64_t peer, int number)
 	g_session.phase = kHWaitJoin;
 	g_session.peer = peer;
 	g_session.slot = slot;
-	g_session.deadline = GetTickCount() + 60000;
-	SteamRejoinAllow(peer);
-	SteamRejoinSend(peer, kRjAccept, std::to_string(SteamRejoinLobby()));
+	// A duel uses the fixed departure deadline, including retries.
+	if (!retry) g_session.deadline = duel ? 0 : GetTickCount() + 60000;
+	g_session.lobby = room.id;
+	g_session.invitedMatch = invite ? room.info.startedMs : 0;
+	if (!retry) SteamRejoinAllow(peer);
+	// Scope the owner's invitation to this running match. A restart loses
+	// the local password, but the original player's seat is still reserved.
+	auto invitation = std::to_string(room.id);
+	if (invite) invitation += "|" + std::to_string(g_session.invitedMatch);
+	SteamRejoinSend(peer, kRjAccept, invitation);
 	LogI("rejoin", "%llu returns to slot %d (127.77.0.%d)", static_cast<unsigned long long>(peer), slot, number);
 }
 }
@@ -283,20 +309,27 @@ void HostTick()
 		}
 	}
 	if (g_session.phase == kHWaitJoin) {
-		for (const OnlineMember &m : SteamCurrentRoom().members) {
+		const auto room = SteamCurrentRoom();
+		for (const OnlineMember &m : room.members) {
 			if (m.id != g_session.peer || !m.number) continue;
+			bool frozen = false;
 #if IMPERIVM_COORDINATED_TURNS
 			if (g_session.coordinated) {
+				if (TurnDuelExpired()) return HostCancel("The game has ended");
 				const auto status = TurnReturnStatus(m.id, g_session.slot);
 				if (status == turns::ReturnStatus::Wait) return;
 				if (!TurnControlsTransport() || status != turns::ReturnStatus::Allow || SlotOfNumber(m.number) != g_session.slot)
 					return HostCancel("your spot in the game could not be found");
+				if (TurnDuelWaiting() || TurnTeamWaiting()) {
+					if (!room.owner || !room.info.playing || m.owner || m.me || !TurnBeginPausedReload(m.id, g_session.slot))
+						return HostCancel("your spot in the game could not be found");
+					frozen = true;
+				}
 			}
 #endif
 			g_session.ignoreFreezeUntil = 0;
 			g_session.peerName = m.name;
-			// The freeze is a command of the game: it only runs while the game does.
-			if (!QueueFreezeCommand(g_session.slot)) return HostCancel("could not pause the game");
+			if (!frozen && !QueueFreezeCommand(g_session.slot)) return HostCancel("could not pause the game");
 			g_session.phase = kHWaitFreeze;
 			g_session.deadline = GetTickCount() + 30000;
 			LogI("rejoin", "%s is in the room; pausing the game", m.name.c_str());
@@ -460,7 +493,7 @@ void BackTick()
 			g_session.joinRetryAt = 0;
 			LogI("rejoin", "trying again to enter the room (attempt %d)", g_session.joinTries + 1);
 			SetStatus(Tr("Joining the room of ") + g_session.peerName + "... (attempt " + std::to_string(g_session.joinTries + 1) + ")");
-			SteamRejoinJoin(g_session.lobby);
+			SteamRejoinJoin(g_session.lobby, g_session.peer, g_session.invitedMatch);
 		}
 	}
 	if (g_session.phase == kBWaitData && g_session.saveDone) {

@@ -115,9 +115,19 @@ Hay 30 segundos para aceptar. Tras la aceptación, el anfitrión dispone de hast
 
 Los **turnos coordinados** vienen activados en cada sala normal nueva de Steam, ya sea pública, con contraseña o solo para amigos. El anfitrión puede desactivarlos en **Juego → Turnos coordinados** antes de pulsar **Listo**. Si cambia, los invitados deben confirmar de nuevo y el inicio espera a que todos reciban el ajuste. Se necesitan al menos dos jugadores humanos y la misma compilación. Al comenzar, buscad el aviso «Turnos coordinados activos». El creador conserva la sala y el juego elige quién organiza las órdenes cada 120 ms.
 
-Las órdenes tardías pasan al siguiente turno disponible. Si un invitado se retrasa, su equipo intenta recuperar el ritmo sin saltarse turnos. Si sigue con 128 turnos pendientes de confirmar al publicar el siguiente, queda fuera de esa partida y no puede volver a entrar. El límite se mide en turnos pendientes. Un bloqueo del coordinador todavía puede afectar a todo el grupo.
+Las órdenes tardías pasan al siguiente turno disponible. Si un invitado se retrasa, su equipo intenta recuperar el ritmo sin saltarse turnos. Si sigue con 128 turnos pendientes de confirmar al publicar el siguiente, queda fuera. En las partidas con más de dos jugadores no puede volver a entrar. Un bloqueo del coordinador todavía puede afectar a todo el grupo.
 
-La pausa y la reanudación se aplican en el mismo turno para todos. Si durante una partida con turnos coordinados Steam confirma que solo queda un jugador y sigue en juego, recibe la victoria. Si la partida ya tenía resultado, se conserva.
+En un **1 contra 1 entre dos personas**, una vez activos los turnos coordinados, la partida se detiene cuando Steam confirma la salida de uno de los dos. El rival ve una cuenta atrás de **2 minutos** de tiempo real. Esto también se aplica si se cierra el juego del anfitrión o la partida estaba en pausa.
+
+Vuelve a abrir el juego con la misma cuenta de Steam y acepta volver a la partida. Debes entrar en la sala antes de que el contador llegue a cero. Si lo consigues, ambos cargaréis el mismo guardado y recuperarás tu ejército. La carga puede terminar después del plazo. Si se cancela antes de confirmar la carga, puedes volver a intentarlo con el tiempo que quede.
+
+La rendición confirmada en un duelo da la victoria al rival sin esperar. Si vence el plazo sin que hayas vuelto, gana quien se quedó.
+
+En **2 contra 2, 3 contra 3 y 4 contra 4** con dos equipos formados solo por personas, la primera desconexión de cada jugador que sigue en juego pausa la partida hasta **2 minutos**. Cada nombre aparece con su propio contador. Si otra persona se desconecta, su plazo empieza al confirmarse su salida y los dos contadores siguen corriendo. Cambiar de anfitrión o recargar para que alguien vuelva conserva las pausas usadas y el tiempo pendiente.
+
+Si quedan jugadores activos en ambos equipos, la partida sigue en cuanto se resuelven las esperas. Si un equipo se queda sin jugadores activos y sin nadie que pueda regresar dentro del plazo, gana el rival. Un jugador derrotado o rendido no genera una pausa. Quien ya gastó su pausa puede pedir volver mientras siga en juego y la partida continúe. La recarga compartida sigue siendo necesaria para recuperar el ejército.
+
+En los demás formatos con turnos coordinados se conserva la victoria del último jugador activo cuando Steam confirma que está solo. Un resultado ya decidido nunca se sustituye.
 
 Si se cancelan los turnos, el ZIP del informe incluye `rejoin/turns.txt`. Comprobad la fecha de inicio de la partida. El archivo guarda la última cancelación, el motivo, el turno y el asiento que la detectó (`Origin`). El jugador que retransmite el aviso (`Sender`) puede ser otro. Los asientos se numeran desde cero.
 

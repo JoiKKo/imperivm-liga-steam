@@ -13,6 +13,8 @@ bool SpectatorSaveWarReplay(uint64_t lobby, int64_t startedAtMs, std::string &di
 
 bool SpectatorWatching();
 bool SpectatorViewing();
+// Game thread only. Replay a menu departure using the broadcaster's rule.
+bool SpectatorReservesArmy();
 bool SpectatorCovering();
 std::string SpectatorStatusText();
 int SpectatorProgress();

@@ -72,6 +72,16 @@ inline bool EligibleRoom(const OnlineRoom &room)
 	return room.info.coordinatedTurns && !RoomExclusion(room);
 }
 
+// An acceptance from the current Steam owner is an invitation for the
+// returning Steam account, limited to its reserved seat in this match.
+inline bool ReturnInvitation(const OnlineLobby &info, uint64_t sender, uint64_t match, uint64_t owner)
+{
+	return sender && match && sender == owner && sender == info.owner && info.playing && info.startedMs > 0 &&
+		static_cast<uint64_t>(info.startedMs) == match && info.myNumber > 0 && !info.kickedMe &&
+		!info.spectate && !info.specOnly && info.coordinatedTurns &&
+		!GameExclusion(info.visibility, !info.leagueTag.empty() || info.dropAi, info.mode, !info.saveName.empty());
+}
+
 inline bool Membership(const OnlineRoom &online, const Room &room, uint64_t me, unsigned &mask, unsigned &owner)
 {
 	if (!EligibleRoom(online) || !online.info.playing || online.id != room.lobby ||

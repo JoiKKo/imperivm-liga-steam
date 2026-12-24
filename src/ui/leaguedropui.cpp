@@ -12,6 +12,7 @@
 #include "game/gamemenu.h"
 #include "i18n/tr.h"
 #include "net/leagueclient.h"
+#include "net/rejoin.h"
 #include "core/leagueteam.h"
 #include "ui/fullscreen.h"
 #include "ui/gamemenuui.h"
@@ -26,6 +27,7 @@ constexpr int kActVoteYes = 2, kActVoteNo = 3;
 constexpr int kTeamW = 780, kTeamLineH = 40, kTeamVoteH = 112, kTeamPad = 10;
 struct State {
 	LeagueTeamView team;
+	std::vector<std::string> waits;
 	// The vote as the last tick saw it: one that opens closes the game's menu, which would hide it.
 	LeagueTeamVote vote = LeagueTeamVote::None;
 	std::vector<Hit> teamHits;
@@ -102,12 +104,20 @@ void PaintTeam(Painter &p, const LeagueTeamView &t, int h, int mx, int my)
 // The band at the menus' scale, at the top of the screen under the game's own bar, without dimming it: the game goes on under it.
 void TeamDraw(uint32_t *buf, int w, int h, const State &st)
 {
-	const int bandH = TeamHeight(st.team);
+	const int bandH = st.waits.empty() ? TeamHeight(st.team) : 2 * kTeamPad + static_cast<int>(st.waits.size()) * kTeamLineH;
 	PanelRender r(g_canvas, buf, w, h);
 	if (!r.Begin(kTeamW, bandH, 0, false, ScreenViewFor(w, h).s)) return;
 	r.oy = r.p.oy = std::max(0, static_cast<int>(64 * r.s));
 	r.Press(st.teamHits, st.mouseDown, {st.mouseX, st.mouseY});
-	PaintTeam(r.p, st.team, bandH, st.mouseX, st.mouseY);
+	if (st.waits.empty()) PaintTeam(r.p, st.team, bandH, st.mouseX, st.mouseY);
+	else {
+		PaintWindowFrame(r.p, kTeamW, bandH);
+		int y = kTeamPad;
+		for (const auto &line : st.waits) {
+			TeamLine(r.p, y, line, pal::warn);
+			y += kTeamLineH;
+		}
+	}
 	r.End();
 	std::lock_guard<std::mutex> lock(g_lock);
 	g_s.teamHits = std::move(r.hits);
@@ -141,10 +151,18 @@ bool TeamHandleMessage(UINT msg, POINT at)
 void LeagueDropUiGameTick()
 {
 	const LeagueTeamView team = LeagueTeamState();
+	std::vector<std::string> waits;
+#if IMPERIVM_COORDINATED_TURNS
+	for (const auto &wait : RejoinCountdowns()) {
+		waits.push_back(wait.reloading ? TrFmt("Restoring the game for %s...", {wait.name}) :
+			TrFmt("Game paused. Waiting for %s to reconnect (%s remaining).", {wait.name, LeagueClockText(wait.seconds * 1000)}));
+	}
+#endif
 	bool voteOpened = false;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
 		g_s.team = team;
+		g_s.waits = std::move(waits);
 		if (!TeamShown(team)) {
 			g_s.teamHits.clear();
 			g_s.mouseDown = false;
@@ -160,7 +178,7 @@ bool LeagueDropUiNeedsDraw()
 {
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
-		if (!TeamShown(g_s.team)) return false;
+		if (!TeamShown(g_s.team) && g_s.waits.empty()) return false;
 	}
 	return InGame() && !GameMenuUiNeedsDraw();
 }
@@ -172,7 +190,7 @@ void LeagueDropUiDraw(uint32_t *buf, int w, int h)
 		std::lock_guard<std::mutex> lock(g_lock);
 		st = g_s;
 	}
-	if (TeamShown(st.team)) TeamDraw(buf, w, h, st);
+	if (TeamShown(st.team) || !st.waits.empty()) TeamDraw(buf, w, h, st);
 }
 
 bool LeagueDropUiHandleMessage(UINT msg, WPARAM, LPARAM lp)

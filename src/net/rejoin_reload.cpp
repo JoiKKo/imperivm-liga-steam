@@ -259,6 +259,7 @@ void ReloadDrop()
 void ReloadBroadcast(const std::string &save, const std::string &cams, const std::string &returning, uint64_t returningId)
 {
 	g_reload = ReloadState();
+	g_reload.receivedAt = GetTickCount64();
 	auto &state = g_reload.wireRaw;
 	state = BuildState(save);
 	memcpy(&g_reload.wire, state.data(), sizeof(WireState));
@@ -326,6 +327,7 @@ void ReloadOnMessage(const Msg &m)
 			return;
 		}
 		g_reload = ReloadState();
+		g_reload.receivedAt = GetTickCount64();
 		g_reload.from = m.peer;
 		g_reload.mine = g_session.role == kBack;
 		g_reload.wireRaw = m.data;
@@ -359,6 +361,9 @@ void ReloadOnMessage(const Msg &m)
 
 bool ReloadOnCancel(const Msg &m)
 {
+	// GO and a stale cancellation can be delivered in the same game tick.
+	// Letting it reach BackFail would leave the lobby during the load.
+	if (Committed()) return true;
 	if (g_reload.phase == kRWaitAcks) {
 		if (std::find(g_reload.peers.begin(), g_reload.peers.end(), m.peer) == g_reload.peers.end()) return false;
 		LogW("rejoin", "reload: %llu could not prepare it (%s)", static_cast<unsigned long long>(m.peer), m.data.c_str());
@@ -366,7 +371,7 @@ bool ReloadOnCancel(const Msg &m)
 		ReloadCancel(returningCanceled ? "the player canceled" : "a player could not prepare the game", false);
 		return true;
 	}
-	if (g_reload.phase == kRNone || Committed() || m.peer != g_reload.from) return false;
+	if (g_reload.phase == kRNone || m.peer != g_reload.from) return false;
 	ReloadCancel(m.data, false);
 	return true;
 }

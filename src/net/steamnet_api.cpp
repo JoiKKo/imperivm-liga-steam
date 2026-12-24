@@ -951,12 +951,28 @@ void SteamRejoinAllow(uint64_t peer)
 	});
 }
 
-void SteamRejoinJoin(uint64_t lobby)
+void SteamRejoinClose(uint64_t lobby, uint64_t match)
+{
+	if (!SteamOnlineReady() || !lobby || !match) return;
+	const uint32_t membership = SteamMembership();
+	Post([lobby, match, membership] {
+		if (g_lobby != lobby || g_membership != membership || !OwnLobby() || g_leave.active ||
+			Data(lobby, "playing") != "1" || Data(lobby, "t0ms") != std::to_string(match)) return;
+		S.SteamAPI_ISteamMatchmaking_SetLobbyJoinable(g_steam.mm, lobby, false);
+	});
+}
+
+void SteamRejoinJoin(uint64_t lobby, uint64_t owner, uint64_t invitedMatch)
 {
 	if (!SteamOnlineReady() || !lobby) return;
 	g_signal.rejoinJoining = true;
 	g_signal.joinFailCode = 0;
-	Post([lobby] { Join(lobby); });
+	Post([lobby, owner, invitedMatch] {
+		Join(lobby);
+		if (g_pendingJoin.joiningLobby != lobby) return;
+		g_pendingJoin.invitingOwner = owner;
+		g_pendingJoin.invitedMatch = invitedMatch;
+	});
 }
 
 int SteamRejoinJoinFailed()
