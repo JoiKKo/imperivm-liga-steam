@@ -268,7 +268,7 @@ void SyncTurnMode(OnlineRoom &room)
 {
 	auto &info = room.info;
 	info.turnModeKey = Data(room.id, "cturns");
-	info.coordinatedTurns = info.turnModeKey.compare(0, 2, "1/") == 0;
+	info.coordinatedTurns = turns::ModeEnabled(info.turnModeKey);
 	if (!turns::CanChooseMode(room)) return;
 	room.turnModeReady = true;
 	if (info.turnModeKey.empty()) return;

@@ -16,6 +16,16 @@ inline bool OnlyLocalHuman(unsigned local, unsigned remoteMask, unsigned humans)
 	return local < kSeats && !remoteMask && humans == (1u << local);
 }
 
+inline const char *GameExclusion(int visibility, bool league, const std::string &mode, bool savedGame)
+{
+	// Password-protected games use public visibility. Tournament rooms can also be public.
+	if (league) return "league or tournament rules";
+	if (mode.rfind("WAR CLANS ", 0) == 0) return "clan war";
+	if (visibility != 0 && visibility != 1) return "unlisted room";
+	if (savedGame) return "saved game";
+	return nullptr;
+}
+
 inline const char *RoomExclusion(const OnlineRoom &room)
 {
 	const auto &info = room.info;
@@ -24,12 +34,7 @@ inline const char *RoomExclusion(const OnlineRoom &room)
 	// The player lobby advertises a different lobby for the broadcast.
 	// Viewers join that second lobby and never take a native seat.
 	if (info.spectate || info.specOnly || info.specLobby == room.id) return "spectator session";
-	// Password-protected games use public visibility. The Steam join flow
-	// checks access before this point. Tournament rooms can also be public.
-	if (!info.leagueTag.empty() || info.dropAi) return "league or tournament rules";
-	if (info.mode.rfind("WAR CLANS ", 0) == 0) return "clan war";
-	if (info.visibility != 0 && info.visibility != 1) return "unlisted room";
-	if (!info.saveName.empty()) return "saved game";
+	if (const auto why = GameExclusion(info.visibility, !info.leagueTag.empty() || info.dropAi, info.mode, !info.saveName.empty())) return why;
 	if (room.contentSync) return "content sync";
 	return nullptr;
 }
@@ -43,6 +48,18 @@ inline bool CanChooseMode(const OnlineRoom &room)
 inline std::string ModeKey(bool on, uint64_t owner, uint64_t revision)
 {
 	return (on ? "1/" : "0/") + std::to_string(owner) + "/" + std::to_string(revision);
+}
+
+inline std::string InitialModeKey(const OnlineCreateSettings &settings, uint64_t owner)
+{
+	// Save metadata arrives after creation. Publish revision zero only for fresh, eligible lobbies.
+	if (GameExclusion(settings.visibility, !settings.leagueTag.empty(), settings.mode, settings.savedGame)) return {};
+	return ModeKey(true, owner, 0);
+}
+
+inline bool ModeEnabled(const std::string &key)
+{
+	return key.compare(0, 2, "1/") == 0;
 }
 
 inline bool ModeConfirmed(const std::string &key, const char *echo)

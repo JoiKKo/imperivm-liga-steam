@@ -113,7 +113,7 @@ Hay 30 segundos para aceptar. Tras la aceptación, el anfitrión dispone de hast
 
 ## Turnos coordinados V1.4R en partidas normales
 
-En salas públicas, con contraseña o solo para amigos, el anfitrión puede activar **Juego → Turnos coordinados** antes de pulsar **Listo**. La opción empieza desactivada en cada sala. Si cambia, los invitados deben confirmar de nuevo y el inicio espera a que todos reciban el ajuste. Se necesitan al menos dos jugadores humanos y la misma compilación. Al comenzar, buscad el aviso «Turnos coordinados activos». El creador conserva la sala y el juego elige quién organiza las órdenes cada 120 ms.
+Los **turnos coordinados** vienen activados en cada sala normal nueva de Steam, ya sea pública, con contraseña o solo para amigos. El anfitrión puede desactivarlos en **Juego → Turnos coordinados** antes de pulsar **Listo**. Si cambia, los invitados deben confirmar de nuevo y el inicio espera a que todos reciban el ajuste. Se necesitan al menos dos jugadores humanos y la misma compilación. Al comenzar, buscad el aviso «Turnos coordinados activos». El creador conserva la sala y el juego elige quién organiza las órdenes cada 120 ms.
 
 Las órdenes tardías pasan al siguiente turno disponible. Si un invitado se retrasa, su equipo intenta recuperar el ritmo sin saltarse turnos. Si sigue con 128 turnos pendientes de confirmar al publicar el siguiente, queda fuera de esa partida y no puede volver a entrar. El límite se mide en turnos pendientes. Un bloqueo del coordinador todavía puede afectar a todo el grupo.
 
@@ -121,7 +121,7 @@ La pausa y la reanudación se aplican en el mismo turno para todos. Si durante u
 
 Si se cancelan los turnos, el ZIP del informe incluye `rejoin/turns.txt`. Comprobad la fecha de inicio de la partida. El archivo guarda la última cancelación, el motivo, el turno y el asiento que la detectó (`Origin`). El jugador que retransmite el aviso (`Sender`) puede ser otro. Los asientos se numeran desde cero.
 
-En Liga, torneos, partidas guardadas, LAN y partidas que empiezan con un único humano se conserva el sistema de turnos anterior. Los cinco minutos para reconectar en Liga siguen vigentes. En el código fuente, consulta `docs/coordinated-turns.md` para ver cómo probarlo.
+En Liga, torneos, WAR CLANS, partidas guardadas, LAN y partidas que empiezan con un único humano se conserva el sistema de turnos anterior. Los cinco minutos para reconectar en Liga siguen vigentes. En el código fuente, consulta `docs/coordinated-turns.md` para ver cómo probarlo.
 
 ## Prueba local
 

@@ -19,6 +19,9 @@
 #include "i18n/tr.h"
 
 #include "net/steamnet_internal.h"
+#if IMPERIVM_COORDINATED_TURNS
+#include "net/turnscope.h"
+#endif
 #include "net/steamleague.h"
 #include "net/steamleague_board.h"
 #include "net/steamleague_queue.h"
@@ -131,6 +134,10 @@ void OnCallback(int id, const void *data)
 		set("mode", g_creating.mode);
 		set("pw", g_creating.password.empty() ? "" : Fnv(g_creating.password));
 		set("vis", std::to_string(g_creating.visibility));
+#if IMPERIVM_COORDINATED_TURNS
+		const auto initialTurns = turns::InitialModeKey(g_creating, g_steam.me);
+		if (!initialTurns.empty()) set("cturns", initialTurns);
+#endif
 		if (!g_creating.leagueTag.empty()) set("irm", g_creating.leagueTag);
 		// A ranked or a cup game is under the league's drop rules: the tag read as the players read it (LeagueMatchPlaying).
 		LeagueMatchKind kind = LeagueMatchKind::Normal;

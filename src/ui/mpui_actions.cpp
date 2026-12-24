@@ -1016,6 +1016,7 @@ void DoAction(int action, int arg)
 		g_s.savePlayers.clear();
 		g_s.savePlaced.clear();
 		if (!PrepareWarRoom(s)) break;
+		s.savedGame = !g_s.hostSave.name.empty();
 		SteamCreateLobby(s);
 		g_s.war = {};
 		g_s.roomLimit = g_s.hostSave.name.empty() ? g_s.createPlayers : 0;
