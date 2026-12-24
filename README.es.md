@@ -1,6 +1,8 @@
 # Imperivm Liga Steam
 
-Liga Steam es un mod de la comunidad para **Imperivm HD · Great Battles of Rome**. Puedes jugar en salas de Steam, invitar a amigos, seguir partidas como espectador y competir en Liga y en guerras de clanes.
+**Imperivm Liga Steam es una versión modificada de [Imperivm Resurrected](https://github.com/imperivm-resurrected/imperivm-resurrected)**, creado por THIONG con la ayuda de sus [colaboradores](CREDITS.md). JoiKKo mantiene esta adaptación para Steam.
+
+Con el mod puedes jugar a **Imperivm HD · Great Battles of Rome** en salas de Steam, invitar a amigos, seguir partidas como espectador y competir en Liga y en guerras de clanes.
 
 ## Instalar y actualizar
 

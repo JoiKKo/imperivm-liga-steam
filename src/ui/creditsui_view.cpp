@@ -247,9 +247,10 @@ void BuildLayout(Painter &p, const Content &c, int width, Layout &out)
 	b.Heading(c.mod.name);
 	b.Subtitle(Tr("Version ") + c.mod.version);
 	b.Subtitle(c.mod.tagline, kPlain);
-	b.Role(Tr("Created by"));
+	b.Subtitle(c.mod.original, kPlain);
+	b.Role(Tr("Liga Steam maintainer"));
 	b.Space(kLastNames);
-	b.Line(W(c.mod.author), 2, 3, pal::text, 34);
+	b.Line(W(c.mod.maintainer), 2, 3, pal::text, 34);
 	std::string summary;
 	for (const std::string &l : c.mod.summary) {
 		std::string part = l;

@@ -2,7 +2,9 @@
 
 ## Imperivm Liga Steam
 
-Maintained by **JoiKKo**. The source files retain their original copyright notices. See the [earlier contributor acknowledgements](https://github.com/JoiKKo/imperivm-liga-steam/blob/v1.0.8/CREDITS.md) for the inherited code.
+**Imperivm Liga Steam** is a modified version of [Imperivm Resurrected](https://github.com/imperivm-resurrected/imperivm-resurrected), created by **THIONG** with contributions from [iiTzSenn](https://github.com/iiTzSenn) and [Villoh](https://github.com/Villoh).
+
+**JoiKKo** maintains the Liga Steam adaptation. The first commit in this repository is dated 21 December 2026. The source files retain their original copyright notices. See the [earlier acknowledgements](https://github.com/JoiKKo/imperivm-liga-steam/blob/v1.0.8/CREDITS.md), the [license](LICENSE) and the [Steamworks exception](ADDITIONAL-PERMISSION.md).
 
 ## Built on
 

@@ -1,6 +1,8 @@
 # Imperivm Liga Steam
 
-Mod de la comunidad para **Imperivm HD · Great Battles of Rome** en Steam. Incluye Liga 1 contra 1 y 2 contra 2, clasificación, clanes y salas con espectadores. Requiere el juego instalado en Steam.
+**Imperivm Liga Steam es una versión modificada de [Imperivm Resurrected](https://github.com/imperivm-resurrected/imperivm-resurrected)**, creado por THIONG con la ayuda de sus [colaboradores](CREDITS.md). JoiKKo mantiene esta adaptación para Steam.
+
+Incluye Liga 1 contra 1 y 2 contra 2, clasificación, clanes y salas con espectadores. Requiere tener **Imperivm HD · Great Battles of Rome** instalado en Steam.
 
 Consulta la [guía del jugador](README.es.md) para instalarlo, configurar el mapa y utilizar los controles.
 

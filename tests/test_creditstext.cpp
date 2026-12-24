@@ -7,10 +7,30 @@
 #include <vector>
 
 #include "core/creditstext.h"
+#include "core/modcredits.h"
+#include "i18n/tr.h"
 
 namespace {
 
 const char kBar[] = "==================================================";
+
+void ModAttribution()
+{
+	static std::string language;
+	TrSetLanguageSource([]() -> const std::string & { return language; });
+	for (const char *name : {"english", "spanish", "italian"}) {
+		language = name;
+		const ModCredits mod = LigaSteamCredits();
+		CHECK(mod.tagline.find("Imperivm Resurrected") != std::string::npos);
+		CHECK(mod.original.find("THIONG") != std::string::npos);
+		CHECK_EQ(mod.maintainer, std::string("JoiKKo"));
+		const std::string text = LigaSteamCreditsText(mod);
+		CHECK(text.find(mod.tagline + "\r\n" + mod.original) < text.find(kBar));
+		CHECK(text.find(Tr("Liga Steam maintainer") + "\r\n" + mod.maintainer) != std::string::npos);
+		CHECK(text.find("iiTzSenn") != std::string::npos && text.find("Villoh") != std::string::npos);
+	}
+	TrSetLanguageSource(nullptr);
+}
 
 std::string Lines(const std::vector<std::string> &lines, const char *eol = "\r\n")
 {
@@ -180,6 +200,7 @@ void LongListsAreHeadings()
 
 int main()
 {
+	ModAttribution();
 	SpanishShape();
 	EnglishShape();
 	ItalianShape();
