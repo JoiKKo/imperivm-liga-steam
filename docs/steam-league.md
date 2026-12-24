@@ -129,6 +129,8 @@ Si quedan jugadores activos en ambos equipos, la partida sigue en cuanto se resu
 
 En los demás formatos con turnos coordinados se conserva la victoria del último jugador activo cuando Steam confirma que está solo. Un resultado ya decidido nunca se sustituye.
 
+Las **salas normales de Steam** se crean con espectadores habilitados y 30 segundos de retardo o el último retardo elegido. El anfitrión puede desactivarlos para esa sala. Las contraseñas y el acceso solo para amigos se mantienen. En la lista de partidas también aparecen las retransmisiones de clasificatorias de Steam ya iniciadas, con 120 segundos de retardo. Las copas respetan la configuración del organizador. WAR CLANS y LAN mantienen sus restricciones.
+
 Si se cancelan los turnos, el ZIP del informe incluye `rejoin/turns.txt`. Comprobad la fecha de inicio de la partida. El archivo guarda la última cancelación, el motivo, el turno y el asiento que la detectó (`Origin`). El jugador que retransmite el aviso (`Sender`) puede ser otro. Los asientos se numeran desde cero.
 
 ### Comparar informes de varios jugadores

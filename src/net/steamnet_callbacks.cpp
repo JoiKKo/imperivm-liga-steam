@@ -117,8 +117,8 @@ void OnCallback(int id, const void *data)
 			S.SteamAPI_ISteamMatchmaking_SetLobbyData(g_steam.mm, g_spectate.lobby, "imperivm", "1");
 			S.SteamAPI_ISteamMatchmaking_SetLobbyData(g_steam.mm, g_spectate.lobby, "v", kProtocol);
 			S.SteamAPI_ISteamMatchmaking_SetLobbyData(g_steam.mm, g_spectate.lobby, "spec", "1");
-			S.SteamAPI_ISteamMatchmaking_SetLobbyData(g_steam.mm, g_spectate.lobby, "main", std::to_string(g_lobby).c_str());
 			S.SteamAPI_ISteamMatchmaking_SetLobbyData(g_steam.mm, g_spectate.lobby, "alive", std::to_string(static_cast<long long>(time(nullptr))).c_str());
+			MirrorSpectators();
 			LogI("steam", "spectator room created (%llu)", g_spectate.lobby);
 			return;
 		}

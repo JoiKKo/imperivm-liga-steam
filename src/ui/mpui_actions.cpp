@@ -15,6 +15,7 @@
 #include "mods/mods_campaign.h"
 #include "mods/modoptions.h"
 #include "net/rejoin.h"
+#include "net/roomspectators.h"
 #include "net/steamleague.h"
 #include "net/steamleague_hub.h"
 #include "net/vnet.h"
@@ -489,10 +490,7 @@ void DoAction(int action, int arg)
 			static const int kStoredOfRow[] = {0, 1, 2, 3, 5, 4};
 			g_s.createSpec = kStoredOfRow[std::max(0, std::min(5, arg))];
 			GameRoomSaveSetting("Spectators", g_s.createSpec);
-			if (g_s.room.id && g_s.room.owner) {
-				static const int kDelays[] = {0, 30, 60, 120, 0, 300};
-				SteamSetSpectators(g_s.createSpec != 0, kDelays[g_s.createSpec]);
-			}
+			if (g_s.room.id && g_s.room.owner) SteamSetSpectators(g_s.createSpec != 0, roomspectators::Delay(g_s.createSpec));
 		}
 		else if (g_s.dropKind == kDropProfile) {
 			if (arg >= 0 && arg < static_cast<int>(g_s.profiles.size())) {
@@ -1005,11 +1003,11 @@ void DoAction(int action, int arg)
 		s.password = g_s.createVisibility == 1 ? g_s.passInput : "";
 		s.maxPlayers = g_s.createPlayers;
 		s.visibility = g_s.createVisibility == 2 ? 1 : 0;
-		{
-			static const int kSpecDelays[] = {0, 30, 60, 120, 0, 300};
-			s.spectators = g_s.createSpec != 0;
-			s.specDelay = kSpecDelays[std::max(0, std::min(5, g_s.createSpec))];
-		}
+		// Opting out applies to that room. A new host session also must
+		// not inherit the spectator rules of a previous ranked game.
+		g_s.createSpec = roomspectators::InitialChoice(GameRoomLoadSetting("Spectators", 1));
+		s.spectators = true;
+		s.specDelay = roomspectators::Delay(g_s.createSpec);
 		g_s.hostSave = g_s.createSave >= 0 && g_s.createSave < static_cast<int>(g_s.saves.size()) ? g_s.saves[g_s.createSave] : SaveEntry();
 		g_s.hostSavePublished = false;
 		g_s.savePlayersRead = false;
@@ -1231,7 +1229,6 @@ void OpenMpMenu(bool checkRecover)
 	g_s.createProfileInfo = ProfileSummaryFor(g_s.createProfile), g_s.createModsList = ListState();
 	g_s.saves = ListSaves();
 	g_s.createSave = -1;
-	g_s.createSpec = std::max(0, std::min(5, GameRoomLoadSetting("Spectators", g_s.createSpec)));
 	g_s.war = {};
 	g_s.warDraft = {};
 	if (checkRecover) CheckRecover();

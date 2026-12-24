@@ -54,7 +54,7 @@ LeagueSeason Season()
 	s.settings.preset = "competitive";
 	s.settings.gameType = kConquest;
 	s.settings.cheats = 0;
-	s.settings.specDelay = 0;
+	s.settings.specDelay = 120;
 	for (const char *name : {"continent", "coastal", "mountain_passes", "tournament"}) {
 		s.maps.push_back({name, "random", "medium"});
 	}
