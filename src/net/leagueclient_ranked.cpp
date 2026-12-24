@@ -1234,7 +1234,7 @@ void RankedGameReported(const LeagueReport &report, const std::string &ownSteamI
 		g.won ? "won" : g.left ? "left" : "lost");
 }
 
-void RankedGameEnded(int64_t matchId)
+void RankedGameEnded(int64_t matchId, bool)
 {
 	std::lock_guard<std::mutex> lock(g_mx);
 	if (!g_q.inGame || (matchId && matchId != g_q.matchId)) return;

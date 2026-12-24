@@ -11,8 +11,10 @@
 #include <cstdint>
 
 #include "MinHook.h"
+#include "hooks/codepatch.h"
 #include "hooks/hookcount.h"
 #include "core/log.h"
+#include "i18n/tr.h"
 #include "game/gamestats.h"
 #include "game/objectives.h"
 #include "game/worldcam.h"
@@ -369,8 +371,12 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 			}
 		}
 	}
-	if (!rejoining) {
+	// A coordinated reload can restore the AI that took over on quit. Only the
+	// returning seat changes hands, even if other absent seats retain addresses.
+	const int returning = RejoinCoordinatedReturnSlot();
+	if (!rejoining || returning >= 0) {
 		for (int i = 0; i < 8; i++) {
+			if (rejoining && i != returning) continue;
 			if (!*reinterpret_cast<uint32_t *>(gs + 0xdc8 + i * 4)) continue;
 			void **ai = reinterpret_cast<void **>(g + 0x12cc + i * 800 + 0x88);
 			if (!*ai) continue;
@@ -418,6 +424,19 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 typedef void(__fastcall *DrawScores_t)(void *self, void *edx, void *a, void *b);
 DrawScores_t g_origDrawScores = nullptr;
 
+#if IMPERIVM_COORDINATED_TURNS
+int __cdecl FormatScoreName(char *out, const char *format, const char *name)
+{
+	// This call writes "%s" to a 1024-byte scratch buffer. Only decorate
+	// that copy, keeping the simulation, saves and chat addresses unchanged.
+	const auto game = *reinterpret_cast<const char *const *>(addr::kGame);
+	if (rejoinscores::DepartedName(game, name, RejoinDepartedSeats()))
+		return std::snprintf(out, 1024, "%s%s", name, Tr(" (left)").c_str());
+	using Format = int(__cdecl *)(char *, const char *, ...);
+	return reinterpret_cast<Format>(addr::kScoreNameFormat)(out, format, name);
+}
+#endif
+
 void __fastcall HookDrawScores(void *self, void *edx, void *a, void *b)
 {
 	char *gs = *reinterpret_cast<char **>(addr::kGameSettings);
@@ -451,6 +470,13 @@ void __fastcall HookDrawScores(void *self, void *edx, void *a, void *b)
 void InstallMpSave(bool knownExe)
 {
 	if (!knownExe) return;
+#if IMPERIVM_COORDINATED_TURNS
+	uint8_t expected[5], replacement[5];
+	CallBytes(expected, addr::kScoreNameCall, addr::kScoreNameFormat);
+	CallBytes(replacement, addr::kScoreNameCall, reinterpret_cast<uintptr_t>(&FormatScoreName));
+	if (!PatchCode(addr::kScoreNameCall, expected, replacement, sizeof(expected)))
+		LogW("rejoin", "scoreboard: cannot mark departed players (unexpected name formatter)");
+#endif
 	if (HookCreate(reinterpret_cast<void *>(addr::kScoreVisibleDraw), reinterpret_cast<void *>(&HookDrawScores),
 			reinterpret_cast<void **>(&g_origDrawScores)) == MH_OK) {
 		HookEnable(reinterpret_cast<void *>(addr::kScoreVisibleDraw));

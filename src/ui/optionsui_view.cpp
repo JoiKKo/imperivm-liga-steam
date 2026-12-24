@@ -167,10 +167,10 @@ const char *TipOf(const Row &r)
 	case kSpeechVolume: return "What the units say when you select them or give them an order.";
 	case kConversationVolume: return "The dialogues of the adventures and the campaigns.";
 	case kMovieVolume: return "The videos of the campaigns.";
-	case kAlertVolume: return "The online alerts: chat messages, invitations and the horn of a match found.";
+	case kAlertVolume: return "Adjusts the volume of chat, invitation and match alerts.";
 	case kOutputDevice: return "The speakers or headphones the game sounds through.";
 	case kMuteBackground: return "The game goes silent while you are in another program.";
-	case kMatchFoundSound: return "A horn sounds when a ranked match is found or your cup match is ready, even if you are in another program.";
+	case kMatchFoundSound: return "Plays a soft chime when a ranked match is found or your cup match is ready, even if you are in another program.";
 	case kGameSpeed: return "How fast the game goes. 100 % is the normal pace.";
 	case kScrollSpeed: return "How fast the map moves with the arrow keys or with the cursor at the edge of the screen.";
 	case kZoomSpeed: return "Hold Ctrl and turn the mouse wheel to zoom between 50% and 200%. This setting changes the size of each step.";
@@ -570,7 +570,6 @@ Page SoundPage(const Values &v)
 	// Below 1 nature sounds follow the effects volume.
 	Row nature = ToggleSlider(v, "Nature sounds", kNatureOn, kNatureVolume, 1, 100);
 	if (nature.value < 1) nature.value = std::max(1, Scroll(v, kEffectsVolume));
-	// The online alerts (chat, invitations, the horn of a match found) sound and are set with the other volumes; the horn goes with them.
 	std::vector<Row> volume = {Slider(v, "General volume", kMasterVolume, 0, 100), ToggleSlider(v, "Music", kMusicOn, kMusicVolume, 1, 100),
 		ToggleSlider(v, "Sound effects", kEffectsOn, kEffectsVolume, 1, 100), nature, ToggleSlider(v, "Unit speech", kSpeechOn, kSpeechVolume, 1, 100),
 		ToggleSlider(v, "Conversations", kConversationsOn, kConversationVolume, 1, 100), ToggleSlider(v, "Cutscenes", kMovieOn, kMovieVolume, 0, 100),

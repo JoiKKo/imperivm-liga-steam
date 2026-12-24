@@ -212,6 +212,8 @@ inline constexpr uintptr_t kUpdateLoyaltyByGarrison = 0x005c5690;
 inline constexpr uintptr_t kShipUpdateVisual = 0x005c6760;
 inline constexpr uintptr_t kScoreVisibleUpdate = 0x005cae60;
 inline constexpr uintptr_t kScoreVisibleDraw = 0x005cb100;
+// CVXScoreVisible::Draw formats the live player's name once before the shadow and foreground passes.
+inline constexpr uintptr_t kScoreNameCall = 0x005cb2b2;
 inline constexpr uintptr_t kGetLevelFromExp = 0x005d28c0;
 inline constexpr uintptr_t kDrainLockTime = 0x005d2981;
 inline constexpr uintptr_t kSentryFlagsByte = 0x005d332b;
@@ -405,6 +407,7 @@ inline constexpr uintptr_t kCreateGameFromSettings = 0x007482c0;
 inline constexpr uintptr_t kRunMainMenuLoop = 0x00748600;
 inline constexpr uintptr_t kRequestLoadGame = 0x00749990;
 inline constexpr uintptr_t kProcessPendingGameRequests = 0x00749fd0;
+inline constexpr uintptr_t kScoreNameFormat = 0x00763644;
 // The tables of a unit's path: its points (CVXSPath), and the two that wrap another path (at +8), CVXPathCoop and CVXPathRetry.
 inline constexpr uintptr_t kPathPointsVtable = 0x007abfa4;
 inline constexpr uintptr_t kPathCoopVtable = 0x007ac464;

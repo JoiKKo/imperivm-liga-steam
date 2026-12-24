@@ -16,6 +16,8 @@
 #include "net/sharemsg.h"
 #include "net/turnelection.h"
 #include "net/turnqueue.h"
+#include "net/turnrejoin.h"
+#include "net/turnreload.h"
 
 struct SyncSnapshot;
 namespace turns { struct Room; }
@@ -293,6 +295,7 @@ std::string BuildState(const std::string &saveData);
 bool LoadSettings(const std::string &vfsPath, int slot);
 enum ReloadPhase { kRNone, kRWaitData, kRWaitSlot, kRWaitGo, kRWaitAcks, kRQuit, kRStart, kRLoading };
 struct ReloadState {
+	turns::ReturnRoster turns;
 	int phase = kRNone;
 	uint64_t from = 0;
 	std::string returning;
@@ -324,6 +327,7 @@ void HostTick();
 void ApplyGo(int slot);
 void BackFail(const std::string &why);
 struct RejoinSession {
+	turns::ReloadHostWatch hostWatch;
 	int role = kNoRole;
 	int phase = 0;
 	uint64_t peer = 0;
@@ -333,6 +337,7 @@ struct RejoinSession {
 	int slot = -1;
 	int freezeTick = -1;
 	bool frozen = false;
+	bool coordinated = false;
 	DWORD deadline = 0;
 	DWORD saveAskedAt = 0;
 	std::string savePath;
@@ -360,16 +365,23 @@ void GuardTurnFlush(void *pump, bool &handled);
 void TurnInstall(bool ready);
 void TurnReset();
 bool TurnControlsTransport();
+bool TurnRestarting();
+uint64_t TurnFreezeHost();
+bool TurnCanFreeze(const void *cmd, int slot);
+bool TurnReloadMatches(const ReloadState &reload);
+turns::ReturnStatus TurnReturnStatus(uint64_t peer, int slot);
+bool TurnPrepareReload(turns::ReturnRoster &roster);
+void TurnResumeAfterFreeze();
 bool TurnBeforeAdvance(char *transport);
 void TurnAfterAdvance(char *transport);
-void TurnRecordState(const SyncSnapshot &state);
+void TurnRecordState(SyncSnapshot &state);
 void TurnReceive(uint64_t peer, const std::string &data);
 void TurnGameThreadTick();
 void TurnLobbyTick();
 turns::LinkCosts TurnRoomCosts(const turns::Room &room);
 void TurnAnnounce(const turns::Room &room, unsigned coordinator);
 bool TurnRoomEligible(char *transport);
-bool TurnReadRoom(char *transport, turns::Room &room);
+bool TurnReadRoom(char *transport, turns::Room &room, const turns::ReturnRoster &original);
 bool TurnReadMembership(const turns::Room &room, unsigned &mask, unsigned &owner);
 void TurnSend(uint64_t peer, const std::string &data);
 void *__fastcall HookAdvanceTick(void *tp);
@@ -379,6 +391,7 @@ void __stdcall HookDesync(unsigned tick, unsigned hash, unsigned compared);
 // thread (the game's own desync box stops the game thread).
 bool InstallDesyncSnapshots();
 void DesyncSnapshotsReset();
+void SaveTurnDesync(int tick, const std::string &context, const std::string &compared);
 void DesyncReport(unsigned tick, unsigned hash, unsigned compared);
 void DesyncOnPeerMessage(uint64_t peer, const std::string &data);
 // While a shared timer of a local object (handle 40000 or more) runs: its handle and class, for the checks of what it touches.
@@ -399,7 +412,8 @@ uint32_t *ThreadsChecksum(void *owner);
 bool KeepLocalOutOfThreadsHash(void *owner, uint32_t *checksum, uint32_t before);
 void TimerPush(char kind, void *owner, uint32_t id, uint32_t due, uint32_t before, void *from);
 void MovePush(char kind, void *obj, uint32_t before, void *from);
-bool WriteMoves(int from);
+void ResetMoves();
+bool WriteMoves(int from, int through = -1, const std::string &context = {});
 typedef void(__cdecl *TraceTileLine_t)(int, int, int, int, void *);
 typedef void(__cdecl *SmoothPath_t)(int, void *, int);
 

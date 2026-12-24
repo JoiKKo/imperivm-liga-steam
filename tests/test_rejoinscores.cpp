@@ -5,6 +5,7 @@
 #include "net/rejoinscores.h"
 
 #include <array>
+#include <string>
 
 int main()
 {
@@ -46,5 +47,30 @@ int main()
 	At<int>(layout::PlayerAt(game.data(), 7), layout::kPlayerControl) = 4;
 	CHECK_EQ(Reveal(settings.data(), game.data()), 64u);
 	CHECK_EQ(Count(settings.data()), 7);
+	// Two identical short names use distinct inline buffers. Long names
+	// point outside the player, as they do in the game's string type.
+	auto first = layout::PlayerAt(game.data(), 0);
+	auto second = layout::PlayerAt(game.data(), 1);
+	At<char>(second, layout::kPlayerName + layout::kStringBuffer) = 'A';
+	const std::string longName = "A very long player name";
+	auto last = layout::PlayerAt(game.data(), 7);
+	At<unsigned>(last, layout::kPlayerName + layout::kStringCapacity) = 31;
+	At<unsigned>(last, layout::kPlayerName + layout::kStringSize) = static_cast<unsigned>(longName.size());
+	At<const char *>(last, layout::kPlayerName + layout::kStringBuffer) = longName.c_str();
+	const auto original = game;
+	CHECK_EQ(std::string(layout::PlayerName(first)), std::string(layout::PlayerName(second)));
+	CHECK(!DepartedName(nullptr, layout::PlayerName(first), 1));
+	CHECK(!DepartedName(game.data(), nullptr, 1));
+	CHECK(!DepartedName(game.data(), "A", 255));
+	CHECK(!DepartedName(game.data(), layout::PlayerName(first), 2));
+	CHECK(DepartedName(game.data(), layout::PlayerName(second), 2));
+	CHECK(DepartedName(game.data(), longName.c_str(), 128));
+	for (unsigned absent = 0; absent < 256; ++absent) {
+		for (int i = 0; i < 8; ++i) {
+			const char *name = layout::PlayerName(layout::PlayerAt(game.data(), i));
+			CHECK_EQ(DepartedName(game.data(), name, absent), (absent & (1u << i)) != 0);
+		}
+	}
+	CHECK(original == game);
 	return test::Summary("rejoinscores");
 }

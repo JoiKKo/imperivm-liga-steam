@@ -18,6 +18,8 @@ bool RejoinDesyncReported();
 // Game thread only. Active coordinated seats, or -1 while the native gate owns membership.
 int RejoinTurnMask();
 #endif
+// A snapshot for the UI, including seats still absent after a shared reload.
+unsigned RejoinDepartedSeats();
 
 void RejoinGameThreadTick();
 // Game thread only. The network match's own local exit; ignores a deferred request for a game that already ended.
@@ -29,6 +31,7 @@ void RejoinOnSteamMessage(uint64_t peer, uint8_t type, const std::string &data);
 void RejoinRequest(uint64_t hostId, const std::string &hostName, const std::vector<std::pair<uint64_t, std::string>> &others = {});
 void RejoinCancel();
 bool RejoinClientActive();
+bool RejoinClientCanCancel();
 std::string RejoinClientStatus();
 bool RejoinClientFailed();
 void RejoinClientDismiss();
@@ -39,6 +42,7 @@ bool RejoinRefusedSince(uint64_t host, long long started);
 bool RejoinReloading();
 // The host's active seats plus the returning player, only while constructing the new network.
 unsigned RejoinReloadMask();
+int RejoinCoordinatedReturnSlot();
 // This computer is bringing a player who dropped back into its game.
 bool RejoinHosting();
 

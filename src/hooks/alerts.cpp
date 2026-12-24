@@ -15,9 +15,8 @@
 
 namespace {
 
-const int kHornTone = 8;
-// The horn lasts about 1.2 s: the background mute waits a little more before it closes again.
-const DWORD kHornHoldMs = 1600;
+// Keep the background mute open for the 0.8 s chime plus device latency.
+const DWORD kChimeHoldMs = 1100;
 // A countdown cancelled and started again in the same room does not call again before this.
 const uint32_t kCountdownQuietMs = 20000;
 
@@ -56,10 +55,10 @@ void Call(PlayerAlertPlan plan, HWND w, PlayerAlert kind)
 		FlashWindowEx(&fi);
 	}
 	if (plan.front && w && !BringToFront(w)) LogD("ui", "the call to the player (%s) could not bring the window to the front; the taskbar flashes", KindName(kind));
-	if (plan.sound) {
+	if (plan.chime) {
 		AudioAlertHold(true);
-		UiSoundPlay(kHornTone);
-		Sleep(kHornHoldMs);
+		UiSoundPlay(kUiStartChime);
+		Sleep(kChimeHoldMs);
 		AudioAlertHold(false);
 	}
 }
@@ -76,8 +75,8 @@ void AlertPlayer(PlayerAlert kind)
 	const HWND w = DisplayGameWindow();
 	const bool foreground = w && GetForegroundWindow() == w;
 	const PlayerAlertPlan plan = PlayerAlertPlanFor(kind, foreground, o);
-	if (!plan.sound && !plan.flash && !plan.front) return;
-	LogI("ui", "calling the player: %s (%s%s%s)", KindName(kind), plan.sound ? "horn" : "silent", plan.flash ? ", flash" : "", plan.front ? ", to the front" : "");
+	if (!plan.chime && !plan.flash && !plan.front) return;
+	LogI("ui", "calling the player: %s (%s%s%s)", KindName(kind), plan.chime ? "chime" : "silent", plan.flash ? ", flash" : "", plan.front ? ", to the front" : "");
 	// Flashing and activating the window send it messages at once, which come back into the menu's handlers on the caller's thread while
 	// it may hold the menu's lock: all of it goes from another thread.
 	SafeThread(Call, plan, w, kind).detach();

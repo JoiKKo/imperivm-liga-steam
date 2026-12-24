@@ -83,7 +83,7 @@ void RoundTripsAndTruncation()
 			for (unsigned i = 0; i < 8; ++i) CHECK_EQ(out.state.counters[i], p.state.counters[i]);
 		}
 		if (kind == Kind::Abort) {
-			const char expected[] = "IRTC\x0f\x05\x07\x81\x00\x99\xaa\xbb\xcc\xdd\xee\xff\x88\x77\x66\x55\x44\x33\x22\x11"
+			const char expected[] = "IRTC\x10\x05\x07\x81\x00\x99\xaa\xbb\xcc\xdd\xee\xff\x88\x77\x66\x55\x44\x33\x22\x11"
 				"\x00\x29\x00\x00\x00\x0cturn timeout";
 			CHECK_EQ(wire.substr(0, sizeof(expected) - 1), std::string(expected, sizeof(expected) - 1));
 			CHECK_EQ(out.abort.origin, p.abort.origin);
@@ -95,10 +95,36 @@ void RoundTripsAndTruncation()
 		out.match = 99;
 		const std::string before = Encode(out);
 		CHECK(!Decode(std::string(wire).replace(4, 1, 1, '\x01'), out));
+		CHECK(!Decode(std::string(wire).replace(4, 1, 1, '\x0f'), out));
 		for (size_t size = 0; size < wire.size(); ++size) CHECK(!Decode(wire.substr(0, size), out));
 		CHECK(!Decode(wire + '\0', out));
 		CHECK_EQ(Encode(out), before);
 	}
+}
+
+void DefeatedSeats()
+{
+	Packet p = Example(Kind::State), out;
+	const auto wire = Encode(p);
+	CHECK_EQ(wire.size(), 73u);
+	if (wire.size() != 73) return;
+	for (unsigned mask : {0u, 1u, 0x80u, 0x81u}) {
+		p.defeated = mask;
+		CHECK(Decode(Encode(p), out));
+		CHECK_EQ(out.defeated, mask);
+		CHECK_EQ(out.state.mask, p.mask);
+		CHECK_EQ(out.state.clock, p.state.clock);
+	}
+	for (unsigned mask : {2u, 0x82u, 0xffu}) {
+		p.defeated = mask;
+		CHECK(Encode(p).empty());
+		auto bad = wire;
+		bad.back() = static_cast<char>(mask);
+		CHECK(!Decode(bad, out));
+		CHECK_EQ(out.defeated, 0x81u);
+	}
+	p.defeated = 0x100u;
+	CHECK(Encode(p).empty());
 }
 
 void InvalidAborts()
@@ -299,6 +325,7 @@ void MaximumFrame()
 int main()
 {
 	RoundTripsAndTruncation();
+	DefeatedSeats();
 	InvalidAborts();
 	MigrationMessages();
 	InvalidElectionFields();

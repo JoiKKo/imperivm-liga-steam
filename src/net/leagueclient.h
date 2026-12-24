@@ -96,6 +96,7 @@ void LeagueMatchEnded();
 bool LeagueLastGameOver();
 void LeagueMatchSurrendered(int player);
 void LeagueMatchDesync();
+void LeagueMatchIsolated();
 // The online game being played is a ranked one (its room's tag says so).
 bool LeagueMatchRanked();
 // A ranked game cannot be surrendered yet: its clock is under minute 5.

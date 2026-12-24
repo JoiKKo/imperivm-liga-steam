@@ -30,12 +30,18 @@ public:
 	bool Receive(uint64_t peer, const std::string &wire, uint64_t now);
 	bool Observe(unsigned mask, unsigned owner, uint64_t now);
 	void ForgetObservation() { observed_ = 0; }
+	void ResumeAfterReloadCancel(uint64_t now);
 	bool LastPlayer() const { return lastPlayer_; }
 	bool Migrating() const { return (move_.frozen & (1u << room_.local)) != 0; }
 	unsigned Mask() const { return mask_; }
+	unsigned StateMask() const { return wireMask_; }
 	unsigned Destinations() const { return Migrating() ? move_.remaining : mask_; }
 	unsigned Recipients(const std::string &wire) const;
 	unsigned Excluded() const { return excluded_; }
+	unsigned Desynced() const { return desynced_; }
+	unsigned DesyncTick() const { return desyncTick_; }
+	bool Isolated() const { return (desynced_ & (1u << room_.local)) != 0; }
+	bool WaitingForDeparture() const { return (desynced_ & mask_) != 0; }
 	bool Removed() const { return (excluded_ & (1u << room_.local)) != 0; }
 	unsigned QueuedFrames() const { return static_cast<unsigned>(frames_.size()); }
 	bool HasInputCredit() const;
@@ -43,12 +49,14 @@ public:
 	bool Submit(Input input, uint64_t now);
 	// A false return without a failure means the game should poll again.
 	bool Next(uint64_t now, Frame &frame);
-	bool Record(const SyncSnapshot &state);
+	bool Record(const SyncSnapshot &state, unsigned defeated = 0);
 	void Abort(const std::string &reason);
 	const std::string &Error() const { return error_; }
 	unsigned AbortOrigin() const { return abortOrigin_; }
 	unsigned AbortSender() const { return abortSender_; }
 	unsigned AbortTick() const { return abortTick_; }
+	bool StateMismatch() const;
+	const std::string &ComparedStates() const { return comparedStates_; }
 	unsigned Checked() const { return checked_; }
 	unsigned Coordinator() const { return election_.seat; }
 	const char *ElectionReason() const { return election_.reason; }
@@ -56,16 +64,24 @@ public:
 	std::vector<std::string> TakeOutput();
 
 private:
+	struct DefeatVotes {
+		std::array<unsigned, kSeats> masks{};
+		unsigned Agreed(unsigned members) const;
+	};
 	struct Check {
-		SyncSnapshot state;
+		std::array<SyncSnapshot, kSeats> states{};
+		DefeatVotes defeated;
 		unsigned seen = 0, firstSeat = 0;
+		bool split = false;
 	};
 	bool Fail(const std::string &reason, unsigned tick = 0);
 	bool Stop(AbortInfo info, unsigned sender);
 	bool Broadcast(Packet packet);
 	bool Accept(Packet packet, uint64_t now);
 	bool Confirm(unsigned seat, unsigned candidate, uint64_t now);
-	bool CheckState(unsigned seat, const SyncSnapshot &state);
+	bool CheckState(unsigned seat, const SyncSnapshot &state, unsigned defeated);
+	bool ReviewChecks(unsigned members);
+	bool ResolveSplit(const Check &check, unsigned members, unsigned previouslyDefeated);
 	bool CheckDeadline();
 	bool Exclude(const Packet &p);
 	void LeaveLocally();
@@ -74,8 +90,9 @@ private:
 	struct Migration {
 		unsigned remaining = 0, owner = 0, frozen = 0, resumed = 0;
 		Election election;
-		std::array<unsigned, kSeats> at{};
+		std::array<unsigned, kSeats> at{}, votes{}, owners{};
 		unsigned source = kSeats, target = 0, cursor = 0, sender = kSeats;
+		bool Recovering() const { return source != kSeats || sender != kSeats || resumed; }
 		uint64_t digest = 0;
 		unsigned end = 0;
 		std::deque<Frame> replay;
@@ -84,7 +101,7 @@ private:
 	bool Marker(const Packet &p, uint64_t now);
 	bool Replay(Packet p);
 	bool Migrate(uint64_t now);
-	bool FinishMigration(uint64_t now);
+	bool FinishMigration(uint64_t now, unsigned present);
 	void Remember(const Frame &frame);
 	bool CreateKey(Proof &publicKey);
 	bool Sign(Input &in) const;
@@ -117,8 +134,10 @@ private:
 	std::array<unsigned, kSeats> sequences_{}, nextState_{};
 	std::deque<Frame> frames_;
 	std::map<unsigned, Check> checks_;
+	DefeatVotes previousDefeats_;
+	unsigned desynced_ = 0, desyncTick_ = 0;
 	std::vector<std::string> output_;
 	unsigned abortOrigin_ = kSeats, abortSender_ = kSeats, abortTick_ = 0;
-	std::string error_;
+	std::string error_, comparedStates_;
 };
 }

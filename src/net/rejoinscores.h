@@ -12,6 +12,17 @@ namespace rejoinscores {
 constexpr size_t kListed = 0x0c;
 static_assert(layout::kSettingsEntries + kListed == 0xb0);
 
+// The scoreboard passes the player's actual string. Equal nicknames can
+// belong to different seats, so match the address and never the spelling.
+inline bool DepartedName(const char *game, const char *name, unsigned absent)
+{
+	if (!game || !name || !absent) return false;
+	for (int i = 0; i < layout::kSettingsEntryCount; ++i) {
+		if ((absent & (1u << i)) && layout::PlayerName(layout::PlayerAt(game, i)) == name) return true;
+	}
+	return false;
+}
+
 inline int Count(const char *settings)
 {
 	int n = 0;

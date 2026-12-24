@@ -95,12 +95,6 @@ void *__fastcall AdvanceTickInner(void *tp)
 		g_trace.lastTick = traceTick;
 		TracePush({traceTick, 'T', 0, 0, 0, 0, 0, 0, ThreadsHash()});
 	}
-	if (g_session.freezeTick >= 0 && *reinterpret_cast<int *>(t + 0x54) == g_session.freezeTick) {
-		if (!g_session.frozen) LogD("rejoin", "game stopped at tick %d", g_session.freezeTick);
-		g_session.frozen = true;
-		*reinterpret_cast<int *>(t + 0x20) = 0;
-		return nullptr;
-	}
 	PrepareTurnArrivals(t);
 	if (g_session.firstAdvance) {
 		g_session.firstAdvance = false;
@@ -145,8 +139,16 @@ void *__fastcall AdvanceTickInner(void *tp)
 namespace rejoin_impl {
 void *__fastcall HookAdvanceTick(void *tp)
 {
+	// A frozen tick cannot consume a coordinated frame or publish a state.
+	auto t = static_cast<char *>(tp);
+	if (g_session.freezeTick >= 0 && *reinterpret_cast<int *>(t + 0x54) == g_session.freezeTick) {
+		if (!g_session.frozen) LogD("rejoin", "game stopped at tick %d", g_session.freezeTick);
+		g_session.frozen = true;
+		*reinterpret_cast<int *>(t + 0x20) = 0;
+		return nullptr;
+	}
 #if IMPERIVM_COORDINATED_TURNS
-	if (!TurnBeforeAdvance(static_cast<char *>(tp))) {
+	if (!TurnBeforeAdvance(t)) {
 		*reinterpret_cast<int *>(static_cast<char *>(tp) + 0x20) = 0;
 		return nullptr;
 	}
@@ -233,6 +235,9 @@ void __fastcall HookMsgExecute(void *cmd)
 	const char *text = cap < 0x10 ? s + 4 : *reinterpret_cast<const char *const *>(s + 4);
 	if (text && size > 4 && size < 32 && memcmp(text, kMagicPrefix, 4) == 0) {
 		const int slot = atoi(std::string(text + 4, size - 4).c_str());
+#if IMPERIVM_COORDINATED_TURNS
+		if (TurnControlsTransport() && (size != 5 || text[4] < '0' || text[4] > '7' || !TurnCanFreeze(cmd, slot))) return;
+#endif
 		// Every computer runs this on the same tick, whatever its role in the return, and so does a spectator of the broadcast: the AI of a
 		// ranked 2v2's player goes here.
 		NetDropAiRelease(slot);
@@ -249,6 +254,12 @@ void __fastcall HookMsgExecute(void *cmd)
 		RaiseQuitTimeouts();
 		if (g_session.role == kNoRole) {
 			g_session.role = kOther;
+#if IMPERIVM_COORDINATED_TURNS
+			// Remember the sender of the actual stop, even if Steam replaces
+			// the owner before the first chunk of the save reaches us.
+			g_session.peer = TurnFreezeHost();
+			g_session.coordinated = g_session.peer != 0;
+#endif
 			g_session.slot = slot;
 			g_session.deadline = GetTickCount() + 180000;
 			UiToast("A player is rejoining the game: it pauses for a few seconds while they join.");

@@ -6,7 +6,7 @@
 
 #include "core/playeralert.h"
 
-// Calls the player to the game (core/playeralert.h): the horn, also through the background mute; the taskbar flashing; and the window brought
+// Calls the player to the game (core/playeralert.h): a sound, also through the background mute; the taskbar flashing; and the window brought
 // to the front when Windows lets it, which leaves the flash when it does not. Returns at once from any thread, under any lock: the window's
 // messages and the audio sessions are touched from a thread of its own.
 void AlertPlayer(PlayerAlert kind);

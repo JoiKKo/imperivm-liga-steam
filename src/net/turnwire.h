@@ -32,6 +32,7 @@ struct Packet {
 	Input input;
 	Frame frame;
 	SyncSnapshot state;
+	unsigned defeated = 0;
 	AbortInfo abort;
 };
 

@@ -68,7 +68,7 @@ struct Config {
 	bool modernAudio = true;
 	bool fixVoices = true;
 	bool onlineAlerts = true;
-	// [Sound] AlertVolume: how loud the online alerts are (the horn, the chat's and the rooms' tones), 1 to 100.
+	// [Sound] AlertVolume: how loud the online alerts are, 1 to 100.
 	int alertVolume = 50;
 
 	float scrollSpeed = 1.0f;
@@ -116,7 +116,7 @@ struct Config {
 	std::string leagueToken, leagueSteamId, leagueName;
 	// [League] OfferLink: Ranked and Tournaments offer to link the account until the player says "Not now".
 	bool leagueOfferLink = true;
-	// [League] ChatBadges: the league badge after each name in the chat; MatchFoundSound: the horn when a ranked match is found or a cup
+	// [League] ChatBadges: the league badge after each name in the chat; MatchFoundSound: the chime when a ranked match is found or a cup
 	// match is ready; AlertFront: the game's window brought to the front then, and when a room's countdown starts (core/playeralert.h).
 	bool chatBadges = true;
 	bool matchFoundSound = true;

@@ -2,11 +2,13 @@
 // Copyright (C) 2026 Imperivm Resurrected contributors
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "net/rejoin_internal.h"
+#include "net/leagueclient.h"
 #include "net/netdrop.h"
 #include "net/turnpause.h"
 #include "net/turnrender.h"
 #include "net/turnsession.h"
 #include "net/turnwire.h"
+#include "addr/net.h"
 #include "addr/state.h"
 #include "core/log.h"
 #include "core/syncdiag.h"
@@ -14,6 +16,9 @@
 #include "game/gamelayout.h"
 #include "i18n/tr.h"
 
+#include <algorithm>
+#include <array>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <mutex>
@@ -41,6 +46,7 @@ struct Inbox {
 std::mutex g_inboxLock;
 Inbox g_inbox;
 bool g_installed = false;
+std::atomic<unsigned> g_departed{0};
 
 // Only TurnReceive runs on the Steam thread. All other state, including
 // ownership of native command objects, belongs to the game thread.
@@ -49,29 +55,48 @@ struct GameTurns {
 	char *transport = nullptr;
 	char *gate = nullptr;
 	turns::Room room;
+	turns::ReturnRoster original;
+	std::array<std::string, turns::kSeats> names;
 	turns::Session session;
 	std::deque<turns::Input> held;
 	SyncSnapshot state;
+	unsigned defeated = 0;
 	uint64_t started = 0, lastCheck = 0, invalidSince = 0, migratingSince = 0;
 	unsigned tick = 0, sent = 0, applied = 0;
-	unsigned advancedEarly = 0, lastRecoveryLog = 0, announcedExcluded = 0;
+	unsigned advancedEarly = 0, lastRecoveryLog = 0;
 	bool recoveryLogged = false;
 	bool recovering = false;
+	bool retryExit = false;
 	bool advancing = false, captured = false, failed = false, exiting = false, skipped = false;
 };
 GameTurns g_turns;
 
-void NoteExclusions()
+void NoteDepartures()
 {
 	auto &g = g_turns;
-	const unsigned delta = g.session.Excluded() & ~g.announcedExcluded;
+	if (!g.session.Started() && !g.session.Removed()) return;
+	// Destinations changes at each confirmed departure, while Mask still
+	// covers the old roster until the handoff completes.
+	const unsigned absent = g.original.Absent(g.session.Destinations());
+	const unsigned delta = absent & ~g_departed.load();
 	if (!delta) return;
-	g.announcedExcluded |= delta;
-	LogI("net", "coordinated turns V1.4R: exclusion at tick %u, removed mask %u, mask %u, seat %u",
-		g.tick, delta, g.session.Mask(), g.room.local);
+	g_departed.store(absent);
+	const unsigned excluded = delta & g.session.Excluded();
+	if (excluded) LogI("net", "coordinated turns V1.4R: exclusion at tick %u, removed mask %u, mask %u, seat %u",
+		g.tick, excluded, g.session.Mask(), g.room.local);
 	if (g.session.Removed()) return;
-	if (delta & (delta - 1)) UiToast(Tr("Several players fell too far behind. The match continues without them."));
-	else UiToast(Tr("A player fell too far behind. The match continues without them."));
+	for (unsigned i = 0; i < turns::kSeats; ++i) {
+		if (!(delta & (1u << i)) || i == g.room.local) continue;
+		auto name = g.names[i];
+		if (std::count(g.names.begin(), g.names.end(), name) > 1) name += " (#" + std::to_string(i + 1) + ")";
+		LogI("net", "coordinated turns: seat %u (%s) left at tick %u", i, name.c_str(), g.tick);
+		if (g.session.Desynced() & (1u << i)) {
+			LogI("net", "coordinated turns: seat %u out of sync after defeat on tick %u", i, g.session.DesyncTick());
+			UiToast(TrFmt("%s went out of sync after defeat and left the game.", {name}));
+		} else if (excluded & (1u << i)) UiToast(TrFmt("%s fell too far behind and left the game.", {name}));
+		else if (g.session.Migrating()) UiToast(TrFmt("%s left the game. Synchronizing the remaining players...", {name}));
+		else UiToast(name + Tr(" has left the game."));
+	}
 }
 
 void RecoverLocalTurn()
@@ -107,7 +132,7 @@ void RecoverLocalTurn()
 void SendAll()
 {
 	auto &g = g_turns;
-	if (g.exiting || g.session.Removed()) return;
+	if (g.exiting || (g.session.Removed() && !g.session.Isolated())) return;
 	for (const auto &wire : g.session.TakeOutput()) {
 		// An exclusion must also reach the player leaving the old roster.
 		const unsigned recipients = g.session.Recipients(wire);
@@ -115,7 +140,14 @@ void SendAll()
 			if (i != g.room.local && (recipients & (1u << i))) TurnSend(g.room.roster[i], wire);
 		}
 	}
-	NoteExclusions();
+	NoteDepartures();
+}
+
+std::string DesyncContext(unsigned tick)
+{
+	const auto &g = g_turns;
+	return "Match " + std::to_string(g.room.match) + ", generation " + std::to_string(g.original.generation) +
+		", original tick " + std::to_string(tick) + ", local seat " + std::to_string(g.room.local);
 }
 
 void ReportStop()
@@ -132,10 +164,27 @@ void ReportStop()
 	const unsigned tick = s.AbortTick() ? s.AbortTick() : g.tick;
 	LogE("net", "coordinated turns stopped at tick %u after %u checked states: origin %s, original tick %u, sender %s, reason %s",
 		g.tick, s.Checked(), origin.c_str(), tick, sender.c_str(), s.Error().c_str());
-	const std::string text = "Last coordinated turn cancellation\r\nMatch start (ms): " + std::to_string(g.room.match) +
+	std::string text = "Last coordinated turn cancellation\r\nMatch start (ms): " + std::to_string(g.room.match) +
 		"\r\nOrigin: " + origin + "\r\nOriginal tick: " + std::to_string(tick) + "\r\nReason: " + s.Error() +
 		"\r\nSender: " + sender + "\r\nLocal: " + player(s.Started() ? g.room.local : turns::kSeats) +
 		"\r\nLocal tick: " + std::to_string(g.tick) + "\r\nChecked states: " + std::to_string(s.Checked()) + "\r\n";
+	if (s.StateMismatch()) {
+		text += "Reload generation: " + std::to_string(g.original.generation) + "\r\n";
+		if (g.game && g.game == Game() && g.transport == Transport()) {
+			// A defeated player's end screen is independent of the match end.
+			const auto *game = static_cast<const char *>(g.game);
+			text += "At cancellation: native turn " + std::to_string(Field<unsigned>(game, layout::kGameTurn)) +
+				", native end turn " + std::to_string(*reinterpret_cast<const unsigned *>(addr::kGameEndTick)) + "\r\n";
+			text += "Seat states at cancellation (1 playing, 2 defeated, 3 victorious):";
+			for (unsigned i = 0; i < turns::kSeats; ++i) {
+				if (g.original.players[i]) text += " " + std::to_string(i) + "=" +
+					std::to_string(Field<int>(layout::PlayerAt(game, i), layout::kPlayerState));
+			}
+			text += "\r\n";
+		}
+		if (!s.ComparedStates().empty()) text += "Compared snapshots (columns in desync.txt):\r\n" + s.ComparedStates();
+		SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick), s.ComparedStates());
+	}
 	EnsureLogDir();
 	if (!WriteFileAll(DiskPath("logs/imperivm/rejoin/turns.txt"), text))
 		LogW("net", "coordinated turns: could not save the cancellation report");
@@ -150,6 +199,7 @@ bool Fail(const std::string &why, bool notify = true)
 		g.failed = true;
 		g.session.Abort(why);
 		if (notify) SendAll();
+		if (g.session.StateMismatch()) LeagueMatchDesync();
 		ReportStop();
 	}
 	return false;
@@ -226,7 +276,8 @@ bool Pump()
 	if (now - g.lastCheck >= 250) {
 		g.lastCheck = now;
 		unsigned mask, owner;
-		if (!TurnReadMembership(g.room, mask, owner)) {
+		if (!TurnReadMembership(g.room, mask, owner) ||
+			!turns::PlayingMembers(mask, owner, g.room.local, g.session.Mask(), g.session.Excluded())) {
 			g.session.ForgetObservation();
 			// A local exit or an incomplete Steam owner update is not a
 			// reason to send an Abort to the players staying in the match.
@@ -235,13 +286,13 @@ bool Pump()
 		} else {
 			g.invalidSince = 0;
 			if (!g.session.Observe(mask, owner, now)) return Fail("cannot confirm membership");
+			NoteDepartures();
 			if (g.session.Removed() || g.session.LastPlayer()) return false;
 			if (g.session.Migrating() && !g.migratingSince) {
 				g.migratingSince = now;
 				LogI("net", "coordinated turns V1.4R: migration started at tick %u, mask %u to %u", g.tick, g.session.Mask(), mask);
-				UiToast(Tr("A player left. Synchronizing the remaining players..."));
-				SendAll();
 			}
+			if (g.session.Migrating()) SendAll();
 		}
 	}
 	return true;
@@ -265,7 +316,9 @@ void TurnReset()
 	g_turns = GameTurns{};
 	// The lobby clears the save name soon after starting. Remember the
 	// engine's load flag while the transport is being constructed.
-	g_turns.skipped = *reinterpret_cast<const int *>(addr::kLoadingSavedGame) != 0;
+	if (g_reload.phase == kRLoading) g_turns.original = g_reload.turns;
+	g_departed.store(g_turns.original.Absent(RejoinReloadMask()));
+	g_turns.skipped = !g_turns.original.generation && *reinterpret_cast<const int *>(addr::kLoadingSavedGame) != 0;
 	std::lock_guard<std::mutex> lock(g_inboxLock);
 	g_inbox = Inbox{};
 }
@@ -287,7 +340,7 @@ void GuardTurnFlush(void *pump, bool &handled)
 	auto &g = g_turns;
 	if (g.skipped) return;
 	if (!g.transport || g.game != Game() || g.transport != Transport() || Field<void *>(g.transport, 0x28) != pump) return;
-	if (g.exiting || g.session.Removed()) {
+	if (g.exiting || g.session.Removed() || g_session.freezeTick >= 0) {
 		handled = true;
 		return;
 	}
@@ -299,6 +352,72 @@ bool TurnControlsTransport()
 	return g_turns.game && g_turns.game == Game() && g_turns.transport == Transport();
 }
 
+bool TurnRestarting()
+{
+	return g_turns.original.generation && !g_turns.game && !g_turns.skipped;
+}
+
+uint64_t TurnFreezeHost()
+{
+	const auto &g = g_turns;
+	if (!TurnControlsTransport() || !g.session.Started() || g.session.Owner() >= turns::kSeats) return 0;
+	return g.original.players[g.session.Owner()];
+}
+
+bool TurnCanFreeze(const void *cmd, int slot)
+{
+	const auto &g = g_turns;
+	if (!g.session.Started() || g.session.Owner() >= turns::kSeats || slot < 0 || slot >= static_cast<int>(turns::kSeats)) return false;
+	const auto sender = Field<const char *>(cmd, 4);
+	return sender == layout::PlayerAt(static_cast<const char *>(g.game), g.session.Owner()) && g.original.players[slot] &&
+		!((g.session.Mask() | g.original.excluded | g.session.Excluded()) & (1u << slot));
+}
+
+bool TurnReloadMatches(const ReloadState &reload)
+{
+	const auto &g = g_turns;
+	return TurnControlsTransport() && !g.failed && !g.exiting && !g.session.Migrating() && !g.session.WaitingForDeparture() &&
+		reload.wire.mask == g.session.Mask() && static_cast<unsigned>(reload.wire.hostIndex) == g.session.Owner() &&
+		reload.turns.Follows(g.original, g.session.Excluded());
+}
+
+turns::ReturnStatus TurnReturnStatus(uint64_t peer, int slot)
+{
+	const auto &g = g_turns;
+	if (g.exiting || g.failed || g.session.Removed() || g.session.LastPlayer()) return turns::ReturnStatus::Ended;
+	if (!TurnControlsTransport() || !g.session.Started() || g.tick <= kFirstTurn || g.session.WaitingForDeparture())
+		return turns::ReturnStatus::Wait;
+	const auto game = static_cast<const char *>(g.game);
+	bool ended = false;
+	for (int i = 0; i < layout::kSettingsEntryCount; ++i) {
+		if (Field<int>(layout::PlayerAt(game, i), layout::kPlayerState) == 3) ended = true;
+	}
+	auto roster = g.original;
+	roster.excluded |= g.session.Excluded();
+	return roster.Check(peer, slot, g.session.Mask(), g.session.Migrating() || g.session.Owner() != g.room.local, ended);
+}
+
+bool TurnPrepareReload(turns::ReturnRoster &roster)
+{
+	const auto &g = g_turns;
+	if (!TurnControlsTransport() || !g_session.frozen ||
+		TurnReturnStatus(g_session.peer, g_session.slot) != turns::ReturnStatus::Allow) return false;
+	const auto player = layout::PlayerAt(static_cast<const char *>(g.game), g_session.slot);
+	if (Field<int>(player, layout::kPlayerState) != layout::kStatePlaying) return false;
+	roster = g.original;
+	roster.excluded |= g.session.Excluded();
+	++roster.generation;
+	return roster.Valid(g.session.Mask() | (1u << g_session.slot));
+}
+
+void TurnResumeAfterFreeze()
+{
+	auto &g = g_turns;
+	if (!TurnControlsTransport() || !g.session.Started()) return;
+	g.session.ResumeAfterReloadCancel(GetTickCount64());
+	g.invalidSince = g.lastCheck = 0;
+}
+
 bool TurnBeforeAdvance(char *t)
 {
 	auto &g = g_turns;
@@ -306,7 +425,7 @@ bool TurnBeforeAdvance(char *t)
 	const unsigned tick = Field<unsigned>(t, 0x54);
 	if (!g.game) {
 		if (tick != kFirstTurn) return true;
-		if (!TurnRoomEligible(t)) {
+		if (!g.original.generation && !TurnRoomEligible(t)) {
 			g.skipped = true;
 			return true;
 		}
@@ -321,11 +440,29 @@ bool TurnBeforeAdvance(char *t)
 	if (g.game != Game() || g.transport != t || g.gate != Field<char *>(t, 0x50) || tick != g.tick || g.advancing)
 		return Fail("unexpected transport or tick");
 	if (!g.session.Started()) {
-		if (!TurnReadRoom(t, g.room)) {
+		if (!TurnReadRoom(t, g.room, g.original)) {
 			if (GetTickCount64() - g.started >= 10000) return Fail("could not bind Steam players to native seats");
 			return false;
 		}
-		if (!g.session.Start(g.room, tick, GetTickCount64())) return Fail("invalid room");
+		if (!g.original.generation) {
+			g.original.lobby = g.room.lobby;
+			g.original.match = g.room.match;
+			g.original.players = g.room.roster;
+		}
+		auto stream = g.room;
+		stream.match = g.original.SessionId();
+		if (!g.session.Start(stream, tick, GetTickCount64())) return Fail("invalid room");
+		// Steam has already removed a departing player by the time we announce them.
+		for (unsigned i = 0; i < turns::kSeats; ++i) {
+			if (!stream.roster[i]) continue;
+			const auto player = layout::PlayerAt(static_cast<const char *>(g.game), i);
+			g.names[i] = layout::StringValue(player + layout::kPlayerName, 256);
+			if (g.names[i].empty()) g.names[i] = TrFmt("Player %s", {std::to_string(i + 1)});
+		}
+		// Steam can still admit reserved players from an earlier generation.
+		g.room.roster = g.original.players;
+		if (g.original.generation)
+			LogI("net", "coordinated turns: restarting after reload %u, active seats %u", g.original.generation, g.session.Mask());
 		LogI("net", "coordinated turns: confirming seats, local %u host %u", g.room.local, g.room.host);
 		SendAll();
 	}
@@ -369,7 +506,7 @@ bool TurnBeforeAdvance(char *t)
 	return true;
 }
 
-void TurnRecordState(const SyncSnapshot &s)
+void TurnRecordState(SyncSnapshot &s)
 {
 	auto &g = g_turns;
 	if (!g.advancing || g.failed || s.tick != static_cast<int>(g.tick)) return;
@@ -380,7 +517,20 @@ void TurnRecordState(const SyncSnapshot &s)
 		turns::CarryNativePauses(g.transport, remote, [&](unsigned seat, unsigned tick) {
 			return Field<uint8_t>(Record(g.transport, seat, tick), 0x18);
 		});
-		remote = 0;
+		// The native drop scan compares the gate against the original peer
+		// mask at +0x400. Retire both together so it cannot replace survivors.
+		transportstart::RestrictPeers(g.transport, g.gate, 0);
+	}
+	// After cutover the native gate only contains the local seat. Keep
+	// the same roster in the diagnostic ring as in the state comparison.
+	s.mask = g.session.StateMask();
+	// Read defeat at the same tick as the counters. The end screen and
+	// player states at packet arrival may already belong to a later turn.
+	const auto *game = static_cast<const char *>(g.game);
+	g.defeated = 0;
+	for (unsigned i = 0; i < turns::kSeats; ++i) {
+		if ((g.session.Mask() & (1u << i)) && Field<int>(layout::PlayerAt(game, i), layout::kPlayerState) == 2)
+			g.defeated |= 1u << i;
 	}
 	g.state = s;
 	g.captured = true;
@@ -392,11 +542,12 @@ void TurnAfterAdvance(char *t)
 	if (!g.advancing || g.failed) return;
 	g.advancing = false;
 	if (g.transport != t || g.game != Game() || Field<unsigned>(t, 0x54) != g.tick + 1 || !g.captured ||
-		Field<uint8_t>(g.gate, 0x108) || !g.session.Record(g.state)) {
+		Field<uint8_t>(g.gate, 0x108) || !g.session.Record(g.state, g.defeated)) {
 		Fail("incomplete native turn");
 		return;
 	}
 	SendAll();
+	if (g.session.Removed()) return;
 	RecoverLocalTurn();
 	if ((g.tick - kFirstTurn) % 250 == 0)
 		LogI("net", "coordinated turns: tick %u, checked %u, local orders %u, scheduled %u", g.tick, g.session.Checked(), g.sent, g.applied);
@@ -414,7 +565,11 @@ void TurnGameThreadTick()
 		TurnReset();
 		return;
 	}
-	if (g.exiting || g.advancing) return;
+	if (g.retryExit) {
+		g.retryExit = !RejoinExitToMenu(g.game);
+		return;
+	}
+	if (g.exiting || g.advancing || (!g.failed && !g.session.Removed() && g_session.freezeTick >= 0)) return;
 	if (!g.failed && !g.session.Removed() && g.session.Started()) Pump();
 	if (g.session.LastPlayer()) {
 		g.exiting = g.skipped = true;
@@ -427,16 +582,28 @@ void TurnGameThreadTick()
 			NetDropLastPlayerVictory(g.game, g.room.local);
 		else LogI("net", "coordinated turns: last player left or room changed before victory");
 	} else if (g.session.Removed()) {
+		if (g.session.Isolated()) SendAll();
 		g.exiting = true;
 		g.recovering = false;
 		g.held.clear();
-		NoteExclusions();
+		NoteDepartures();
 		LogI("net", "coordinated turns V1.4R: local exit at tick %u, seat %u, mask %u", g.tick, g.room.local, g.session.Mask());
-		UiToast(Tr("You fell too far behind to catch up. Returning to the menu."), true);
-		RejoinExitToMenu(g.game);
+		if (g.session.Isolated()) {
+			LeagueMatchIsolated();
+			const unsigned tick = g.session.DesyncTick();
+			LogW("net", "coordinated turns: local desync after defeat on tick %u, seat %u", tick, g.room.local);
+			SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick) + ", local exit after defeat", g.session.ComparedStates());
+			UiToast(Tr("You went out of sync after defeat. Returning to the menu."), true);
+		} else UiToast(Tr("You fell too far behind to catch up. Returning to the menu."), true);
+		if (!RejoinExitToMenu(g.game)) {
+			LogW("net", "coordinated turns: retrying local exit to menu");
+			g.retryExit = true;
+		}
 	} else if (g.failed) {
 		g.exiting = true;
-		UiToast(Tr("Coordinated turns stopped. Check the match log before trying again."), true);
+		if (g.session.StateMismatch())
+			UiToast(TrFmt("The game went out of sync on turn %s. Please save a problem report.", {std::to_string(g.session.AbortTick())}), true);
+		else UiToast(Tr("Coordinated turns stopped. Check the match log before trying again."), true);
 		RejoinExitToMenu(g.game);
 	}
 }
@@ -447,4 +614,9 @@ int RejoinTurnMask()
 	const auto &g = rejoin_impl::g_turns;
 	if (!g.session.Started() || !rejoin_impl::TurnControlsTransport()) return -1;
 	return static_cast<int>(g.session.Mask());
+}
+
+unsigned RejoinDepartedSeats()
+{
+	return rejoin_impl::g_departed.load();
 }

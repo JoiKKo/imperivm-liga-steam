@@ -61,15 +61,15 @@ uint32_t __fastcall HookGetHash(void *state)
 		s.speed = *reinterpret_cast<const uint32_t *>(game + 0x1244);
 		s.clock = *reinterpret_cast<const uint32_t *>(game + 0x1260);
 	}
+#if IMPERIVM_COORDINATED_TURNS
+	TurnRecordState(s);
+#endif
 	{
 		std::lock_guard<std::mutex> lock(g_syncMx);
 		if (g_ring.size() < kSnapshotsKept) g_ring.push_back(s);
 		else g_ring[g_ringNext] = s;
 		g_ringNext = (g_ringNext + 1) % kSnapshotsKept;
 	}
-#if IMPERIVM_COORDINATED_TURNS
-	TurnRecordState(s);
-#endif
 	return g_origGetHash(state);
 }
 
@@ -95,14 +95,14 @@ std::string Counters(const SyncSnapshot &s)
 	return out + b;
 }
 
-void WriteDesyncFile(const std::string &text, bool fresh)
+bool WriteDesyncFile(const std::string &text, bool fresh)
 {
 	std::lock_guard<std::mutex> lock(g_fileMx);
 	EnsureLogDir();
 	FILE *f = _fsopen(DiskPath(kDesyncFile).c_str(), fresh ? "wb" : "ab", _SH_DENYWR);
-	if (!f) return;
-	fwrite(text.data(), 1, text.size(), f);
-	fclose(f);
+	if (!f) return false;
+	const bool written = fwrite(text.data(), 1, text.size(), f) == text.size();
+	return fclose(f) == 0 && written;
 }
 
 std::string PeerName(uint64_t peer)
@@ -128,11 +128,30 @@ bool InstallDesyncSnapshots()
 
 void DesyncSnapshotsReset()
 {
+	ResetMoves();
 	std::lock_guard<std::mutex> lock(g_syncMx);
 	g_ring.clear();
 	g_ringNext = 0;
 	g_seen = Seen();
 	g_localTouches = 0;
+}
+
+void SaveTurnDesync(int tick, const std::string &context, const std::string &compared)
+{
+	// This can be a local exit after defeat. Never send a native desync
+	// request or wait for replies from the other players.
+	const auto mine = Snapshots();
+	std::string text = "[COORDINATED DESYNC]\n" + context + "\n";
+	if (!SyncFind(mine, tick)) text += "Local snapshot for the original tick is unavailable.\n";
+	if (!compared.empty()) text += "\n[COMPARED STATES]\n" + compared;
+	text += "\n[MINE]\n" + SnapshotLines(mine);
+	{
+		std::lock_guard<std::mutex> lock(g_syncMx);
+		g_seen.fileStarted = true;
+	}
+	if (!WriteDesyncFile(text, true)) LogW("match", "could not write turn snapshots for tick %d", tick);
+	if (!WriteMoves(tick > kMovesTicksWritten ? tick - kMovesTicksWritten : 0, tick, context))
+		LogW("match", "could not write turn movements for tick %d", tick);
 }
 
 void DesyncReport(unsigned tick, unsigned hash, unsigned compared)

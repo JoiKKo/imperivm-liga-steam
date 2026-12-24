@@ -14,7 +14,6 @@
 
 #include "miniaudio.h"
 #include "core/config.h"
-#include "core/playeralert.h"
 #include "hooks/dmshim.h"
 #include "core/log.h"
 #include "hooks/gamefiles.h"
@@ -723,11 +722,28 @@ struct UiTone {
 	// Its loudness before the alerts' volume.
 	float volume = 1.0f;
 };
-constexpr int kUiTones = 9;
-// The Roman horn that calls the player (core/playeralert.h); the tones before it are short synthesized beeps.
-constexpr int kUiHorn = 8;
+constexpr int kUiTones = kUiStartChime + 1;
 UiTone g_uiTones[kUiTones];
 std::mutex g_uiMx;
+
+bool LoadStartChime(ma_uint32 rate, std::vector<float> &data)
+{
+	HMODULE self = nullptr;
+	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		reinterpret_cast<LPCWSTR>(&LoadStartChime), &self)) return false;
+	const HRSRC res = FindResourceW(self, L"ROOM_START_CHIME", reinterpret_cast<LPCWSTR>(RT_RCDATA));
+	const HGLOBAL loaded = res ? LoadResource(self, res) : nullptr;
+	const void *wav = loaded ? LockResource(loaded) : nullptr;
+	if (!wav) return false;
+	ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 2, rate);
+	ma_uint64 frames = 0;
+	void *samples = nullptr;
+	if (ma_decode_memory(wav, SizeofResource(self, res), &config, &frames, &samples) != MA_SUCCESS) return false;
+	const auto *pcm = static_cast<const float *>(samples);
+	if (frames) data.assign(pcm, pcm + frames * 2);
+	ma_free(samples, nullptr);
+	return !data.empty();
+}
 
 }
 
@@ -743,7 +759,7 @@ void UiSoundPlay(int kind)
 			int notes;
 			float noteSecs;
 			float volume;
-		} kSpec[kUiHorn] = {{{988.0f, 0, 0, 0}, 1, 0.10f, 0.45f}, {{784.0f, 1047.0f, 1319.0f, 0}, 3, 0.09f, 0.5f}, {{740.0f, 0, 0, 0}, 1, 0.10f, 0.4f},
+		} kSpec[kUiStartChime] = {{{988.0f, 0, 0, 0}, 1, 0.10f, 0.45f}, {{784.0f, 1047.0f, 1319.0f, 0}, 3, 0.09f, 0.5f}, {{740.0f, 0, 0, 0}, 1, 0.10f, 0.4f},
 			// A patron joins: a short fanfare, G C E G.
 			{{784.0f, 1047.0f, 1319.0f, 1568.0f}, 4, 0.12f, 0.55f},
 			// A ranked game won (C E G) or lost (G E flat), a new rank (C G C E, slower) and a rank lost (D A, low).
@@ -752,12 +768,13 @@ void UiSoundPlay(int kind)
 		const ma_uint32 rate = ma_engine_get_sample_rate(&g_engine);
 		std::vector<float> data;
 		ma_uint32 total = 0;
-		float volume = 0.8f;
-		if (kind == kUiHorn) {
-			const std::vector<float> horn = PlayerAlertCornu(rate);
-			total = static_cast<ma_uint32>(horn.size());
-			data.resize(horn.size() * 2);
-			for (size_t i = 0; i < horn.size(); i++) data[i * 2] = data[i * 2 + 1] = horn[i];
+		float volume = 1.0f;
+		if (kind == kUiStartChime) {
+			if (!LoadStartChime(rate, data)) {
+				LogW("audio", "could not load the room start chime");
+				return;
+			}
+			total = static_cast<ma_uint32>(data.size() / 2);
 		}
 		else {
 			const auto &s = kSpec[kind];

@@ -812,10 +812,15 @@ bool RankedTicketOf(int64_t id, LeagueMatchTicket &out)
 	return true;
 }
 
-void RankedGameEnded(int64_t id)
+void RankedGameEnded(int64_t id, bool allowReconnect)
 {
 	std::lock_guard<std::mutex> lock(g_mx);
-	if (id && g.active.id == id && g.active.startedAt) Reconnect(false);
+	if (!id || g.active.id != id || !g.active.startedAt) return;
+	if (allowReconnect) Reconnect(false);
+	else {
+		Idle(false);
+		Save();
+	}
 }
 
 void RankedGameReported(const LeagueReport &report, const std::string &own, const GameRecordFacts &facts, bool read)

@@ -18,7 +18,9 @@ cmake --build build/turns --target winmm
 3. Check that the switch starts off. Have a guest press Ready. Turn on **Coordinated turns** and check that the guest sees the change and needs to press Ready again. Switch it off and on and verify that the host cannot start until everyone has the latest setting. Leave the group in the same room for about ten seconds after the last join to collect samples. Start normally. Do not transfer the host. Check that the original creator retains control, nobody disappears and rejoins, and all PCs show the same owner and coordinator in the activation notice after loading. There is no separate lobby vote or mandatory delay.
 4. Issue commands around the activation notice and compare results across the eight players. Have the observer join, watch the same actions after the configured delay and leave. Check that the player roster and coordinator remain stable. Repeat with viewers allowed but nobody watching, then with spectators disabled. Try 500 ms round-trip time on the owner and then just one guest. Changing latency after activation never triggers a new election.
 5. After activation issue commands together, then have the coordinator leave. Verify a short synchronization pause, the notice naming the new coordinator, uninterrupted lobby membership and continued command execution on the remaining PCs. Repeat in fresh matches with a guest leaving, an owner who does not coordinate leaving, and an owner who also coordinates leaving. Compare using the menu to quit with closing the game window. Surrender alone may leave the player in the lobby.
-6. Try a second departure after the first migration completes, leaving two opponents. Keep playing for at least 30 minutes. Test all three room types. Preserve logs before restarting. Close the game and restore the original DLL on each PC after testing.
+6. With five players, have three leave in quick succession while the first handoff is waiting. Check that the two remaining players can keep playing. Repeat with the coordinator among the departing players.
+7. With at least two people still playing, have a guest who left use **Return to game**. Try once during the handoff and once after it. Verify that everyone reloads the same save, sees the same turn coordinator and can issue orders. Check that only the returning player regains their army. Repeat with a second returning player and with an owner who does not coordinate. Cancel a return during the transfer and verify that play resumes.
+8. Keep playing for at least 30 minutes. Test all three room types. Preserve logs before restarting. Close the game and restore the original DLL on each PC after testing.
 
 ## Diagnostics
 
@@ -36,7 +38,7 @@ Each observation uses ping in milliseconds and adds 5 ms per percentage point of
 
 ## Protocol
 
-The simulation signature carries `ct=15128` and the wire version is 15. Earlier previews are incompatible. Use the same build throughout the group. The game starts with its normal networking. At tick 20 on the map every machine binds Steam peers to native human seats, checks the room owner, match timestamp, DLL build and rules, then broadcasts its seat map, owner, per-match public key and costs in `Ready`. Each peer calculates the result independently and broadcasts `Confirm`. Messages from different senders can arrive in different orders. Each receiver requires matching confirmations from the full roster before applying the first coordinated turn. Only the elected seat can publish frames. The first frame is empty. Local commands collected during agreement wait until that frame has been checked locally.
+The simulation signature carries `ct=16128` and the wire version is 16. Earlier previews are incompatible. Use the same build throughout the group. The game starts with its normal networking. At tick 20 on the map every machine binds Steam peers to native human seats, checks the room owner, match timestamp, DLL build and rules, then broadcasts its seat map, owner, per-match public key and costs in `Ready`. Each peer calculates the result independently and broadcasts `Confirm`. Messages from different senders can arrive in different orders. Each receiver requires matching confirmations from the full roster before applying the first coordinated turn. Only the elected seat can publish frames. The first frame is empty. Local commands collected during agreement wait until that frame has been checked locally.
 
 The original transport queues commands one turn ahead. Step 19 already staged its own commands and sent the batches for 20. At step 20, keep the native receive mask through the last remote packet decode. Clear it in the existing sync hash callback before the native sender builds step 21. This preserves commands issued around activation exactly once. The hash for 21 reflects commands that ran during 20.
 
@@ -46,11 +48,19 @@ After agreement the native wait mask is cleared for this game. Each participant 
 
 ## Pauses, departures and cancellation reports
 
+After a confirmed departure, check for one chat line naming the player and a **(left)** label on that player's F4 row. If two players use the same name, the chat line includes the seat number. Check the same label in diplomacy, statistics and the private chat target. A player excluded for lag gets a separate explanation. A successful return clears only that player's label. Cancelling a return keeps it. The labels are for display only and never become part of the saved names.
+
 The handoff keeps the two pending native pause flags. After that, a request to pause or resume travels as a signed control batch even when its sender has no orders. Peers apply the requested state at the same tick through the game's pause logic. Repeated requests for the same state have no further effect. Network turns continue while the simulation is paused. Test both a host and a guest pausing, a different player resuming after 30 seconds, and a pause around activation.
 
 The league reads connected seats from the running session once coordinated turns take over. When Steam shows only the local player as a member and owner of the same match for a full second, the mod checks the result before asking the game to declare victory. Test the host and a guest as the final survivor. Repeat with a defeated observer and with the results screen already open. Neither case should change the outcome.
 
 For a cancellation, compare `rejoin/turns.txt` in the players' problem reports. Match the start timestamp first. The summary describes the latest cancellation, which can belong to an earlier match. `Origin` identifies the seat that detected the problem. `Sender` identifies the peer that delivered the notice. Relays preserve the original tick, reason and signature. A player who loses connectivity before receiving the notice may only have a local error. The log also records pause and resume requests separately from the cancellation.
+
+A defeated participant can leave a coordinated match without cancelling it for everyone. Each state packet includes the native defeated seats for that exact tick. All machines must agree that the same seat had already lost on the preceding checked turn and remains defeated. That seat alone must have a different snapshot, with every other seat in agreement and at least one survivor still not marked defeated. A machine behind the disputed tick can reach it to supply its sample. Other machines wait for the missing samples.
+
+The isolated player sends the last state, records the local mismatch in `rejoin/desync.txt` and returns to the menu. The remaining players wait for the Steam departure and use the normal handoff, even if the departing player was the coordinator. Test a guest and the host with outstanding orders, a slow third peer and a single remaining player. A split between active players, an unconfirmed defeat or an ambiguous split still ends the match as a desync. The league preserves victories already declared by the game and skips inferring a winner from who stayed connected. A local defeat screen is insufficient evidence of a match victory.
+
+For these cancellations, check the match timestamp, reload generation and original tick before comparing files. The detecting peer keeps the two snapshots it compared in `rejoin/turns.txt` and `rejoin/desync.txt`. Every peer processing the cancellation saves its recent snapshots in `rejoin/desync.txt` and the retained movement and timer events from the preceding 40 ticks through the disputed tick in `rejoin/moves.txt`. A peer can receive the notice before reaching that tick or after its history has expired. The summary labels the native turn and player states as observations at cancellation time. The native game's own `game/desync.txt` can belong to an earlier game.
 
 ## Local recovery and exclusion
 
@@ -76,10 +86,39 @@ The player lobby can advertise a separate Steam lobby for the broadcast. Only me
 4. The sender signs each input once with an ephemeral Windows CNG ECDSA P-256 key and SHA-256. The signed data binds the lobby, match, Steam identity, seat, sequence, command count and original bytes. If a departing sender vanished midway through a broadcast, a receiver missing its direct copy can verify the replay against that sender's initial public key. Private keys stay in memory.
 5. Every survivor sends `Resume` after reaching the agreed tick. Require identical histories, all surviving state checks and uninterrupted sequence numbers. The strictly smaller mask identifies the new group. A new message may overtake another peer's final confirmation and is held until agreement. Ignore delayed traffic from retired identities. Rebuild the coordinator's queue from the remaining direct batches, retaining their original sequences. Discard unapplied orders from departed seats. Reset the next deadline to 120 ms ahead.
 
+While waiting for the initial agreement, each survivor can confirm a further departure after the same grace period. A revised vote can only remove seats at the original frozen tick. Replay still requires every survivor to agree on the final group.
+
+If another player leaves during replay or before sending the last `Resume`, wait for a stable smaller roster. Every remaining player must confirm the same tick, history and states. Complete the original handoff first because some peers may have already received every confirmation. Immediately start the next handoff for the smaller roster. A delayed confirmation from the departed player can then be ignored. If a 128-turn exclusion crosses a `Freeze`, retire the votes superseded by the exclusion.
+
+## Returning to the match
+
+The Steam owner checks the original player and seat after the handoff. A returning player can enter the lobby while the current group keeps playing. The owner orders a stop through the coordinated turn stream. Each remaining player checks the stop tick, the original roster and the new active seats before confirming the shared save. Everyone reloads together, even when hot rejoin is enabled. The new session uses a fresh identifier so messages from the previous session cannot affect it.
+
+The original player can take their army back while it is still in play. Defeat, surrender, exclusion for excessive lag and an ended match prevent a return. A refusal displays the reason sent by the host. A cancellation before the group commits to loading lets the remaining players resume.
+
+The returning player can cancel until acknowledging the coordinated save. The host may send the load command as soon as the last acknowledgement arrives. Before that command, peers watch for the original host leaving, including while waiting for the first save chunk. They require a consistent room with a new owner and the old host absent for three seconds before abandoning the transfer. Losing the host while the final load command is being distributed remains a risk.
+
+## Repeating the eight-player simulations
+
+The regular test suite runs a short smoke test. After `tools\run-tests.bat`, run the full scenarios in PowerShell with:
+
+```powershell
+1..20 | ForEach-Object {
+    & .\build\tests\test_turnhours.exe --hour $_
+    if ($LASTEXITCODE -ne 0) { throw "Scenario $_ failed" }
+}
+```
+
+Each seed runs eight sessions to one hour of active simulated time. The test varies the slow seat, round-trip delay (500 to 1500 ms), traffic and timing. It exercises simultaneous pause requests, owner and coordinator changes, three rapid departures, cancelled transfers, host loss before loading, eight successful returns and temporary stalls. Each sender-to-recipient link delivers messages in order, with jitter and occasional extra delays.
+
+The test uses the turn protocol and a synthetic world with numbered commands. It compares all surviving worlds before each reload and all eight at the end. New orders stop 3.5 seconds before requesting a return and remain off during the transfer. Unapplied orders from departing players are counted separately. Successful reloads copy the agreed world into new sessions. Steam membership, the save transfer and native gameplay are simulated.
+
+Each passing line reports the seed, slow seat (zero-based), nominal RTT in ms, active and elapsed milliseconds, turns, pause cycles, exits, roster settlements, returns, interrupted returns, issued orders, applied orders, retired orders, message deliveries, latency spikes, replay packets and final world digest.
+
 ## Scope
 
 Steam represents password-protected rooms as public rooms with a separate access check. The existing join and invitation rules remain in force. If the local player is the only human and the game expects no remote players, the session keeps the original transport, including when playing against AI. A momentarily incomplete Steam roster alone cannot trigger that decision.
 
-Ranked matches, tournaments, unlisted rooms, loaded saves, viewing clients, ongoing content sync and LAN games stay on their original paths. The handoff requires a running session and at least two remaining human players. It cannot restore an ended match, add or re-admit players, force Steam to detect a silent network outage, or override the game's victory conditions. A second exit during agreement, a prolonged stall, contradictory membership, an invalid signature or a gap beyond the replay window can stop the game. The coordinator has a scheduling advantage. A slow owner can still delay native startup. Session checks and native packet length checks do not validate every gameplay action.
+Ranked matches, tournaments, unlisted rooms, manually loaded saves, viewing clients, ongoing content sync and LAN games stay on their original paths. The handoff requires a running session and at least two remaining human players. It cannot restore an ended match, add new players, force Steam to detect a silent network outage, or override the game's victory conditions. A departure during replay, a prolonged stall, contradictory membership, an invalid signature or a gap beyond the replay window can stop the game. The coordinator has a scheduling advantage. A slow owner can still delay native startup. Session checks and native packet length checks do not validate every gameplay action.
 
 Run `tools\run-tests.bat` from a clean test build. Run `build\tests\test_turnmigration.exe --matrix` for 608 additional combinations of leaving seat, slow seat, timing and in-flight delivery. The sampling, election, turn queue, binary protocol and multi-peer tests use simulated time and need no live Steam account. Before wider rollout, test a real Steam match on separate PCs with the same DLL, including uneven latency, stalls, simultaneous commands, pauses, surrender and disconnects. Repeat with the option off to check existing networking.

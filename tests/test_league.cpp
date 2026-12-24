@@ -478,6 +478,29 @@ void Resolve()
 	CHECK_EQ(o.endedBy, std::string("disconnect"));
 }
 
+void ResolveDesyncAfterDeparture()
+{
+	std::vector<LeagueSeat> seats = {Seat(0, 11, 0, 1, true), Seat(1, 22, 0, 1), Seat(2, 33, 1, 2), Seat(3, 44, 1, 1)};
+	for (LeagueSeat &s : seats) s.human = true;
+	seats[3].left = true;
+
+	// A disconnect can give the only team still standing two wins before the game declares a winner.
+	const LeagueOutcome drop = LeagueResolve(seats, false);
+	CHECK_EQ(drop.endedBy, std::string("disconnect"));
+	CHECK_EQ(drop.results, std::vector<std::string>({"win", "win", "loss", "left"}));
+
+	const LeagueOutcome mismatch = LeagueResolve(seats, true);
+	CHECK_EQ(mismatch.endedBy, std::string("desync"));
+	CHECK_EQ(mismatch.results, std::vector<std::string>({"loss", "loss", "loss", "left"}));
+	CHECK(!mismatch.localLeft);
+
+	// A later mismatch preserves a victory already declared by the game.
+	seats[0].state = 3;
+	const LeagueOutcome decided = LeagueResolve(seats, true);
+	CHECK_EQ(decided.endedBy, std::string("desync"));
+	CHECK_EQ(decided.results, drop.results);
+}
+
 void ResolveRankedDrop()
 {
 	std::vector<LeagueSeat> seats = {Seat(0, 11, 0, 1, true), Seat(1, 22, 1, 1)};
@@ -780,6 +803,7 @@ int main()
 	KeyAndTags();
 	Map();
 	Resolve();
+	ResolveDesyncAfterDeparture();
 	ResolveRankedDrop();
 	ResolveTeam();
 	ReportPlayers();

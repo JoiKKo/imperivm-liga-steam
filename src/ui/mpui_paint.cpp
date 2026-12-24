@@ -1114,7 +1114,7 @@ void PaintRejoin(Painter &p, const State &st)
 		return;
 	}
 	PaintBusyBar(p, d.x + 24, d.y + 140, d.w - 48, 8, GetTickCount());
-	DialogButtons(p, d, {{"Cancel", kRejoinCancel}}, mx, my, true);
+	if (RejoinClientCanCancel()) DialogButtons(p, d, {{"Cancel", kRejoinCancel}}, mx, my, true);
 }
 
 void PaintRecover(Painter &p, const State &st)

@@ -4,5 +4,9 @@
 #pragma once
 #include "core/leagueseats.h"
 
+#include <string>
+
 // Take a fresh snapshot on the game thread, before passing the view to the renderer.
 MatchSeatIds ReadMatchSeats();
+
+void MarkDepartedPlayer(int seat, std::string &displayName);

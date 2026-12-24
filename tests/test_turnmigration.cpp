@@ -27,6 +27,11 @@ struct Delivery {
 	std::string wire;
 };
 
+struct Defeat {
+	unsigned seat = kSeats, tick = 0, owner = 0;
+	uint64_t holdUntil = 0;
+};
+
 enum class Fault { None, History, State, Proof, NetCommands };
 
 Input Batch(unsigned seat, unsigned seq)
@@ -42,8 +47,10 @@ struct Peer {
 	std::array<unsigned, kSeats> applied{};
 	std::vector<std::array<unsigned, kSeats>> history;
 
-	bool Step(uint64_t now, unsigned stop)
+	bool Step(uint64_t now, unsigned stop, const Defeat &loss)
 	{
+		// Hold only the simulation so the last sample can arrive via Record.
+		if (room.local == loss.seat && next == loss.tick + 1 && now < loss.holdUntil) return true;
 		Frame frame;
 		if (next == stop || !session.Next(now, frame)) return session.Error().empty();
 		CHECK_EQ(frame.tick, next);
@@ -61,7 +68,9 @@ struct Peer {
 		}
 		history.push_back(applied);
 		for (unsigned i = 0; i < kSeats; ++i) state.counters[i] = applied[i];
-		return session.Record(state);
+		if (loss.seat == kSeats || frame.tick < loss.tick) return session.Record(state);
+		if (room.local == loss.seat && frame.tick > loss.tick) state.counters[0] ^= 1;
+		return session.Record(state, session.StateMask() & (1u << loss.seat));
 	}
 };
 
@@ -77,6 +86,7 @@ struct Match {
 	uint64_t now = 0, changed = 0;
 	unsigned replays = 0, missing = 0, votes = 0, freezes = 0;
 	Fault fault = Fault::None;
+	Defeat loss;
 	std::string error;
 
 	unsigned Delay(unsigned from, unsigned to) const { return from == slow || to == slow ? 250 : 15; }
@@ -196,8 +206,9 @@ struct Match {
 					if (!s.Observe(mask, owner, now)) return Failed(i);
 				}
 				const unsigned before = peer.next;
-				if (!peer.Step(now, stop)) return Failed(i);
-				if (!stop && before != peer.next && !s.Migrating() && !s.Submit(Batch(i, ++peer.sent), now)) return Failed(i);
+				if (!peer.Step(now, stop, loss)) return Failed(i);
+				if (!stop && before != peer.next && !s.Migrating() && !s.Removed() &&
+					!s.Submit(Batch(i, ++peer.sent), now)) return Failed(i);
 				for (const auto &wire : s.TakeOutput()) {
 					Packet packet;
 					CHECK(Decode(wire, packet));
@@ -206,12 +217,18 @@ struct Match {
 					if (packet.kind == Kind::Freeze) ++freezes;
 					if (packet.kind == Kind::Replay) ++replays;
 					if (packet.kind == Kind::Frame) CHECK_EQ(i, s.Coordinator());
+					const unsigned recipients = s.Recipients(wire);
 					for (unsigned j = 0; j < peers.size(); ++j) {
-						if (j == i || !Alive(j) || !(s.Destinations() & (1u << j))) continue;
+						if (j == i || !Alive(j) || !(recipients & (1u << j))) continue;
 						Delivery d{i, j, wire};
 						if (fault != Fault::None) Alter(d, packet);
 						transit.emplace(now + Delay(i, j), d);
 					}
+				}
+				if (i == loss.seat && s.Removed()) {
+					// Drain must recover these outstanding orders after the handoff.
+					if (slow != i && slow < peers.size()) CHECK(peers[slow].sent > peers[loss.owner].applied[slow]);
+					Drop(i, loss.owner);
 				}
 			}
 		}
@@ -447,6 +464,138 @@ void SuccessiveDepartures()
 	CHECK(match.peers[5].session.LastPlayer());
 }
 
+void SuccessiveDeparturesAtTurn97()
+{
+	Match match(4, 5);
+	if (!match.Play(11000, 97)) return;
+	match.Drop(4, 0);
+	if (!match.Play(1100, 97)) return;
+	auto &host = match.peers[0];
+	CHECK_EQ(host.next, 97u);
+	CHECK(host.session.Migrating());
+	CHECK_EQ(host.session.Destinations(), 0b01111u);
+	match.Drop(3, 0);
+	if (!match.Play(250, 97)) return;
+	match.Drop(2, 0);
+	if (!match.Play(900)) return;
+	CHECK_EQ(host.session.Destinations(), 0b01111u);
+	if (!match.Play(16000)) return;
+	match.Verify(0);
+	CHECK(host.next > 97 + 50);
+	CHECK(!host.session.LastPlayer() && !match.peers[1].session.LastPlayer());
+	match.Drain();
+	// No former seat can join the old timeline after the handoff.
+	CHECK(!host.session.Observe(0b00111, 0, match.now));
+	CHECK_EQ(host.session.Mask(), 0b00011u);
+}
+
+void SuccessiveDeparturesDuringElection()
+{
+	Match match(4, 5);
+	if (!match.Play(5000)) return;
+	match.CutLastFrame(0);
+	match.Drop(0, 1);
+	if (!match.Play(1350)) return;
+	CHECK(match.peers[1].session.Migrating());
+	match.Drop(3, 1);
+	if (!match.Play(350)) return;
+	match.Drop(2, 1);
+	if (!match.Play(16000)) return;
+	match.Verify(1);
+	CHECK(match.replays > 0);
+	match.Drain();
+}
+
+void FreezeAcrossExclusion(bool anotherLeaves)
+{
+	Match match(1);
+	if (!match.Play(4000)) return;
+	// Seat 3 stops replying. Steam still lists it. One guest sees a
+	// departure about a second before the coordinator hits its limit.
+	const unsigned limit = match.peers[3].next + kWindow;
+	match.current.mask &= ~(1u << 3);
+	if (!match.Play((kWindow - 10) * kStepMs)) return;
+	if (anotherLeaves) match.current.mask &= ~(1u << 2);
+	match.peers[1].view.mask &= ~(1u << (anotherLeaves ? 2 : 3));
+	if (!match.Play(10 * kStepMs)) return;
+	const auto &host = match.peers[0].session;
+	const auto &guest = match.peers[1].session;
+	CHECK(guest.Migrating());
+	CHECK_EQ(host.Excluded(), 0u);
+	// The slow guest's Freeze and the coordinator's Exclude cross in flight.
+	if (!match.Play(kStepMs)) return;
+	CHECK_EQ(match.peers[0].next, limit + 1);
+	CHECK_EQ(host.Excluded(), 1u << 3);
+	CHECK_EQ(guest.Excluded(), 0u);
+	for (auto &peer : match.peers) peer.view = match.current;
+	if (!match.Play(16000)) return;
+	CHECK_EQ(guest.Excluded(), 1u << 3);
+	match.Verify(0);
+	match.Drain();
+}
+
+enum class FinalResume { Missing, Partial, Delayed };
+
+void ExitDuringResume(FinalResume delivery)
+{
+	Match match(1);
+	if (!match.Play(5000)) return;
+	match.Drop(3, 0);
+	const bool missing = delivery == FinalResume::Missing;
+	const bool delayed = delivery == FinalResume::Delayed;
+	if (!match.Play(missing ? 1600 : 1755)) return;
+	CHECK_EQ(match.freezes, 3u);
+	// Seat 1 exits before its Resume, during the broadcast, or with
+	// the owner's copy still in transit. No later packets can overtake it.
+	unsigned targets = 0;
+	auto cut = match.transit.end();
+	for (auto it = match.transit.begin(); it != match.transit.end(); ++it) {
+		if (it->second.from != 1) continue;
+		Packet p;
+		CHECK(Decode(it->second.wire, p));
+		CHECK(p.kind == Kind::Resume);
+		targets |= 1u << it->second.to;
+		if (it->second.to == (delayed ? 0u : 2u)) cut = it;
+	}
+	CHECK_EQ(targets, missing ? 0u : 0b0101u);
+	if (cut != match.transit.end()) {
+		if (delayed) match.transit.emplace(cut->first + 2300, cut->second);
+		match.transit.erase(cut);
+	}
+	match.Drop(1, 0);
+	if (delayed) match.changed += 1000;
+	if (!match.Play(500)) return;
+	const auto &host = match.peers[0].session;
+	CHECK_EQ(host.Mask(), delivery == FinalResume::Partial ? 0b0111u : kAll);
+	CHECK_EQ(match.peers[2].session.Mask(), delayed ? 0b0111u : kAll);
+	if (delayed) {
+		// The owner starts a second handoff before the old Resume arrives.
+		if (!match.Play(2000)) return;
+		CHECK_EQ(host.Mask(), 0b0111u);
+		CHECK(host.Migrating());
+	}
+	if (!match.Play(16000)) return;
+	match.Verify(0);
+	match.Drain();
+}
+
+void CancelReloadAfterLongWait()
+{
+	Match match(3);
+	if (!match.Play(5000)) return;
+	auto &host = match.peers[0];
+	const unsigned next = host.next;
+	CHECK(host.session.Observe(1, 0, match.now));
+	match.now += 90000;
+	for (auto &peer : match.peers) peer.session.ResumeAfterReloadCancel(match.now);
+	CHECK(host.session.Observe(1, 0, match.now));
+	CHECK(!host.session.LastPlayer());
+	if (!match.Play(3000)) return;
+	match.Verify(0);
+	CHECK(host.next > next + 10);
+	match.Drain();
+}
+
 void DepartureAfterTimeout()
 {
 	Match match(1, 2);
@@ -552,6 +701,38 @@ void DivergenceAfterHandoff()
 	match.fault = Fault::State;
 	CHECK(!match.Run(1000));
 	CHECK(match.error.find("state mismatch") != std::string::npos);
+}
+
+void DefeatedDesync(unsigned slow, unsigned seat, unsigned owner)
+{
+	Match match(slow);
+	if (!match.Play(5000)) return;
+	if (seat != 0) {
+		match.Drop(3, 0);
+		if (!match.Play(6000)) return;
+	}
+	match.Verify(0);
+	const unsigned roster = match.current.mask;
+	const unsigned bit = 1u << seat;
+	const unsigned tick = match.peers[0].next + 3;
+	match.loss = {seat, tick, owner, seat == slow ? match.now + 2000 : 0};
+	if (!match.Play(10000)) return;
+	CHECK_EQ(match.current.mask, roster & ~bit);
+	CHECK_EQ(match.current.owner, owner);
+	match.Verify(owner);
+	for (unsigned i = 0; i < match.peers.size(); ++i) {
+		const auto &peer = match.peers[i];
+		CHECK_EQ(peer.session.Desynced(), (roster & (1u << i)) ? bit : 0u);
+		if (roster & (1u << i)) CHECK_EQ(peer.session.DesyncTick(), tick + 1);
+		CHECK_EQ(peer.session.Removed(), i == seat);
+		CHECK(peer.session.Error().empty());
+		if (match.Alive(i)) {
+			CHECK(!peer.session.LastPlayer() && !peer.session.WaitingForDeparture());
+			CHECK(peer.next > tick + 20);
+		}
+	}
+	if (seat == slow) CHECK_EQ(match.peers[seat].next, tick + 2);
+	match.Drain();
 }
 
 // Team assignments are game data. Both teams share the same eight-seat
@@ -681,6 +862,14 @@ int main(int argc, char **argv)
 	LastPlayer(1);
 	LastPlayerDuringHandoff();
 	SuccessiveDepartures();
+	SuccessiveDeparturesAtTurn97();
+	SuccessiveDeparturesDuringElection();
+	FreezeAcrossExclusion(false);
+	FreezeAcrossExclusion(true);
+	ExitDuringResume(FinalResume::Missing);
+	ExitDuringResume(FinalResume::Partial);
+	ExitDuringResume(FinalResume::Delayed);
+	CancelReloadAfterLongWait();
 	DepartureAfterTimeout();
 	IncompleteDeparture();
 	PreserveResult();
@@ -688,6 +877,9 @@ int main(int argc, char **argv)
 	Disagreement(false);
 	DifferentHistory();
 	DivergenceAfterHandoff();
+	DefeatedDesync(2, 2, 0); // Last sample recorded locally after a previous departure.
+	DefeatedDesync(1, 2, 0); // Fast guest waits for the slow survivor's sample.
+	DefeatedDesync(3, 0, 1); // Owner and coordinator must hand off with inputs in flight.
 	EightWithSpectators(0, 1, 1, 0, 2); // Coordinator, then owner.
 	EightWithSpectators(0, 1, 0, 7, 1); // Owner alone.
 	EightWithSpectators(7, 0, 0, 4, 4); // Owner and coordinator together.

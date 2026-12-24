@@ -161,10 +161,10 @@ void AllToAll(unsigned count, unsigned slow, unsigned slowLink, unsigned owner, 
 	}
 }
 
-void Ready(Session &s, unsigned local = 0, unsigned count = 2)
+void Ready(Session &s, unsigned local = 0, unsigned count = 2, unsigned first = kFirst)
 {
 	const auto r = Seats(local, count);
-	CHECK(s.Start(r, kFirst, 0));
+	CHECK(s.Start(r, first, 0));
 	CHECK_EQ(s.TakeOutput().size(), 1u);
 	for (unsigned i = 0; i < count; ++i) {
 		if (i != local) CHECK(s.Receive(r.roster[i], Encode(Message(Kind::Ready, i, count)), 0));
@@ -438,6 +438,7 @@ void DivergenceAndAbort()
 	CHECK(!s.Receive(r.roster[1], Encode(state), 140));
 	CHECK(s.Error().find("slots") != std::string::npos);
 	CHECK(s.Error().find("ai") != std::string::npos);
+	CHECK(s.StateMismatch());
 	CHECK_EQ(s.Checked(), 0u);
 	const auto wires = s.TakeOutput();
 	CHECK_EQ(wires.size(), 1u);
@@ -458,6 +459,8 @@ void DivergenceAndAbort()
 	CHECK_EQ(guest.AbortOrigin(), 0u);
 	CHECK_EQ(guest.AbortSender(), 0u);
 	CHECK_EQ(guest.AbortTick(), kFirst);
+	CHECK(guest.StateMismatch());
+	CHECK(guest.ComparedStates().empty());
 	const auto forwarded = guest.TakeOutput();
 	CHECK_EQ(forwarded.size(), 1u);
 	if (!forwarded.empty()) {
@@ -471,10 +474,208 @@ void DivergenceAndAbort()
 	CHECK_EQ(s.AbortOrigin(), kSeats);
 	CHECK_EQ(s.AbortSender(), kSeats);
 	CHECK_EQ(s.AbortTick(), 0u);
+	CHECK(!s.StateMismatch());
+	CHECK(s.ComparedStates().empty());
 	state.state = State(kFirst, 1);
 	++state.state.clock;
 	CHECK(!s.Receive(r.roster[1], Encode(state), 140));
 	CHECK(s.Error().find("clock") != std::string::npos);
+}
+
+void MismatchAfterDeparture()
+{
+	// Reproduce the reported roster, tick and order of detection. The
+	// native counter values were not available in the original reports.
+	constexpr unsigned tick = 19121;
+	const auto room = Seats(0, 3);
+	Session host, guest;
+	Ready(host, 0, 3, tick);
+	Ready(guest, 2, 3, tick);
+	Frame f;
+	CHECK(host.Next(kStepMs, f));
+	CHECK(host.Record(State(tick, 0)));
+	for (const auto &wire : host.TakeOutput()) CHECK(guest.Receive(room.roster[0], wire, kStepMs + 1));
+	CHECK(guest.Next(kStepMs + 1, f));
+	auto local = State(tick, 2);
+	local.counters[0] ^= 1;
+	local.counters[1] ^= 1;
+	CHECK(!guest.Record(local));
+	CHECK(guest.StateMismatch());
+	CHECK_EQ(guest.Error(), std::string("state mismatch on tick 19121 in slots, threads (seats 0 and 2)"));
+	CHECK_EQ(guest.AbortOrigin(), 2u);
+	CHECK_EQ(guest.AbortTick(), tick);
+	auto remote = State(tick, 0);
+	remote.delay = 0;
+	remote.mask = local.mask = 7;
+	CHECK_EQ(guest.ComparedStates(), "Seat 0: " + SyncSnapshotLine(remote) + "\r\nSeat 2: " + SyncSnapshotLine(local) + "\r\n");
+	const auto abort = guest.TakeOutput();
+	CHECK_EQ(abort.size(), 1u);
+	if (abort.empty()) return;
+	CHECK(!host.Receive(room.roster[2], abort.front(), kStepMs + 2));
+	CHECK(host.StateMismatch());
+	CHECK_EQ(host.AbortTick(), tick);
+	CHECK_EQ(host.Error(), guest.Error());
+	CHECK(host.ComparedStates().empty());
+	Ready(host);
+	host.Abort("state mismatch on tick 19121 in slots, threads (seats 0 and 2)");
+	CHECK(!host.StateMismatch());
+}
+
+void LastOpponentDesync()
+{
+	constexpr unsigned defeated = 1u << 1;
+	const auto room = Seats(0);
+	Session host, guest;
+	Ready(host);
+	Ready(guest, 1);
+	Frame f;
+	for (unsigned n = 0; n < 2; ++n) {
+		const unsigned now = (n + 1) * kStepMs;
+		CHECK(host.Next(now, f));
+		CHECK(host.Record(State(kFirst + n, 0), defeated));
+		for (const auto &wire : host.TakeOutput()) CHECK(guest.Receive(room.roster[0], wire, now));
+		CHECK(guest.Next(now, f));
+		auto local = State(kFirst + n, 1);
+		if (n) local.counters[0] ^= 1;
+		CHECK(guest.Record(local, defeated));
+		CHECK_EQ(guest.Removed(), n == 1);
+		const auto out = guest.TakeOutput();
+		CHECK_EQ(out.size(), 1u);
+		for (const auto &wire : out) {
+			Packet p;
+			CHECK(Decode(wire, p));
+			CHECK(p.kind == Kind::State);
+			CHECK_EQ(p.defeated, defeated);
+			CHECK(guest.Recipients(wire) & 1u);
+			CHECK(host.Receive(room.roster[1], wire, now));
+		}
+	}
+	CHECK(guest.Isolated() && guest.Error().empty());
+	CHECK(!guest.ComparedStates().empty());
+	CHECK(host.ComparedStates().empty());
+	CHECK_EQ(host.Desynced(), defeated);
+	CHECK(host.WaitingForDeparture() && !host.Removed() && !host.LastPlayer());
+	CHECK(!host.Next(3 * kStepMs, f));
+	CHECK(host.Observe(1, 0, 3 * kStepMs));
+	CHECK(!host.LastPlayer());
+	CHECK(host.Observe(1, 0, 3 * kStepMs + 1000));
+	CHECK(host.LastPlayer() && host.Error().empty() && host.TakeOutput().empty());
+}
+
+bool RemoteState(Session &s, unsigned count, unsigned seat, const SyncSnapshot &state, unsigned defeated, unsigned now)
+{
+	auto p = Message(Kind::State, seat, count);
+	p.state = state;
+	p.defeated = defeated;
+	return s.Receive(p.roster[seat], Encode(p), now);
+}
+
+void RemoteSplitBeforeRecord()
+{
+	// Reported mask and counters. The missing third report is modelled
+	// here as agreeing with the host, with a prior unanimous defeat.
+	constexpr unsigned first = 19120;
+	constexpr unsigned defeated = 1u << 2;
+	Session guest;
+	Ready(guest, 1, 3, first);
+	// Both remote turns overtake our simulation, including our vote on the
+	// preceding defeat. Each sender's messages are still in FIFO order.
+	for (unsigned n = 0; n < 2; ++n) {
+		const unsigned now = (n + 1) * kStepMs;
+		auto turn = Message(Kind::Frame, 0, 3);
+		turn.frame.tick = first + n;
+		CHECK(guest.Receive(turn.roster[0], Encode(turn), now));
+		CHECK(RemoteState(guest, 3, 0, State(first + n, 0), defeated, now));
+		auto remote = State(first + n, 2);
+		if (n) {
+			remote.counters[0] ^= 1;
+			remote.counters[1] ^= 1;
+		}
+		CHECK(RemoteState(guest, 3, 2, remote, defeated, now));
+	}
+	Frame f;
+	for (unsigned n = 0; n < 2; ++n) {
+		CHECK_EQ(guest.Checked(), n);
+		CHECK(guest.Next(2 * kStepMs, f));
+		CHECK_EQ(guest.Desynced(), 0u);
+		CHECK(guest.Record(State(first + n, 1), defeated));
+	}
+	CHECK_EQ(guest.Desynced(), defeated);
+	CHECK_EQ(guest.DesyncTick(), 19121u);
+	CHECK(guest.WaitingForDeparture() && !guest.Removed() && guest.Error().empty());
+}
+
+void LateDefeatVote(bool lost)
+{
+	const unsigned defeated = lost ? 1u << 1 : 0;
+	Session host;
+	Ready(host, 0, 3);
+	Frame f;
+	CHECK(host.Next(kStepMs, f));
+	CHECK(host.Record(State(kFirst, 0), defeated));
+	CHECK(RemoteState(host, 3, 1, State(kFirst, 1), defeated, kStepMs));
+	CHECK(host.Next(2 * kStepMs, f));
+	CHECK(host.Record(State(kFirst + 1, 0), defeated));
+	auto split = State(kFirst + 1, 1);
+	split.counters[0] ^= 1;
+	CHECK_EQ(RemoteState(host, 3, 1, split, defeated, 2 * kStepMs), lost);
+	CHECK_EQ(host.Checked(), 0u);
+	CHECK_EQ(host.Desynced(), 0u);
+	if (!lost) {
+		CHECK(host.StateMismatch());
+		CHECK_EQ(host.AbortTick(), kFirst + 1);
+		return;
+	}
+	CHECK(!host.Next(3 * kStepMs, f));
+	CHECK(RemoteState(host, 3, 2, State(kFirst, 2), defeated, 3 * kStepMs));
+	CHECK_EQ(host.Checked(), 1u);
+	CHECK(!host.Next(3 * kStepMs, f));
+	CHECK_EQ(host.Desynced(), 0u);
+	CHECK(RemoteState(host, 3, 2, State(kFirst + 1, 2), defeated, 3 * kStepMs));
+	CHECK_EQ(host.Desynced(), defeated);
+	CHECK_EQ(host.DesyncTick(), kFirst + 1);
+	CHECK(host.WaitingForDeparture() && !host.Removed() && host.Error().empty());
+}
+
+void RejectSplit(const std::vector<unsigned> &previous, const std::vector<unsigned> &current, unsigned divergent)
+{
+	const auto count = static_cast<unsigned>(current.size());
+	Session host;
+	Ready(host, 0, count);
+	unsigned tick = kFirst;
+	const auto play = [&](const std::vector<unsigned> &votes, unsigned different) {
+		Frame f;
+		const unsigned now = (tick - kFirst + 1) * kStepMs;
+		CHECK(host.Next(now, f));
+		for (unsigned i = 0; i < count; ++i) {
+			auto state = State(tick, i);
+			if (different & (1u << i)) state.counters[0] ^= 1;
+			const bool ok = i ? RemoteState(host, count, i, state, votes[i], now) : host.Record(state, votes[i]);
+			CHECK_EQ(ok, !different || i + 1 < count);
+			CHECK_EQ(host.Desynced(), 0u);
+		}
+	};
+	if (!previous.empty()) {
+		play(previous, 0);
+		++tick;
+	}
+	play(current, divergent);
+	CHECK(host.StateMismatch() && !host.Removed());
+	CHECK_EQ(host.AbortTick(), tick);
+}
+
+void UnsafeDefeatSplits()
+{
+	constexpr unsigned lost = 1u << 2;
+	RejectSplit({}, {lost, lost, lost}, lost);
+	RejectSplit({lost, 0, lost}, {lost, lost, lost}, lost);
+	RejectSplit({lost, lost, lost}, {lost, 0, lost}, lost);
+	// A defeated peer agrees with the other live player against the host.
+	RejectSplit({2, 2, 2}, {2, 2, 2}, 1);
+	// Two defeated peers disagree with both survivors, or nobody is live.
+	const std::vector<unsigned> tied(4, 0b1010);
+	RejectSplit(tied, tied, 0b1010);
+	RejectSplit({3, 3}, {3, 3}, 2);
 }
 
 void RelayedAbort()
@@ -523,6 +724,7 @@ void RelayedAbort()
 	CHECK(!receiver.Receive(r.roster[2], direct.front(), 12002));
 	receiver.Abort("turn timeout");
 	CHECK_EQ(receiver.Error(), origin.Error());
+	CHECK(!receiver.StateMismatch());
 	CHECK_EQ(receiver.AbortOrigin(), 2u);
 	CHECK_EQ(receiver.AbortSender(), 1u);
 	CHECK_EQ(receiver.AbortTick(), kFirst);
@@ -622,6 +824,12 @@ int main()
 	for (const auto mode : {CopyCase::Direct, CopyCase::Substituted, CopyCase::EarlyFrame,
 		CopyCase::BadProof, CopyCase::LateConflict}) ConfirmDirectInput(mode);
 	DivergenceAndAbort();
+	MismatchAfterDeparture();
+	LastOpponentDesync();
+	RemoteSplitBeforeRecord();
+	LateDefeatVote(false);
+	LateDefeatVote(true);
+	UnsafeDefeatSplits();
 	RelayedAbort();
 	SparseRoom();
 	MissingMessagesAndBounds();

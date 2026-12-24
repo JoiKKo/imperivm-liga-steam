@@ -1014,6 +1014,7 @@ RECT ChatUiDraw(uint32_t *buf, int w, int h)
 			v.targetScope = t.kind == kTargetAllies ? kChatAllies : t.kind == kTargetAll ? kChatAll : kChatPrivate;
 			if (const ChatPlayer *p = t.kind == kTargetPlayer ? PlayerOf(s.match, t.player) : nullptr) {
 				v.targetName = ClanDisplayName(seats.For(p->index), p->name);
+				MarkDepartedPlayer(p->index, v.targetName);
 				v.targetColor = ColorOf(p->rgb);
 			}
 		}
