@@ -4,6 +4,7 @@
 #include "net/rejoin_internal.h"
 #include "net/leagueclient.h"
 #include "net/netdrop.h"
+#include "net/steamnet.h"
 #include "net/turnpause.h"
 #include "net/turnrender.h"
 #include "net/turnsession.h"
@@ -162,14 +163,22 @@ void ReportStop()
 	const auto origin = player(s.AbortOrigin());
 	const auto sender = player(s.AbortSender());
 	const unsigned tick = s.AbortTick() ? s.AbortTick() : g.tick;
+	const uint64_t match = g.original.match ? g.original.match : g.room.match ? g.room.match : SteamGameStartedAtMs();
+	LogE("match", "session failure id=%llu local=%d tick=%u kind=turns generation=%u", match,
+		s.Started() ? static_cast<int>(g.room.local) : -1, tick, g.original.generation);
 	LogE("net", "coordinated turns stopped at tick %u after %u checked states: origin %s, original tick %u, sender %s, reason %s",
 		g.tick, s.Checked(), origin.c_str(), tick, sender.c_str(), s.Error().c_str());
-	std::string text = "Last coordinated turn cancellation\r\nMatch start (ms): " + std::to_string(g.room.match) +
+	std::string text = "Last coordinated turn cancellation\r\nMatch start (ms): " + std::to_string(match) +
 		"\r\nOrigin: " + origin + "\r\nOriginal tick: " + std::to_string(tick) + "\r\nReason: " + s.Error() +
 		"\r\nSender: " + sender + "\r\nLocal: " + player(s.Started() ? g.room.local : turns::kSeats) +
 		"\r\nLocal tick: " + std::to_string(g.tick) + "\r\nChecked states: " + std::to_string(s.Checked()) + "\r\n";
+	text += "Reload generation: " + std::to_string(g.original.generation) + "\r\n";
+	if (s.Started()) {
+		text += "Host seat: " + std::to_string(s.Owner()) + "\r\n";
+		if (s.Coordinator() < turns::kSeats) text += "Coordinator seat: " + std::to_string(s.Coordinator()) + "\r\n";
+		text += "Active seat mask: " + std::to_string(s.Mask()) + "\r\nQueued frames: " + std::to_string(s.QueuedFrames()) + "\r\n";
+	}
 	if (s.StateMismatch()) {
-		text += "Reload generation: " + std::to_string(g.original.generation) + "\r\n";
 		if (g.game && g.game == Game() && g.transport == Transport()) {
 			// A defeated player's end screen is independent of the match end.
 			const auto *game = static_cast<const char *>(g.game);
@@ -463,6 +472,7 @@ bool TurnBeforeAdvance(char *t)
 		g.room.roster = g.original.players;
 		if (g.original.generation)
 			LogI("net", "coordinated turns: restarting after reload %u, active seats %u", g.original.generation, g.session.Mask());
+		LogI("match", "session bound id=%llu local=%u host=%u generation=%u", g.room.match, g.room.local, g.room.host, g.original.generation);
 		LogI("net", "coordinated turns: confirming seats, local %u host %u", g.room.local, g.room.host);
 		SendAll();
 	}
@@ -587,6 +597,8 @@ void TurnGameThreadTick()
 		g.recovering = false;
 		g.held.clear();
 		NoteDepartures();
+		LogW("match", "session failure id=%llu local=%u tick=%u kind=%s generation=%u", g.room.match, g.room.local,
+			g.session.Isolated() ? g.session.DesyncTick() : g.tick, g.session.Isolated() ? "isolated" : "lag", g.original.generation);
 		LogI("net", "coordinated turns V1.4R: local exit at tick %u, seat %u, mask %u", g.tick, g.room.local, g.session.Mask());
 		if (g.session.Isolated()) {
 			LeagueMatchIsolated();

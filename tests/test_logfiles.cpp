@@ -63,6 +63,7 @@ void Unclean(const std::string &dir)
 	state = PrepareLogFiles(p);
 	CHECK(state.previousUnclean);
 	CHECK_EQ(test::ReadFile(p.crashed), "next session");
+	CHECK_EQ(test::ReadFile(p.previousCrash), "the bad one");
 
 	RemoveSessionLock(p);
 	NewSession(p, "fine again");
@@ -171,6 +172,8 @@ void Prune(const std::string &dir)
 	test::WriteFile(oldest, std::string(1000, 'a'));
 	test::WriteFile(middle, std::string(1000, 'b'));
 	test::WriteFile(newest, std::string(1000, 'd'));
+	const auto report = p.modDir + "\\reports\\imperivm-report-20261224-004842.zip";
+	test::WriteFile(report, std::string(11000, 'r'));
 	test::SetFileTimeValue(oldest, kBase);
 	test::SetFileTimeValue(middle, kBase + kSecond);
 	test::SetFileTimeValue(newest, kBase + 2 * kSecond);
@@ -183,8 +186,13 @@ void Prune(const std::string &dir)
 	PruneLogFolder(p, 4000);
 	CHECK(!test::Exists(middle));
 	CHECK(test::Exists(newest));
+	test::WriteFile(p.modDir + "\\rejoin\\turns.txt", "last turn");
+	test::WriteFile(p.modDir + "\\rejoin\\desync.txt", "state snapshots");
 	PruneLogFolder(p, 1);
 	CHECK(!test::Exists(newest));
+	CHECK(test::Exists(report));
+	CHECK(test::Exists(p.modDir + "\\rejoin\\turns.txt"));
+	CHECK(test::Exists(p.modDir + "\\rejoin\\desync.txt"));
 	CHECK(test::Exists(p.current) && test::Exists(p.crashed) && test::Exists(p.Numbered(1)));
 }
 

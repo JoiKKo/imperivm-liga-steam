@@ -121,6 +121,18 @@ La pausa y la reanudación se aplican en el mismo turno para todos. Si durante u
 
 Si se cancelan los turnos, el ZIP del informe incluye `rejoin/turns.txt`. Comprobad la fecha de inicio de la partida. El archivo guarda la última cancelación, el motivo, el turno y el asiento que la detectó (`Origin`). El jugador que retransmite el aviso (`Sender`) puede ser otro. Los asientos se numeran desde cero.
 
+### Comparar informes de varios jugadores
+
+En **Opciones → Sistema → Si algo falla**, cada jugador puede crear un informe. El archivo `00-summary.txt` ordena las incidencias de cada sesión de más reciente a más antigua. Los números de jugador empiezan en 1 y corresponden a los puestos técnicos desde 0. El primer jugador que detectó una diferencia no es necesariamente quien la provocó. Una excepción registrada puede haberse recuperado. El archivo `report-info.txt` indica la fecha local de cada registro de origen. Los archivos adjuntos pueden proceder de partidas diferentes.
+
+En Windows, desde el directorio del código fuente, ejecuta en PowerShell
+
+```powershell
+.\tools\compare-reports.ps1 -Path .\jugador1.zip,.\jugador2.zip
+```
+
+La herramienta lee `diagnosis.json` o, en versiones anteriores, `rejoin/turns.txt`. Compara el identificador de partida y el turno original. Revisa las diferencias de compilación, recarga, origen y motivo antes de vincular los avisos. Dos equipos pueden detenerse en turnos locales distintos. Una cancelación sin registro coincidente se indica por separado. Los registros de fallos incluyen la ruta y la línea dentro del ZIP. Para investigar una desincronización, revisa las primeras diferencias de estado y las capturas disponibles en `rejoin/desync.txt`.
+
 En Liga, torneos, WAR CLANS, partidas guardadas, LAN y partidas que empiezan con un único humano se conserva el sistema de turnos anterior. Los cinco minutos para reconectar en Liga siguen vigentes. En el código fuente, consulta `docs/coordinated-turns.md` para ver cómo probarlo.
 
 ## Prueba local

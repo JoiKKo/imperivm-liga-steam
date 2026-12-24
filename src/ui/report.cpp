@@ -9,6 +9,7 @@
 #include <string>
 
 #include "core/guard.h"
+#include "core/buildid.h"
 #include "core/log.h"
 #include "core/logfiles.h"
 #include "core/logreport.h"
@@ -58,6 +59,7 @@ std::string BuildInfo()
 	std::string text;
 	text += "Mod version: " + std::string(ModVersionText()) + "\r\n";
 	text += "Build: " + BuildStampText(BuildStamp()) + "\r\n";
+	text += "DLL SHA-256: " + BuildSha256() + "\r\n";
 	text += "Windows: " + DescribeWindows() + "\r\n";
 	text += "CPU: " + DescribeCpu() + "\r\n";
 	text += "Memory: " + DescribeMemory() + "\r\n";

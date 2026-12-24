@@ -10,6 +10,7 @@ struct LogPaths {
 	std::string modDir;
 	std::string current;
 	std::string crashed;
+	std::string previousCrash;
 	std::string lock;
 
 	std::string Numbered(int n) const;

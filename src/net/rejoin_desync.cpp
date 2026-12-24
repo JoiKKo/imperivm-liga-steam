@@ -158,12 +158,18 @@ void DesyncReport(unsigned tick, unsigned hash, unsigned compared)
 {
 	const std::vector<SyncSnapshot> mine = Snapshots();
 	const SyncSnapshot *at = SyncFind(mine, static_cast<int32_t>(tick));
+	const auto match = SteamGameStartedAtMs();
+	const auto transport = Transport();
+	const int seat = transport ? *reinterpret_cast<const int *>(transport + 0x4c) : -1;
+	const int local = seat >= 0 && seat < 8 ? seat : -1;
+	LogE("match", "session failure id=%lld local=%d tick=%u kind=desync", match, local, tick);
 	LogE("match", "DESYNC at tick %u: my fingerprint %08x, the other's %08x. Fingerprints then: %s", tick, hash, compared,
 		at ? Counters(*at).c_str() : "(not kept)");
 	if (at && at->Hash() != hash) LogW("match", "desync: the counters kept for tick %u make %08x, not %08x", tick, at->Hash(), hash);
 	const std::string tune = NetTuneDescribe(), signature = NetSimSignature();
 	LogI("match", "desync: network %s; simulation %s; rules %x", tune.c_str(), signature.c_str(), ModRulesActive());
 	std::string text = "[DESYNC]\ntick " + std::to_string(tick) + "\n";
+	text += "Match start (ms): " + std::to_string(match) + "\nLocal seat: " + std::to_string(local) + "\n";
 	char line[96];
 	sprintf_s(line, "my fingerprint %08x, the other's %08x\n", hash, compared);
 	text += line;
@@ -183,7 +189,7 @@ void DesyncReport(unsigned tick, unsigned hash, unsigned compared)
 		g_seen.hash = hash;
 		g_seen.compared = compared;
 	}
-	WriteDesyncFile(fresh ? text : "\n" + text, fresh);
+	if (!WriteDesyncFile(fresh ? text : "\n" + text, fresh)) LogW("match", "could not write native desync for tick %u", tick);
 	const std::string message = SyncEncode(false, static_cast<int32_t>(tick), mine);
 	const std::vector<uint64_t> others = OtherMembers();
 	for (uint64_t m : others) SteamRejoinSend(m, kRjDesync, message);
@@ -229,7 +235,7 @@ void DesyncOnPeerMessage(uint64_t peer, const std::string &data)
 	text += SnapshotLines(theirs);
 	// Before this computer's own desync (it may never come, or come later) the file still has to say whose snapshots these are.
 	if (fresh) text = "[MINE] (this game had not seen the desync yet)\n" + SnapshotLines(mine) + text;
-	WriteDesyncFile(text, fresh);
+	if (!WriteDesyncFile(text, fresh)) LogW("match", "could not write peer desync for tick %d", tick);
 }
 
 bool LocalTimerRunning(uint16_t &handle, uint32_t &vtable)
