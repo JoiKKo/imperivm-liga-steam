@@ -22,12 +22,15 @@ void ModAttribution()
 		language = name;
 		const ModCredits mod = LigaSteamCredits();
 		CHECK(mod.tagline.find("Imperivm Resurrected") != std::string::npos);
-		CHECK(mod.original.find("THIONG") != std::string::npos);
-		CHECK_EQ(mod.maintainer, std::string("JoiKKo"));
 		const std::string text = LigaSteamCreditsText(mod);
-		CHECK(text.find(mod.tagline + "\r\n" + mod.original) < text.find(kBar));
-		CHECK(text.find(Tr("Liga Steam maintainer") + "\r\n" + mod.maintainer) != std::string::npos);
-		CHECK(text.find("iiTzSenn") != std::string::npos && text.find("Villoh") != std::string::npos);
+		CHECK(text.find(mod.name + " " + mod.version + "\r\n" + mod.tagline + "\r\n") == 0);
+		CHECK(mod.original.find("Imperivm Resurrected") != std::string::npos);
+		CHECK(mod.original.find("THIONG") != std::string::npos);
+		CHECK(text.find(mod.original) < text.find(kBar));
+		CHECK(mod.sourceUrl == "https://github.com/JoiKKo/imperivm-liga-steam/tree/v" + mod.version);
+		CHECK(text.find(mod.sourceUrl) != std::string::npos);
+		CHECK(text.find("JoiKKo / THIONG") == std::string::npos);
+		CHECK(text.find("GPL-3.0-or-later") != std::string::npos);
 	}
 	TrSetLanguageSource(nullptr);
 }

@@ -1,10 +1,12 @@
 # Imperivm Liga Steam
 
-**Imperivm Liga Steam es una versión modificada de [Imperivm Resurrected](https://github.com/imperivm-resurrected/imperivm-resurrected)**, creado por THIONG con la ayuda de sus [colaboradores](CREDITS.md). JoiKKo mantiene esta adaptación para Steam.
+**Imperivm Liga Steam** es una versión modificada de [Imperivm Resurrected](https://github.com/imperivm-resurrected/imperivm-resurrected), el mod original creado por **THIONG**. Liga Steam incorpora mejoras propias para el multijugador en Steam.
 
 Incluye Liga 1 contra 1 y 2 contra 2, clasificación, clanes y salas con espectadores. Requiere tener **Imperivm HD · Great Battles of Rome** instalado en Steam.
 
 Consulta la [guía del jugador](README.es.md) para instalarlo, configurar el mapa y utilizar los controles.
+
+El código de Liga Steam se modifica desde el 21 de diciembre de 2026 y se distribuye bajo la [GPLv3 o posterior](LICENSE) con una [excepción para Steamworks](ADDITIONAL-PERMISSION.md). Desde la 1.2.9, **Créditos → Licencias** permite leer los textos completos sin conexión. **Créditos → Código fuente** abre en GitHub la versión instalada.
 
 En **Multijugador → Liga** puedes ver cuántas personas están conectadas y cuántas buscan partida en 1v1 o 2v2. El [chat de la Liga](docs/steam-league.md#actividad-y-chat) sigue visible mientras esperas rival.
 

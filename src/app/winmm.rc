@@ -17,7 +17,7 @@ BEGIN
 			VALUE "FileDescription", "Imperivm Liga Steam mod"
 			VALUE "FileVersion", IMPERIVM_VERSION_TEXT
 			VALUE "InternalName", "winmm"
-			VALUE "LegalCopyright", "Copyright (C) 2026 THIONG. GPL-3.0-or-later."
+			VALUE "LegalCopyright", "Imperivm Resurrected original code. Copyright (C) 2026 THIONG. GPL-3.0-or-later."
 			VALUE "OriginalFilename", "winmm.dll"
 			VALUE "ProductName", "Imperivm Liga Steam"
 			VALUE "ProductVersion", IMPERIVM_VERSION_TEXT
@@ -31,6 +31,9 @@ END
 
 LIGA_STEAM_EMBLEM RCDATA "../../assets/league/liga-steam.png"
 ROOM_START_CHIME RCDATA "../../assets/audio/room-start.wav"
+LIGA_GPL RCDATA "../../LICENSE"
+LIGA_STEAMWORKS_EXCEPTION RCDATA "../../ADDITIONAL-PERMISSION.md"
+LIGA_THIRD_PARTY RCDATA "../../THIRD-PARTY-NOTICES.md"
 
 // The rank emblems of the league, baked by tools/rank-emblems/bake.js and decoded by src/ui/leaguerankart.cpp.
 LEAGUE_RECRUIT_256 RCDATA "../../assets/league/recruit-256.png"

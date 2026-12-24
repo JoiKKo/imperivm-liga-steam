@@ -248,9 +248,6 @@ void BuildLayout(Painter &p, const Content &c, int width, Layout &out)
 	b.Subtitle(Tr("Version ") + c.mod.version);
 	b.Subtitle(c.mod.tagline, kPlain);
 	b.Subtitle(c.mod.original, kPlain);
-	b.Role(Tr("Liga Steam maintainer"));
-	b.Space(kLastNames);
-	b.Line(W(c.mod.maintainer), 2, 3, pal::text, 34);
 	std::string summary;
 	for (const std::string &l : c.mod.summary) {
 		std::string part = l;
@@ -452,6 +449,57 @@ void PaintRail(Painter &p, const Layout &L, const RollFrame &f, int current, con
 	p.Unclip();
 }
 
+void PaintLicense(Painter &p, const RollFrame &f, const View &v, PaintOut &out)
+{
+	const Content &c = *v.content;
+	const int page = v.legalPage;
+	if (page < 0 || page >= static_cast<int>(c.legal.size())) return;
+	Layout rail;
+	rail.labels = {"GNU GPL v3", Tr("Steamworks exception"), Tr("Third-party notices")};
+	PaintRail(p, rail, f, page, v);
+
+	const int width = std::max(40, std::min(850, f.areaW - 48));
+	const int x = f.areaX + (f.areaW - width) / 2;
+	constexpr int lineH = 23;
+	p.Font(0);
+	// Wrap once per document and scale. The full license is much longer
+	// than the credits, and must stay still while the reader is idle.
+	static std::vector<std::wstring> lines;
+	static unsigned stamp = 0;
+	static int cachedPage = -1, cachedWidth = 0;
+	static float scale = 0;
+	if (stamp != c.stamp || cachedPage != page || cachedWidth != width || scale != p.s) {
+		lines.clear();
+		const auto &text = c.legal[page];
+		for (size_t pos = 0; pos < text.size();) {
+			const size_t end = text.find('\n', pos);
+			std::string line = text.substr(pos, end - pos);
+			if (!line.empty() && line.back() == '\r') line.pop_back();
+			for (auto &row : p.WrapLines(line, 0, width - 1)) lines.push_back(std::move(row));
+			if (end == std::string::npos) break;
+			pos = end + 1;
+		}
+		stamp = c.stamp;
+		cachedPage = page;
+		cachedWidth = width;
+		scale = p.s;
+	}
+	out.maxScroll = std::max(0, static_cast<int>(lines.size()) * lineH - out.viewport);
+	const int scroll = ScrollClamp(static_cast<int>(v.scroll), out.maxScroll);
+	p.Clip(x, f.top, width, out.viewport);
+	for (int n = scroll / lineH; n < static_cast<int>(lines.size()); ++n) {
+		const int y = f.top + n * lineH - scroll;
+		if (y >= f.bottom) break;
+		p.LineW(x, y, width, lineH, lines[n], kPlain);
+	}
+	p.Unclip();
+	if (out.maxScroll > 0) {
+		const auto thumb = ScrollThumb({scroll, out.maxScroll, out.viewport}, out.viewport, 18);
+		p.Fill(f.areaX + f.areaW - 4, f.top, 3, out.viewport, pal::hairline);
+		p.Fill(f.areaX + f.areaW - 4, f.top + thumb.top, 3, thumb.len, pal::textDim);
+	}
+}
+
 }
 
 float ScreenScale(int frameW, int frameH)
@@ -477,17 +525,26 @@ void PaintCreditsScreen(Painter &p, int viewW, int viewH, float rollScale, const
 {
 	UseScreenFonts(p);
 	const ScreenLayout l = ScreenLayoutFor(viewW, viewH);
-	int right = PaintHeaderActions(p, l, {{v.paused ? "Resume" : "Pause", kActPause, false, true}, {"Close", kActClose, true, true}}, v.mouseX, v.mouseY);
-	if (v.fast) {
+	const bool reading = v.legalPage >= 0;
+	std::vector<GhostButton> buttons = {{"Source code", kActSource}};
+	if (reading) buttons.push_back({"Back", kActBack, true});
+	else {
+		buttons.push_back({"Licenses", kActLicense});
+		buttons.push_back({v.paused ? "Resume" : "Pause", kActPause});
+		buttons.push_back({"Close", kActClose, true});
+	}
+	int right = PaintHeaderActions(p, l, buttons, v.mouseX, v.mouseY);
+	if (v.fast && !reading) {
 		const int bw = 56, bh = 28;
 		right -= 16 + bw;
 		p.raw = true;
 		PaintBadge(p, right, l.margin + (kHeaderButtonH - bh) / 2, bw, bh, "\xC3\x97" "2", pal::hairline, pal::redText);
 		p.raw = false;
 	}
-	PaintScreenTitle(p, l, "Credits", {}, right, v.mouseX, v.mouseY);
+	PaintScreenTitle(p, l, reading ? "Licenses" : "Credits", {}, right, v.mouseX, v.mouseY);
 	p.raw = true;
-	PaintScreenInfo(p, l, Tr("Wheel or drag to scroll \xC2\xB7 Space pauses \xC2\xB7 Tab doubles the speed \xC2\xB7 Esc closes"));
+	PaintScreenInfo(p, l, reading ? Tr("Imperivm Resurrected © 2026 THIONG · Scroll with the wheel or arrow keys · Esc returns to credits") :
+		Tr("Wheel or drag to scroll \xC2\xB7 Space pauses \xC2\xB7 Tab doubles the speed \xC2\xB7 Esc closes"));
 	p.raw = false;
 	const int cardX = l.margin, cardY = l.top, cardW = viewW - 2 * l.margin, cardH = viewH - l.margin - l.top;
 	PaintGlassCard(p, cardX, cardY, cardW, cardH);
@@ -517,6 +574,10 @@ void PaintCreditsScreen(Painter &p, int viewW, int viewH, float rollScale, const
 	RECT column = q.R(f.areaX, f.top, f.areaW, f.bottom - f.top);
 	OffsetRect(&column, q.ox, q.oy);
 	out.column = column;
+	if (reading && v.content) {
+		PaintLicense(q, f, v, out);
+		return;
+	}
 	if (v.content) {
 		const Layout &L = CachedLayout(q, *v.content, columnW);
 		out.period = L.height + out.viewport * 0.5;

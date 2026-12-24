@@ -5,6 +5,7 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@ namespace creditsui {
 struct Content {
 	ModCredits mod;
 	CreditsDoc game;
+	std::array<std::string, 3> legal;
 	// Different for every Content made, so that the drawing knows when to lay the text out again.
 	unsigned stamp = 0;
 };
@@ -27,6 +29,7 @@ struct View {
 	std::shared_ptr<const Content> content;
 	// From the top of the content, in the units of the screen; the credits start again after PaintOut::period.
 	double scroll = 0;
+	int legalPage = -1;
 	bool paused = false, fast = false;
 	int mouseX = -10000, mouseY = -10000;
 };
@@ -34,13 +37,14 @@ struct View {
 struct PaintOut {
 	double period = 0;
 	int viewport = 0;
+	int maxScroll = 0;
 	// Where the text scrolls, in pixels of the frame.
 	RECT column = {};
 	// The scroll that brings each line of the index to the top.
 	std::vector<double> entries;
 };
 
-enum Action { kActNone = 0, kActJump, kActPause, kActClose };
+enum Action { kActNone = 0, kActJump, kActPause, kActClose, kActLicense, kActSource, kActBack };
 
 // The screen fills the frame (ScreenViewFor); the roll is laid out for a frame of this height, so its letters keep their size.
 constexpr int kScreenH = 768;
