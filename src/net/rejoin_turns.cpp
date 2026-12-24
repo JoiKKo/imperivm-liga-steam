@@ -5,9 +5,11 @@
 #include "net/leagueclient.h"
 #include "net/netdrop.h"
 #include "net/steamnet.h"
+#include "net/turnduel.h"
 #include "net/turnpause.h"
 #include "net/turnrender.h"
 #include "net/turnsession.h"
+#include "net/turnvictory.h"
 #include "net/turnwire.h"
 #include "addr/net.h"
 #include "addr/state.h"
@@ -48,6 +50,7 @@ std::mutex g_inboxLock;
 Inbox g_inbox;
 bool g_installed = false;
 std::atomic<unsigned> g_departed{0};
+std::atomic<bool> g_waitWake{false};
 
 // Only TurnReceive runs on the Steam thread. All other state, including
 // ownership of native command objects, belongs to the game thread.
@@ -57,6 +60,12 @@ struct GameTurns {
 	char *gate = nullptr;
 	turns::Room room;
 	turns::ReturnRoster original;
+	turns::DuelWait duel;
+	unsigned rival = turns::kSeats;
+	int surrendered = -1;
+	unsigned teamSurrenders = 0, announcedWait = 0;
+	uint64_t reloadReceived = 0;
+	bool teamWon = false;
 	std::array<std::string, turns::kSeats> names;
 	turns::Session session;
 	std::deque<turns::Input> held;
@@ -108,7 +117,8 @@ void RecoverLocalTurn()
 	const unsigned queued = g.session.QueuedFrames();
 	const turns::LocalWindow window{Field<unsigned>(g.game, 0x124c), Field<unsigned>(g.game, 0x1250),
 		Field<unsigned>(g.game, 0x1254), Field<unsigned>(g.transport, 0x74)};
-	const bool hold = g.tick <= kFirstTurn || g.session.Migrating() || g.room.local == g.session.Coordinator() || Field<int>(g.game, 0x1240);
+	const bool hold = g.tick <= kFirstTurn || g.session.Migrating() || g.session.WaitMask() ||
+		g.room.local == g.session.Coordinator() || Field<int>(g.game, 0x1240);
 	const unsigned advance = window.RecoveryAdvance(queued, hold);
 	// CVXTimer uses separate wall and simulation windows. Bring forward only
 	// the local deadline, leaving the full game interval (+0x125c/+0x1260),
@@ -218,6 +228,7 @@ bool Collect()
 {
 	auto &g = g_turns;
 	if (g.failed || g.exiting || g.session.Removed() || g.session.LastPlayer()) return false;
+	if (g.session.WaitMask()) return true;
 	turns::Input input, pause;
 	std::string failure;
 	if (!CaptureTurnOrders(g.transport, g.room.local, input, failure)) return Fail(failure);
@@ -265,11 +276,63 @@ bool PendingNativeTurn()
 	return true;
 }
 
+unsigned TeamWinner()
+{
+	const auto &g = g_turns;
+	if (!g.original.team || g.teamWon || g.failed || g.exiting || g.session.Removed() || g.session.Migrating() ||
+		!g.session.TeamCheckpoint() || g.session.WaitingForDeparture() || g.tick <= kFirstTurn || g_session.freezeTick >= 0 ||
+		!g.original.Absent(g.session.Mask())) return turns::kSeats;
+	const unsigned humans = g.room.teams;
+	const unsigned standing = turns::StandingPlayers(static_cast<const char *>(g.game), humans) & ~g.teamSurrenders;
+	return turns::WinningTeamSeat(humans, g.original.team, standing, g.session.Mask(), g.session.WaitMask());
+}
+
+void FreezeCurrentTurn()
+{
+	g_session.freezeTick = Field<int>(g_turns.transport, 0x54);
+	g_session.frozen = true;
+	RaiseQuitTimeouts();
+}
+
+bool PumpTeamWait(uint64_t now)
+{
+	auto &g = g_turns;
+	if (!g.original.team || g.teamWon || g.session.Migrating() || g.tick <= kFirstTurn) return true;
+	const int save = g.session.TeamSaveSlot();
+	if (save >= 0 && g.room.local != g.session.Owner() && g_session.role == kNoRole) {
+		// The owner sent this stop over the agreed stream. There is no
+		// future turn to carry a native freeze command during a team wait.
+		g_session.role = kOther;
+		g_session.peer = TurnFreezeHost();
+		g_session.coordinated = true;
+		g_session.slot = save;
+		g_session.deadline = GetTickCount() + 180000;
+		FreezeCurrentTurn();
+		LogI("rejoin", "team save at tick %d for seat %d", g_session.freezeTick, save);
+		return false;
+	}
+	if (g.session.WaitMask()) {
+		if (!g.session.PollTeamWait(now)) return Fail("cannot synchronize reconnect deadlines");
+		SendAll();
+	}
+	const unsigned waiting = g.session.WaitMask();
+	if (waiting != g.announcedWait) {
+		g_waitWake = waiting != 0;
+		g.announcedWait = waiting;
+		LogI("match", "team reconnect id=%llu tick=%u active=%u waiting=%u used=%u generation=%u",
+			g.room.match, g.tick, g.session.Mask(), waiting, g.session.WaitUsed(), g.original.generation);
+	}
+	return TeamWinner() == turns::kSeats;
+}
+
 bool Pump()
 {
 	auto &g = g_turns;
-	if (g.session.LastPlayer()) return false;
 	const uint64_t now = GetTickCount64();
+	if (g.session.LastPlayer()) {
+		PumpTeamWait(now);
+		return false;
+	}
 	// A cancellation already in the inbox takes precedence over a departure.
 	Inbox pending;
 	{
@@ -296,7 +359,11 @@ bool Pump()
 			g.invalidSince = 0;
 			if (!g.session.Observe(mask, owner, now)) return Fail("cannot confirm membership");
 			NoteDepartures();
-			if (g.session.Removed() || g.session.LastPlayer()) return false;
+			if (g.session.Removed()) return false;
+			if (g.session.LastPlayer()) {
+				PumpTeamWait(now);
+				return false;
+			}
 			if (g.session.Migrating() && !g.migratingSince) {
 				g.migratingSince = now;
 				LogI("net", "coordinated turns V1.4R: migration started at tick %u, mask %u to %u", g.tick, g.session.Mask(), mask);
@@ -304,7 +371,7 @@ bool Pump()
 			if (g.session.Migrating()) SendAll();
 		}
 	}
-	return true;
+	return PumpTeamWait(now);
 }
 }
 
@@ -322,10 +389,14 @@ bool TurnRecovering(const void *game)
 
 void TurnReset()
 {
+	g_waitWake = false;
 	g_turns = GameTurns{};
 	// The lobby clears the save name soon after starting. Remember the
 	// engine's load flag while the transport is being constructed.
-	if (g_reload.phase == kRLoading) g_turns.original = g_reload.turns;
+	if (g_reload.phase == kRLoading) {
+		g_turns.original = g_reload.turns;
+		g_turns.reloadReceived = g_reload.receivedAt;
+	}
 	g_departed.store(g_turns.original.Absent(RejoinReloadMask()));
 	g_turns.skipped = !g_turns.original.generation && *reinterpret_cast<const int *>(addr::kLoadingSavedGame) != 0;
 	std::lock_guard<std::mutex> lock(g_inboxLock);
@@ -349,7 +420,7 @@ void GuardTurnFlush(void *pump, bool &handled)
 	auto &g = g_turns;
 	if (g.skipped) return;
 	if (!g.transport || g.game != Game() || g.transport != Transport() || Field<void *>(g.transport, 0x28) != pump) return;
-	if (g.exiting || g.session.Removed() || g_session.freezeTick >= 0) {
+	if (g.exiting || g.session.Removed() || g.session.LastPlayer() || g.session.WaitMask() || g_session.freezeTick >= 0) {
 		handled = true;
 		return;
 	}
@@ -387,13 +458,40 @@ bool TurnReloadMatches(const ReloadState &reload)
 	const auto &g = g_turns;
 	return TurnControlsTransport() && !g.failed && !g.exiting && !g.session.Migrating() && !g.session.WaitingForDeparture() &&
 		reload.wire.mask == g.session.Mask() && static_cast<unsigned>(reload.wire.hostIndex) == g.session.Owner() &&
-		reload.turns.Follows(g.original, g.session.Excluded());
+		reload.turns.Follows(g.original, g.session.Excluded()) && reload.turns.waitUsed == g.session.WaitUsed() &&
+		reload.turns.Pending() == (g.session.WaitMask() & ~(1u << g_session.slot));
+}
+
+bool TurnWaitWantsWake()
+{
+	return g_waitWake.load();
+}
+
+bool TurnTeamWaiting()
+{
+	const auto &g = g_turns;
+	return g.original.team && !g.teamWon && !g.failed && !g.exiting && !g.session.Removed() &&
+		g.session.WaitMask() && TurnControlsTransport();
+}
+
+bool TurnDuelWaiting()
+{
+	const auto &g = g_turns;
+	return g.duel.Active() && g.session.LastPlayer() && RejoinActiveDuel();
+}
+
+bool TurnDuelExpired()
+{
+	return g_turns.duel.Expired(GetTickCount64());
 }
 
 turns::ReturnStatus TurnReturnStatus(uint64_t peer, int slot)
 {
 	const auto &g = g_turns;
-	if (g.exiting || g.failed || g.session.Removed() || g.session.LastPlayer()) return turns::ReturnStatus::Ended;
+	const bool duel = TurnDuelWaiting();
+	const bool waiting = duel || TurnTeamWaiting();
+	if (g.exiting || g.failed || g.teamWon || g.session.Removed() || (g.session.LastPlayer() && !waiting) || TurnDuelExpired())
+		return turns::ReturnStatus::Ended;
 	if (!TurnControlsTransport() || !g.session.Started() || g.tick <= kFirstTurn || g.session.WaitingForDeparture())
 		return turns::ReturnStatus::Wait;
 	const auto game = static_cast<const char *>(g.game);
@@ -402,8 +500,32 @@ turns::ReturnStatus TurnReturnStatus(uint64_t peer, int slot)
 		if (Field<int>(layout::PlayerAt(game, i), layout::kPlayerState) == 3) ended = true;
 	}
 	auto roster = g.original;
-	roster.excluded |= g.session.Excluded();
-	return roster.Check(peer, slot, g.session.Mask(), g.session.Migrating() || g.session.Owner() != g.room.local, ended);
+	// Steam may have confirmed the exit after the lag cutoff. Only a
+	// stopped duel can recover that seat without any active peers to migrate.
+	if (!duel) roster.excluded |= g.session.Excluded();
+	return roster.Check(peer, slot, g.session.Mask(), g.session.Migrating() || g.session.Owner() != g.room.local, ended, waiting);
+}
+
+bool TurnBeginPausedReload(uint64_t peer, int slot)
+{
+	auto &g = g_turns;
+	if (g_session.role != kHost || peer != g_session.peer || slot != g_session.slot ||
+		TurnReturnStatus(peer, slot) != turns::ReturnStatus::Allow) return false;
+	unsigned mask, owner;
+	if (!TurnReadMembership(g.room, mask, owner) || owner != g.room.local ||
+		mask != (g.session.Mask() | (1u << slot))) return false;
+	if (TurnTeamWaiting()) {
+		// Expiry can cross the final lobby check. Tell every survivor
+		// before deciding whether there is still a match to restore.
+		const auto now = GetTickCount64();
+		if (!PumpTeamWait(now)) return false;
+		const bool saving = g.session.RequestTeamSave(slot, now);
+		SendAll();
+		if (!saving) return false;
+	} else if (!TurnDuelWaiting() || !g.duel.BeginReload(GetTickCount64())) return false;
+	FreezeCurrentTurn();
+	LogI("match", "%s reconnect accepted id=%llu seat=%d tick=%d", g.original.team ? "team" : "duel", g.room.match, slot, g_session.freezeTick);
+	return true;
 }
 
 bool TurnPrepareReload(turns::ReturnRoster &roster)
@@ -414,7 +536,19 @@ bool TurnPrepareReload(turns::ReturnRoster &roster)
 	const auto player = layout::PlayerAt(static_cast<const char *>(g.game), g_session.slot);
 	if (Field<int>(player, layout::kPlayerState) != layout::kStatePlaying) return false;
 	roster = g.original;
-	roster.excluded |= g.session.Excluded();
+	if (!TurnDuelWaiting()) roster.excluded |= g.session.Excluded();
+	if (roster.team) {
+		unsigned mask, owner;
+		if (!TurnReadMembership(g.room, mask, owner) || owner != g.room.local ||
+			mask != (g.session.Mask() | (1u << g_session.slot))) return false;
+		roster.waitUsed = g.session.WaitUsed();
+		roster.waitLeftMs = {};
+		const auto now = GetTickCount64();
+		for (unsigned i = 0; i < turns::kSeats; ++i) {
+			if ((g.session.WaitMask() & (1u << i)) && static_cast<int>(i) != g_session.slot)
+				roster.waitLeftMs[i] = (std::max)(1u, g.session.WaitLeftMs(i, now));
+		}
+	}
 	++roster.generation;
 	return roster.Valid(g.session.Mask() | (1u << g_session.slot));
 }
@@ -423,6 +557,7 @@ void TurnResumeAfterFreeze()
 {
 	auto &g = g_turns;
 	if (!TurnControlsTransport() || !g.session.Started()) return;
+	g.duel.CancelReload();
 	g.session.ResumeAfterReloadCancel(GetTickCount64());
 	g.invalidSince = g.lastCheck = 0;
 }
@@ -457,13 +592,25 @@ bool TurnBeforeAdvance(char *t)
 			g.original.lobby = g.room.lobby;
 			g.original.match = g.room.match;
 			g.original.players = g.room.roster;
+			g.original.team = turns::PlayingTeam(static_cast<const char *>(g.game),
+				*reinterpret_cast<const char *const *>(addr::kGameSettings), g.original.Absent(0));
 		}
+		if (g.original.team) {
+			g.room.teams = g.original.Absent(0);
+			g.room.teamSide = g.original.team;
+			g.room.waitUsed = g.original.waitUsed;
+			g.room.waitLeftMs = g.original.waitLeftMs;
+			if (g.reloadReceived) g.room.reloadElapsed = GetTickCount64() - g.reloadReceived;
+		}
+		const unsigned rival = g.original.DuelOpponent(g.room.local);
+		if (rival < turns::kSeats && turns::IsPlayingDuel(static_cast<const char *>(g.game),
+			*reinterpret_cast<const char *const *>(addr::kGameSettings), g.room.local, rival)) g.rival = rival;
 		auto stream = g.room;
 		stream.match = g.original.SessionId();
 		if (!g.session.Start(stream, tick, GetTickCount64())) return Fail("invalid room");
 		// Steam has already removed a departing player by the time we announce them.
 		for (unsigned i = 0; i < turns::kSeats; ++i) {
-			if (!stream.roster[i]) continue;
+			if (!g.original.players[i]) continue;
 			const auto player = layout::PlayerAt(static_cast<const char *>(g.game), i);
 			g.names[i] = layout::StringValue(player + layout::kPlayerName, 256);
 			if (g.names[i].empty()) g.names[i] = TrFmt("Player %s", {std::to_string(i + 1)});
@@ -537,7 +684,7 @@ void TurnRecordState(SyncSnapshot &s)
 	// Read defeat at the same tick as the counters. The end screen and
 	// player states at packet arrival may already belong to a later turn.
 	const auto *game = static_cast<const char *>(g.game);
-	g.defeated = 0;
+	g.defeated = g.teamSurrenders & g.session.Mask();
 	for (unsigned i = 0; i < turns::kSeats; ++i) {
 		if ((g.session.Mask() & (1u << i)) && Field<int>(layout::PlayerAt(game, i), layout::kPlayerState) == 2)
 			g.defeated |= 1u << i;
@@ -558,10 +705,61 @@ void TurnAfterAdvance(char *t)
 	}
 	SendAll();
 	if (g.session.Removed()) return;
+	if (g.original.team && !g.teamWon && !turns::StandingPlayers(static_cast<const char *>(g.game), g.room.teams)) {
+		g.teamWon = true;
+		g.session.TeamFinished();
+		g_waitWake = false;
+	}
 	RecoverLocalTurn();
 	if ((g.tick - kFirstTurn) % 250 == 0)
 		LogI("net", "coordinated turns: tick %u, checked %u, local orders %u, scheduled %u", g.tick, g.session.Checked(), g.sent, g.applied);
 	++g.tick;
+}
+
+namespace {
+void FinishLastPlayer()
+{
+	auto &g = g_turns;
+	g.recovering = false;
+	g.held.clear();
+	const auto now = GetTickCount64();
+	const bool duel = g.rival < turns::kSeats;
+	bool timeout = false;
+	if (duel) {
+		const bool started = g.duel.Active();
+		const auto decision = g.duel.Resolve(now, RejoinActiveDuel(), g.surrendered == static_cast<int>(g.rival));
+		if (decision == turns::DuelDecision::Wait) {
+			g_waitWake = true;
+			if (!started) LogI("match", "duel reconnect wait id=%llu seat=%u tick=%u seconds=%u",
+				g.room.match, g.rival, g.tick, g.duel.SecondsLeft(now));
+			return;
+		}
+		if (g_session.role == kHost) HostCancel("The game has ended");
+		if (decision == turns::DuelDecision::PreserveResult) {
+			g_waitWake = false;
+			g.exiting = g.skipped = true;
+			return;
+		}
+		timeout = decision == turns::DuelDecision::Timeout;
+	}
+	// A late arrival or a cancelled transfer may still appear in Steam.
+	// Membership validates the original lobby, match, identities and owner.
+	unsigned mask, owner;
+	const bool valid = TurnReadMembership(g.room, mask, owner) && owner == g.room.local &&
+		(mask == (1u << g.room.local) || (timeout && mask == ((1u << g.room.local) | (1u << g.rival))));
+	if (!valid && duel) {
+		if (!g.invalidSince) g.invalidSince = now;
+		if (now - g.invalidSince < 10000) return;
+	}
+	g_waitWake = false;
+	g.exiting = g.skipped = true;
+	if (!valid) {
+		LogI("net", "coordinated turns: last player left or room changed before victory");
+		return;
+	}
+	if (timeout) LogI("match", "duel reconnect expired id=%llu seat=%u tick=%u", g.room.match, g.rival, g.tick);
+	NetDropLastPlayerVictory(g.game, g.room.local);
+}
 }
 
 void TurnGameThreadTick()
@@ -581,16 +779,30 @@ void TurnGameThreadTick()
 	}
 	if (g.exiting || g.advancing || (!g.failed && !g.session.Removed() && g_session.freezeTick >= 0)) return;
 	if (!g.failed && !g.session.Removed() && g.session.Started()) Pump();
+	const unsigned winner = TeamWinner();
+	if (winner < turns::kSeats) {
+		// Everyone has reached the same checkpoint and received the owner's
+		// expiry. The last connected client still has to own the same room.
+		if (g.session.LastPlayer()) {
+			unsigned mask, owner;
+			if (!TurnReadMembership(g.room, mask, owner) || owner != g.room.local) return;
+		}
+		if (g_session.role == kHost) HostCancel("The game has ended");
+		g.teamWon = true;
+		g_waitWake = false;
+		LogI("match", "team victory by departure id=%llu winner=%u tick=%u active=%u waiting=%u",
+			g.room.match, winner, g.tick, g.session.Mask(), g.session.WaitMask());
+		g.session.TeamFinished();
+		NetDropTeamVictory(g.game, winner);
+	}
 	if (g.session.LastPlayer()) {
-		g.exiting = g.skipped = true;
-		g.recovering = false;
-		g.held.clear();
-		// The final observation may have happened in TurnBeforeAdvance, before
-		// the local player left the room or the match changed.
-		unsigned mask, owner;
-		if (TurnReadMembership(g.room, mask, owner) && mask == (1u << g.room.local) && owner == g.room.local)
-			NetDropLastPlayerVictory(g.game, g.room.local);
-		else LogI("net", "coordinated turns: last player left or room changed before victory");
+		if (g.original.team) {
+			if (g.session.WaitMask() && !g.teamWon) return;
+			g.exiting = g.skipped = true;
+			g.recovering = false;
+			g.held.clear();
+			g_waitWake = false;
+		} else FinishLastPlayer();
 	} else if (g.session.Removed()) {
 		if (g.session.Isolated()) SendAll();
 		g.exiting = true;
@@ -626,6 +838,54 @@ int RejoinTurnMask()
 	const auto &g = rejoin_impl::g_turns;
 	if (!g.session.Started() || !rejoin_impl::TurnControlsTransport()) return -1;
 	return static_cast<int>(g.session.Mask());
+}
+
+bool RejoinActiveDuel()
+{
+	const auto &g = rejoin_impl::g_turns;
+	if (g.rival >= turns::kSeats || g.exiting || g.failed || g.surrendered >= 0 || g.session.Removed() ||
+		g.session.Desynced() || !rejoin_impl::TurnControlsTransport()) return false;
+	const auto game = static_cast<const char *>(g.game);
+	return Field<int>(layout::PlayerAt(game, g.room.local), layout::kPlayerState) == layout::kStatePlaying &&
+		Field<int>(layout::PlayerAt(game, g.rival), layout::kPlayerState) == layout::kStatePlaying;
+}
+
+void RejoinDuelSurrendered(int seat)
+{
+	auto &g = rejoin_impl::g_turns;
+	if (RejoinActiveDuel() && (seat == static_cast<int>(g.room.local) || seat == static_cast<int>(g.rival)))
+		g.surrendered = seat;
+}
+
+bool RejoinActiveTeams()
+{
+	const auto &g = rejoin_impl::g_turns;
+	return g.original.team && !g.teamWon && !g.exiting && !g.failed && !g.session.Removed() &&
+		rejoin_impl::TurnControlsTransport() && turns::StandingPlayers(static_cast<const char *>(g.game), g.room.teams);
+}
+
+void RejoinTeamSurrendered(int seat)
+{
+	auto &g = rejoin_impl::g_turns;
+	if (RejoinActiveTeams() && seat >= 0 && seat < static_cast<int>(turns::kSeats))
+		g.teamSurrenders |= 1u << seat;
+}
+
+std::vector<RejoinCountdown> RejoinCountdowns()
+{
+	const auto &g = rejoin_impl::g_turns;
+	const auto now = GetTickCount64();
+	if (rejoin_impl::TurnDuelWaiting())
+		return {{g.names[g.rival], g.duel.SecondsLeft(now), g.duel.Reloading()}};
+	std::vector<RejoinCountdown> waits;
+	if (rejoin_impl::TurnTeamWaiting()) {
+		for (unsigned i = 0; i < turns::kSeats; ++i) {
+			const bool reloading = g.session.TeamSaveSlot() == static_cast<int>(i);
+			if (!reloading && !(g.session.WaitMask() & (1u << i))) continue;
+			waits.push_back({g.names[i], (g.session.WaitLeftMs(i, now) + 999) / 1000, reloading});
+		}
+	}
+	return waits;
 }
 
 unsigned RejoinDepartedSeats()

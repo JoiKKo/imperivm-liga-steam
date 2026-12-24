@@ -52,7 +52,7 @@ After a confirmed departure, check for one chat line naming the player and a **(
 
 The handoff keeps the two pending native pause flags. After that, a request to pause or resume travels as a signed control batch even when its sender has no orders. Peers apply the requested state at the same tick through the game's pause logic. Repeated requests for the same state have no further effect. Network turns continue while the simulation is paused. Test both a host and a guest pausing, a different player resuming after 30 seconds, and a pause around activation.
 
-The league reads connected seats from the running session once coordinated turns take over. When Steam shows only the local player as a member and owner of the same match for a full second, the mod checks the result before asking the game to declare victory. Test the host and a guest as the final survivor. Repeat with a defeated observer and with the results screen already open. Neither case should change the outcome.
+The league reads connected seats from the running session once coordinated turns take over. Steam must show only the local player as a member and owner of the same match for a full second. An active human duel or a balanced team match then applies its reconnect rules below. Other matches keep the last-player victory check. Test the host and a guest as the final survivor. Repeat with a defeated observer and with the results screen already open. Neither case should change the outcome.
 
 For a cancellation, compare `rejoin/turns.txt` in the players' problem reports. Match the start timestamp first. The summary describes the latest cancellation, which can belong to an earlier match. `Origin` identifies the seat that detected the problem. `Sender` identifies the peer that delivered the notice. Relays preserve the original tick, reason and signature. A player who loses connectivity before receiving the notice may only have a local error. The log also records pause and resume requests separately from the cancellation.
 
@@ -92,7 +92,25 @@ If another player leaves during replay or before sending the last `Resume`, wait
 
 ## Returning to the match
 
-The Steam owner checks the original player and seat after the handoff. A returning player can enter the lobby while the current group keeps playing. The owner orders a stop through the coordinated turn stream. Each remaining player checks the stop tick, the original roster and the new active seats before confirming the shared save. Everyone reloads together, even when hot rejoin is enabled. The new session uses a fresh identifier so messages from the previous session cannot affect it.
+### Two human opponents
+
+The original roster must have exactly two human opponents and no other contenders. Once Steam confirms the departure, the survivor stops advancing turns and shows a 120-second countdown measured by the monotonic system clock. Closing the game or leaving through the menu keeps the player's army available. Executing a surrender ends the duel through the usual game rules. A larger match reduced to two players never acquires the countdown.
+
+The owner verifies the original Steam account and seat. The returning player must enter the same lobby before the deadline. The owner's invitation for a protected room applies only to the same match and reserved account. The already stopped survivor saves immediately without queuing a command for a future turn. A return accepted before the deadline can finish loading afterwards. Cancelling before the shared load is committed restores the original deadline. A successful load starts a new turn stream. A later disconnect gets a fresh countdown.
+
+Test on two PCs with the same DLL. Close each player's game in turn, including while paused. Check that the clock and armies stop, return through Steam and verify both armies accept orders after loading. Repeat with a password and with the survivor's window minimized while waiting. Cancel a transfer and check that the countdown has not restarted. In separate matches, let the clock expire and surrender normally. Check that each gives one victory and that only the timeout case waits two minutes. Compare the log entries `duel reconnect wait`, `duel reconnect accepted` and `duel reconnect expired` with the match ID and seat.
+
+### Two teams of two, three or four human players
+
+The original seats and the team of the lowest seat identify both sides throughout the match. After a confirmed handoff, the first departure of each active player starts a personal 120-second wait at the agreed turn. The local clocks drive the displayed countdowns. The Steam owner sends the expiry to all survivors before turns resume. Another departure starts a separate deadline. Surrendered, defeated and formally excluded seats do not start a wait.
+
+The shared save carries the teams, the seats that have already used their pause and the remaining time for other absent players. Loading counts towards the other deadlines. A returning player can reclaim the same army again while the match continues, without a second automatic pause. A team still has a contender while a standing player is present or has time left to return. Once only one side has contenders, a connected standing player on that side wins for the team.
+
+Try a first departure, a successful reload and a second departure by the same player in each team size. Test two overlapping waits with the owner leaving second. Bring the first player back, verify the second timer continues, then let it expire. Repeat with all opponents disconnected and with a defeated observer still present. Check the match log for `team reconnect` and `team victory by departure`. Confirm that a live opponent with time left prevents victory and that neither AI matches nor free-for-all matches acquire these waits.
+
+### Shared reload
+
+The Steam owner checks the original player and seat after the handoff. During an automatic pause the owner orders the save at the current checkpoint. Outside a pause the owner orders a stop through the coordinated turn stream. Each remaining player checks the stop tick, the original roster and the new active seats before confirming the shared save. Everyone reloads together, even when hot rejoin is enabled. The new session uses a fresh identifier so messages from the previous session cannot affect it.
 
 The original player can take their army back while it is still in play. Defeat, surrender, exclusion for excessive lag and an ended match prevent a return. A refusal displays the reason sent by the host. A cancellation before the group commits to loading lets the remaining players resume.
 

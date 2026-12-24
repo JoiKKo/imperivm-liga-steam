@@ -18,6 +18,7 @@
 #include "game/civs.h"
 #include "core/log.h"
 #include "net/leagueclient.h"
+#include "net/rejoin.h"
 #include "net/warroom.h"
 #include "net/vnet.h"
 
@@ -687,6 +688,11 @@ unsigned __fastcall HookGameMenuMsg(void *dlg, void *edx, int *msg)
 		}
 		if (id == 0x1005 || id == 0x1006) {
 			g_userQuit.tick = GetTickCount();
+#if IMPERIVM_COORDINATED_TURNS
+			// A button can still be cancelled. A confirmed surrender ends
+			// the match, but exiting a live duel must keep GameInProgress.
+			if (RejoinActiveDuel() || RejoinActiveTeams()) g_userQuit.tick = 0;
+#endif
 			g_userQuit.id = id;
 		}
 	}

@@ -124,6 +124,7 @@ extern std::string g_notice;
 struct PendingJoinState {
 	uint64 id = 0;
 	uint64 joiningLobby = 0;
+	uint64 invitingOwner = 0, invitedMatch = 0;
 	uint64 syncLobby = 0;
 	DWORD deadline = 0;
 	bool invite = false;

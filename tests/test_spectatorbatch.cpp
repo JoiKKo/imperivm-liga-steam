@@ -42,15 +42,37 @@ int main()
 	SpectatorSnapshotHeader header;
 	for (bool freeAttachment : {false, true}) {
 		const std::string wire = SpectatorSnapshotBegin(2000, 2, 900, 1200, freeAttachment);
-		CHECK_EQ(wire.substr(0, 16), legacy + Word(1200));
+		CHECK_EQ(wire, legacy + Word(1200) + Word(freeAttachment ? 1 : 0));
 		CHECK(ReadSpectatorSnapshotBegin(wire, header));
 		CHECK_EQ(header.bytes, 2000u);
 		CHECK_EQ(header.buckets, 2u);
 		CHECK_EQ(header.visible, 900u);
 		CHECK(header.freeAttachment.has_value() && *header.freeAttachment == freeAttachment);
+		CHECK(!header.reserveArmy);
+		CHECK(!ReadSpectatorSnapshotBegin(wire + "x", header));
+		CHECK(!ReadSpectatorSnapshotBegin(wire + Word(2), header));
+		const auto team = SpectatorSnapshotBegin(2000, 2, 900, 1200, freeAttachment, true);
+		CHECK_EQ(team, wire + Word(1));
+		CHECK(ReadSpectatorSnapshotBegin(team, header));
+		CHECK(header.reserveArmy && header.freeAttachment.has_value() && *header.freeAttachment == freeAttachment);
 	}
 	CHECK(ReadSpectatorSnapshotBegin(legacy + Word(1200), header));
 	CHECK(!header.freeAttachment.has_value());
+	CHECK(!header.reserveArmy);
+	for (bool paused : {false, true}) {
+		const auto initial = SpectatorTickFlags(paused, false);
+		CHECK_EQ(initial, paused ? 1u : 0u);
+		header.ObserveTickFlags(initial);
+		CHECK(!header.reserveArmy);
+		const auto coordinated = SpectatorTickFlags(paused, true);
+		CHECK_EQ((coordinated & kSpectatorPaused) != 0, paused);
+		header.ObserveTickFlags(coordinated);
+		CHECK(header.reserveArmy);
+		header.ObserveTickFlags(initial);
+		CHECK(header.reserveArmy);
+		CHECK(ReadSpectatorSnapshotBegin(legacy, header));
+		CHECK(!header.reserveArmy);
+	}
 	CHECK(ReadSpectatorSnapshotBegin(legacy, header));
 	CHECK(!header.freeAttachment.has_value());
 	CHECK(!ReadSpectatorSnapshotBegin(legacy + "x", header));

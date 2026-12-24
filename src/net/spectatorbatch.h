@@ -67,15 +67,30 @@ inline bool ReadSpectatorWord(const std::string &data, size_t &pos, uint32_t &va
 	return true;
 }
 
+constexpr uint32_t kSpectatorPaused = 1u, kSpectatorReserveArmy = 2u;
+
+inline uint32_t SpectatorTickFlags(bool paused, bool reserveArmy)
+{
+	return (paused ? kSpectatorPaused : 0u) | (reserveArmy ? kSpectatorReserveArmy : 0u);
+}
+
 struct SpectatorSnapshotHeader {
 	uint32_t bytes = 0, buckets = 0, visible = 0;
 	std::optional<bool> freeAttachment;
+	bool reserveArmy = false;
+
+	// The first snapshot may predate the takeover by coordinated turns.
+	// Preserve the rule on delayed batches, retransmissions and rewinds.
+	void ObserveTickFlags(uint32_t flags)
+	{
+		if (flags & kSpectatorReserveArmy) reserveArmy = true;
+	}
 };
 
-inline std::string SpectatorSnapshotBegin(uint32_t bytes, uint32_t buckets, uint32_t visible, uint32_t clock, bool freeAttachment)
+inline std::string SpectatorSnapshotBegin(uint32_t bytes, uint32_t buckets, uint32_t visible, uint32_t clock, bool freeAttachment, bool reserveArmy = false)
 {
-	const uint32_t words[] = {bytes, buckets, visible, clock, freeAttachment ? 1u : 0u};
-	return std::string(reinterpret_cast<const char *>(words), sizeof(words));
+	const uint32_t words[] = {bytes, buckets, visible, clock, freeAttachment ? 1u : 0u, reserveArmy ? 1u : 0u};
+	return std::string(reinterpret_cast<const char *>(words), sizeof(words) - (reserveArmy ? 0 : sizeof(uint32_t)));
 }
 
 inline bool ReadSpectatorSnapshotBegin(const std::string &data, SpectatorSnapshotHeader &header)
@@ -90,6 +105,11 @@ inline bool ReadSpectatorSnapshotBegin(const std::string &data, SpectatorSnapsho
 	if (pos < data.size()) {
 		if (!ReadSpectatorWord(data, pos, attachmentFlag) || attachmentFlag > 1) return false;
 		next.freeAttachment = attachmentFlag != 0;
+	}
+	if (pos < data.size()) {
+		uint32_t reserve = 0;
+		if (!ReadSpectatorWord(data, pos, reserve) || reserve > 1 || pos != data.size()) return false;
+		next.reserveArmy = reserve != 0;
 	}
 	header = next;
 	return true;

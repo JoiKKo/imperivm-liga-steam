@@ -17,6 +17,16 @@ bool RejoinDesyncReported();
 #if IMPERIVM_COORDINATED_TURNS
 // Game thread only. Active coordinated seats, or -1 while the native gate owns membership.
 int RejoinTurnMask();
+bool RejoinActiveDuel();
+void RejoinDuelSurrendered(int seat);
+bool RejoinActiveTeams();
+void RejoinTeamSurrendered(int seat);
+struct RejoinCountdown {
+	std::string name;
+	unsigned seconds;
+	bool reloading;
+};
+std::vector<RejoinCountdown> RejoinCountdowns();
 #endif
 // A snapshot for the UI, including seats still absent after a shared reload.
 unsigned RejoinDepartedSeats();

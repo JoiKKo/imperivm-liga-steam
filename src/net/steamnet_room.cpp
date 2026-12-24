@@ -668,6 +668,7 @@ void Join(uint64 lobby)
 	g_leave.skipRefresh = false;
 	LogI("steam", "entering room %llu", lobby);
 	g_pendingJoin.joiningLobby = lobby;
+	g_pendingJoin.invitingOwner = g_pendingJoin.invitedMatch = 0;
 	S.SteamAPI_ISteamMatchmaking_JoinLobby(g_steam.mm, lobby);
 }
 

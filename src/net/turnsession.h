@@ -22,6 +22,10 @@ struct Room {
 	unsigned local = 0, host = 0;
 	std::array<uint64_t, kSeats> roster{};
 	LinkCosts costs{};
+	// All original seats of a balanced team match, including absent seats.
+	unsigned teams = 0, teamSide = 0, waitUsed = 0;
+	std::array<unsigned, kSeats> waitLeftMs{};
+	uint64_t reloadElapsed = 0;
 };
 
 class Session {
@@ -31,6 +35,15 @@ public:
 	bool Observe(unsigned mask, unsigned owner, uint64_t now);
 	void ForgetObservation() { observed_ = 0; }
 	void ResumeAfterReloadCancel(uint64_t now);
+	unsigned WaitMask() const { return receiver_.Next() > first_ ? waiting_ : 0; }
+	unsigned WaitUsed() const { return room_.waitUsed; }
+	bool TeamCheckpoint() const { return !inTick_ && receiver_.Next() > exclusionTick_; }
+	unsigned WaitLeftMs(unsigned seat, uint64_t now) const;
+	unsigned TeamExpired() const { return room_.teams & ~(mask_ | waiting_); }
+	int TeamSaveSlot() const { return WaitMask() && !Migrating() ? teamSave_ : -1; }
+	bool RequestTeamSave(unsigned slot, uint64_t now);
+	bool PollTeamWait(uint64_t now);
+	void TeamFinished();
 	bool LastPlayer() const { return lastPlayer_; }
 	bool Migrating() const { return (move_.frozen & (1u << room_.local)) != 0; }
 	unsigned Mask() const { return mask_; }
@@ -86,11 +99,15 @@ private:
 	bool Exclude(const Packet &p);
 	void LeaveLocally();
 	bool AdvanceClock(uint64_t now);
+	void WaitForDepartures(unsigned dropped, unsigned defeated, uint64_t now);
+	bool OwnsWait() const;
+	bool TeamControl(const Packet &p, uint64_t now);
 	bool ConfirmInputs(const Frame &frame) const;
 	struct Migration {
 		unsigned remaining = 0, owner = 0, frozen = 0, resumed = 0;
 		Election election;
 		std::array<unsigned, kSeats> at{}, votes{}, owners{};
+		std::array<unsigned, kSeats> waiting{};
 		unsigned source = kSeats, target = 0, cursor = 0, sender = kSeats;
 		bool Recovering() const { return source != kSeats || sender != kSeats || resumed; }
 		uint64_t digest = 0;
@@ -126,7 +143,11 @@ private:
 	unsigned mask_ = 0, ready_ = 0, localSeq_ = 0, checked_ = 0, first_ = 0;
 	uint64_t time_ = 0, last_ = 0, progress_ = 0;
 	bool running_ = false, inTick_ = false;
-	bool lastPlayer_ = false;
+	bool lastPlayer_ = false, teamFinished_ = false;
+	unsigned waiting_ = 0, lastDefeated_ = 0, exclusionTick_ = 0;
+	uint64_t waitStalledSince_ = 0;
+	int teamSave_ = -1;
+	std::array<uint64_t, kSeats> waitUntil_{};
 	TurnQueue queue_;
 	Receiver receiver_;
 	std::array<std::deque<Input>, kSeats> inputs_;

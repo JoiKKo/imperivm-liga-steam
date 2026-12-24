@@ -255,7 +255,16 @@ void OnCallback(int id, const void *data)
 			return;
 		}
 		const std::string pw = Data(lobby, "pw");
-		if (!pw.empty() && !g_pendingJoin.invite && Fnv(password) != pw) {
+		bool invited = g_pendingJoin.invite;
+#if IMPERIVM_COORDINATED_TURNS
+		if (!pw.empty() && rejoining && g_pendingJoin.invitedMatch) {
+			auto info = ReadLobby(lobby);
+			info.coordinatedTurns = turns::ModeEnabled(Data(lobby, "cturns"));
+			invited = turns::ReturnInvitation(info, g_pendingJoin.invitingOwner, g_pendingJoin.invitedMatch,
+				S.SteamAPI_ISteamMatchmaking_GetLobbyOwner(g_steam.mm, lobby));
+		}
+#endif
+		if (!pw.empty() && !invited && Fnv(password) != pw) {
 			S.SteamAPI_ISteamMatchmaking_LeaveLobby(g_steam.mm, lobby);
 			Notice("Wrong password");
 			g_signal.wrongPassword = true;

@@ -3,6 +3,7 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
 #include "net/transportstart.h"
+#include "net/turnduel.h"
 #include "net/turnrejoin.h"
 #include "net/turnreload.h"
 #include "net/turnscope.h"
@@ -83,6 +84,7 @@ void Admission()
 	CHECK(roster.Check(999, 2, 27, false, false) == ReturnStatus::UnknownSeat);
 	CHECK(roster.Check(101, 2, 27, false, false) == ReturnStatus::UnknownSeat);
 	CHECK(roster.Check(102, 2, 1, false, false) == ReturnStatus::Ended);
+	CHECK(roster.Check(102, 2, 1, false, false, true) != ReturnStatus::Allow);
 	CHECK(roster.Check(102, 2, 27, false, true) == ReturnStatus::Ended);
 	roster.excluded = 4;
 	CHECK(roster.Check(102, 2, 27, false, false) == ReturnStatus::Excluded);
@@ -92,6 +94,260 @@ void Admission()
 	CHECK(!PlayingMembers(present, 2, 1, 27, 0));
 	present = 5;
 	CHECK(!PlayingMembers(present, 0, 0, 1, 0));
+}
+
+void DuelAdmission()
+{
+	OnlineLobby info;
+	info.id = 42;
+	info.owner = 101;
+	info.startedMs = 456789;
+	info.myNumber = 3;
+	info.playing = info.coordinatedTurns = info.password = true;
+	CHECK(ReturnInvitation(info, 101, 456789, 101));
+	CHECK(!ReturnInvitation(info, 100, 456789, 101));
+	CHECK(!ReturnInvitation(info, 101, 456789, 100));
+	CHECK(!ReturnInvitation(info, 101, 456788, 101));
+	CHECK(!ReturnInvitation(info, 101, 0, 101));
+	info.kickedMe = true;
+	CHECK(!ReturnInvitation(info, 101, 456789, 101));
+	info.kickedMe = false;
+	info.coordinatedTurns = false;
+	CHECK(!ReturnInvitation(info, 101, 456789, 101));
+	info.coordinatedTurns = true;
+	info.playing = false;
+	CHECK(!ReturnInvitation(info, 101, 456789, 101));
+	info.playing = true;
+	info.myNumber = 0;
+	CHECK(!ReturnInvitation(info, 101, 456789, 101));
+
+	auto roster = Original();
+	CHECK_EQ(roster.DuelOpponent(0), kSeats);
+	CHECK(roster.Check(101, 1, 1, false, false, true) == ReturnStatus::Ended);
+	roster.players = {100, 101};
+	CHECK_EQ(roster.DuelOpponent(0), 1u);
+	CHECK_EQ(roster.DuelOpponent(1), 0u);
+	CHECK_EQ(roster.DuelOpponent(2), kSeats);
+	CHECK(roster.Check(101, 1, 0, false, false, true) == ReturnStatus::Ended);
+	CHECK(roster.Check(101, 1, 4, false, false, true) == ReturnStatus::Ended);
+	roster.players[1] = 100;
+	CHECK_EQ(roster.DuelOpponent(0), kSeats);
+}
+
+void TeamReservations()
+{
+	for (unsigned size : {2u, 3u, 4u}) {
+		ReturnRoster start{42, 456789};
+		for (unsigned i = 0; i < size * 2; ++i) start.players[i] = 100 + i;
+		const unsigned all = start.Absent(0);
+		start.team = (1u << size) - 1;
+		// Only the last human is still in the game. Another seat returns
+		// while a third one is still waiting on its own original deadline.
+		const unsigned last = 1u << (size * 2 - 1);
+		CHECK(start.Check(100, 0, last, false, false) == ReturnStatus::Ended);
+		CHECK(start.Check(100, 0, last, false, false, true) == ReturnStatus::Allow);
+		CHECK(start.Check(101, 0, last, false, false, true) == ReturnStatus::UnknownSeat);
+		CHECK(start.Check(100, 0, last, true, false, true) == ReturnStatus::Wait);
+		CHECK(start.Check(100, 0, last, false, true, true) == ReturnStatus::Ended);
+		CHECK(start.Check(100, 0, 0, false, false, true) == ReturnStatus::Ended);
+		auto first = start;
+		first.generation++;
+		first.waitUsed = all ^ last;
+		first.waitLeftMs[1] = 24789;
+		CHECK_EQ(first.Pending(), 2u);
+		CHECK(first.Valid(last | 1));
+		CHECK(first.Follows(start, 0));
+		ReturnRoster read;
+		const auto wire = std::string("save") + std::string(reinterpret_cast<const char *>(&first), sizeof first);
+		CHECK(ReadReturnRoster(wire, 4, last | 1, read));
+		CHECK_EQ(read.waitUsed, all ^ last);
+		CHECK_EQ(read.waitLeftMs[1], 24789u);
+		CHECK_EQ(read.team, start.team);
+		CHECK(!ReadReturnRoster(wire, 4, last | 3, read));
+		CHECK(!ReadReturnRoster(wire.substr(0, wire.size() - 1), 4, last | 1, read));
+		auto second = first;
+		second.generation++;
+		second.waitLeftMs = {};
+		CHECK(second.Valid(last | 3));
+		CHECK(second.Follows(first, 0));
+		second.waitUsed &= ~1u;
+		CHECK(!second.Follows(first, 0));
+		second.waitUsed = first.waitUsed;
+		second.team ^= all;
+		CHECK(!second.Follows(first, 0));
+		second.team = 1;
+		CHECK(!second.Valid(last | 3));
+		auto invalid = first;
+		invalid.waitLeftMs[1] = kTeamWaitMs + 1;
+		CHECK(!invalid.Valid(last | 1));
+		invalid = first;
+		invalid.waitUsed = 0;
+		CHECK(!invalid.Valid(last | 1));
+		invalid = first;
+		invalid.excluded = 2;
+		CHECK(!invalid.Valid(last | 1));
+		invalid = first;
+		invalid.team = 0;
+		CHECK(!invalid.Valid(last | 1));
+	}
+}
+
+void DuelDeadline()
+{
+	const uint64_t start = (1ull << 32) - 5000;
+	DuelWait wait;
+	CHECK(!wait.Active() && !wait.Reloading());
+	CHECK(!wait.BeginReload(start));
+	CHECK(wait.Resolve(start, true, false) == DuelDecision::Wait);
+	CHECK(wait.Active());
+	CHECK_EQ(wait.SecondsLeft(start), 120u);
+	wait.Start(start + 45000);
+	CHECK_EQ(wait.SecondsLeft(start + 60000), 60u);
+	CHECK(!wait.Expired(start + 119999));
+	CHECK(wait.Resolve(start + 119999, true, false) == DuelDecision::Wait);
+	CHECK_EQ(wait.SecondsLeft(start + 119999), 1u);
+	CHECK(wait.Expired(start + 120000));
+	CHECK(wait.Resolve(start + 120000, true, false) == DuelDecision::Timeout);
+	CHECK(wait.Resolve(start + 120000, false, false) == DuelDecision::PreserveResult);
+	CHECK_EQ(wait.SecondsLeft(start + 120000), 0u);
+	CHECK(!wait.BeginReload(start + 120000));
+
+	DuelWait over;
+	CHECK(over.Resolve(0, false, true) == DuelDecision::Surrender);
+	CHECK(over.Resolve(0, false, false) == DuelDecision::PreserveResult);
+	CHECK(!over.Active());
+
+	DuelWait retry;
+	retry.Start(start);
+	CHECK(retry.BeginReload(start + 20000));
+	retry.CancelReload();
+	CHECK(!retry.Reloading() && retry.Active());
+	CHECK_EQ(retry.SecondsLeft(start + 90000), 30u);
+	CHECK(retry.BeginReload(start + 119999));
+	CHECK(!retry.BeginReload(start + 119999));
+	CHECK(retry.Reloading() && !retry.Expired(start + 125000));
+	CHECK(retry.Resolve(start + 125000, true, false) == DuelDecision::Wait);
+	retry.CancelReload();
+	CHECK(retry.Resolve(start + 125000, true, false) == DuelDecision::Timeout);
+	CHECK(retry.Expired(start + 125000));
+	CHECK(!retry.BeginReload(start + 125000));
+}
+
+void DuelReturn(unsigned firstLeaver)
+{
+	// Sparse seats make the native slot distinct from the Steam room number.
+	constexpr unsigned seats[] = {2, 6};
+	constexpr unsigned both = (1u << seats[0]) | (1u << seats[1]);
+	ReturnRoster roster{42, 456789};
+	roster.players[seats[0]] = 100;
+	roster.players[seats[1]] = 101;
+	std::array<uint32_t, kSeats> addresses{};
+	addresses[seats[0]] = 0x7f4d0001u;
+	addresses[seats[1]] = 0x7f4d0002u;
+	const std::vector<SeatMember> members = {{101, {}, 2}, {100, {}, 1}};
+	std::array<Session, 2> peers;
+	std::string delayed;
+	unsigned host = 0;
+	uint64_t now = 100;
+	for (unsigned round = 0; round < 3; ++round) {
+		Room room;
+		room.lobby = roster.lobby;
+		room.match = roster.SessionId();
+		room.host = seats[host];
+		room.roster = roster.players;
+		for (unsigned i : {0u, 1u}) {
+			room.local = seats[i];
+			CHECK(peers[i].Start(room, 20, now));
+			CHECK(!peers[i].LastPlayer());
+			CHECK_EQ(peers[i].Mask(), both);
+		}
+		if (!delayed.empty()) CHECK(peers[host].Receive(roster.players[seats[1 - host]], delayed, now));
+		auto deliver = [&](unsigned from) {
+			for (const auto &wire : peers[from].TakeOutput())
+				CHECK(peers[1 - from].Receive(roster.players[seats[from]], wire, now));
+		};
+		for (unsigned pass = 0; pass < 2; ++pass) {
+			deliver(0);
+			deliver(1);
+		}
+		for (unsigned tick = 20; tick <= 22; ++tick) {
+			now += kStepMs;
+			if (tick == 21) {
+				CHECK(peers[1 - host].Submit({seats[1 - host], 0, 1, "order"}, now));
+				deliver(1 - host);
+			}
+			for (unsigned i : {host, 1 - host}) {
+				Frame frame;
+				if (!peers[i].Next(now, frame)) {
+					Check(false, "Missing duel frame " + peers[i].Error());
+					return;
+				}
+				CHECK_EQ(frame.tick, tick);
+				CHECK_EQ(frame.inputs.size(), tick == 21 ? 1u : 0u);
+				if (!frame.inputs.empty()) CHECK_EQ(frame.inputs.front().seat, seats[1 - host]);
+				SyncSnapshot state;
+				state.tick = tick;
+				state.clock = tick * kStepMs;
+				CHECK(peers[i].Record(state));
+				deliver(i);
+			}
+		}
+		for (const auto &peer : peers) CHECK_EQ(peer.Checked(), 3u);
+		if (round == 2) break;
+
+		const unsigned away = round ? 1 - firstLeaver : firstLeaver;
+		host = 1 - away;
+		auto &survivor = peers[host];
+		const unsigned local = seats[host], slot = seats[away];
+		const unsigned active = 1u << local;
+		const uint64_t id = roster.players[slot];
+		CHECK(survivor.Observe(active, local, now));
+		CHECK(survivor.Observe(active, local, now + 999));
+		CHECK(!survivor.LastPlayer());
+		now += 1000;
+		CHECK(survivor.Observe(active, local, now));
+		CHECK(survivor.LastPlayer() && !survivor.Migrating());
+		CHECK_EQ(survivor.Mask(), active);
+		CHECK_EQ(survivor.Owner(), local);
+		CHECK_EQ(roster.Absent(active), 1u << slot);
+		DuelWait wait;
+		wait.Start(now);
+		peers[away].Abort("turn timeout");
+		const auto wire = peers[away].TakeOutput();
+		CHECK_EQ(wire.size(), 1u);
+		if (wire.empty()) return;
+		delayed = wire.front();
+		now += 119999;
+		CHECK(survivor.Receive(id, delayed, now));
+		Frame frame;
+		CHECK(!survivor.Next(now, frame));
+		CHECK(survivor.TakeOutput().empty() && survivor.Error().empty());
+		CHECK(!survivor.Removed() && !survivor.HasInputCredit());
+		CHECK_EQ(survivor.Checked(), 3u);
+		CHECK(roster.Check(id, slot, active, false, false) == ReturnStatus::Ended);
+		CHECK(roster.Check(999, slot, active, false, false, true) == ReturnStatus::UnknownSeat);
+		CHECK(roster.Check(id, local, active, false, false, true) == ReturnStatus::UnknownSeat);
+		CHECK(roster.Check(id, slot, active, true, false, true) != ReturnStatus::Allow);
+		CHECK(roster.Check(id, slot, active, false, true, true) == ReturnStatus::Ended);
+		auto excluded = roster;
+		excluded.excluded = 1u << slot;
+		CHECK(excluded.Check(id, slot, active, false, false, true) != ReturnStatus::Allow);
+		CHECK(roster.Check(id, slot, active, false, false, wait.Active()) == ReturnStatus::Allow);
+		CHECK(wait.BeginReload(now));
+		now += 8000;
+		CHECK(wait.Reloading() && !wait.Expired(now));
+		const unsigned restored = transportstart::ReloadMask(active, local, slot);
+		CHECK_EQ(restored, both);
+		const auto targets = transportstart::ReloadPeers(active, local, slot, addresses.data(), members, roster.players[local], id);
+		CHECK(targets.size() == 1 && targets.front() == id);
+		auto next = roster;
+		++next.generation;
+		CHECK(next.Valid(restored) && next.Follows(roster, 0));
+		CHECK(next.SessionId() != roster.SessionId());
+		const std::string bytes(reinterpret_cast<const char *>(&next), sizeof next);
+		CHECK(ReadReturnRoster(bytes, 0, restored, roster));
+		CHECK_EQ(roster.generation, round + 1);
+	}
 }
 
 void Restore(unsigned active, unsigned host, unsigned returning, unsigned excluded)
@@ -272,6 +528,11 @@ int main()
 {
 	ReloadInterruption();
 	Admission();
+	DuelAdmission();
+	TeamReservations();
+	DuelDeadline();
+	DuelReturn(0);
+	DuelReturn(1);
 	Restore(27, 0, 2, 0);
 	Restore(15, 0, 4, 0);
 	Restore(13, 0, 1, 16);

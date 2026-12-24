@@ -46,7 +46,10 @@ Si una orden llega tarde, pasa al siguiente turno disponible y los demás pueden
 Imperivm elige a un jugador para coordinar los turnos. El creador conserva el control de la sala.
 
 Los **turnos coordinados** vienen activados en cada sala normal nueva de Steam. El anfitrión puede desactivarlos en **Juego → Turnos coordinados** antes de pulsar **Listo**.
-Se necesitan dos o más jugadores humanos. Si un invitado acumula 128 turnos pendientes, podrá quedar fuera sin posibilidad de volver a esa partida.
+Se necesitan dos o más jugadores humanos. En un **1 contra 1** entre dos personas, si una se desconecta o cierra el juego, la partida se pausa. Tiene **2 minutos** para volver con la misma cuenta de Steam. Si se rinde o se agota el plazo, gana el rival.
+
+En **2 contra 2, 3 contra 3 y 4 contra 4** entre personas, cada jugador dispone de una pausa automática de hasta **2 minutos** por partida. Los plazos de varias desconexiones corren en paralelo. Si se agotan y quedan jugadores de ambos equipos, se reanuda el juego. Si un equipo se queda sin jugadores en pie y sin nadie con tiempo para volver, gana el rival. Quien se desconecte de nuevo puede pedir volver mientras la partida siga abierta, sin recibir otra pausa automática. La expulsión por acumular 128 turnos de retraso en estos modos impide volver.
+
 Funciona en salas públicas, con contraseña y Solo amigos. Usad la misma compilación en todos los equipos.
 La Liga y los torneos conservan su propio sistema de reconexión. Consulta [los detalles de la V1.4R](docs/coordinated-turns.md).
 

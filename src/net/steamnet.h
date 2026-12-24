@@ -306,7 +306,8 @@ void SteamLeaveForContent(bool strictMap = false);
 
 void SteamRejoinSend(uint64_t peer, uint8_t type, const std::string &data);
 void SteamRejoinAllow(uint64_t peer);
-void SteamRejoinJoin(uint64_t lobby);
+void SteamRejoinClose(uint64_t lobby, uint64_t match);
+void SteamRejoinJoin(uint64_t lobby, uint64_t owner, uint64_t invitedMatch);
 int SteamRejoinJoinFailed();
 void SteamRejoinJoinEnd();
 uint64_t SteamRejoinLobby();

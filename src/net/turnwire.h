@@ -11,7 +11,10 @@
 #include "net/turnqueue.h"
 
 namespace turns {
-enum class Kind : uint8_t { Ready = 1, Input, Frame, State, Abort, Confirm, Freeze, Replay, Resume, Exclude };
+enum class Kind : uint8_t { Ready = 1, Input, Frame, State, Abort, Confirm, Freeze, Replay, Resume, Exclude,
+	TeamReady, TeamResume, TeamExpiry, TeamSave };
+
+inline constexpr unsigned kTeamWaitMs = 120000;
 
 struct AbortInfo {
 	unsigned origin = kSeats, tick = 0;
@@ -26,6 +29,8 @@ struct Packet {
 	std::array<uint64_t, kSeats> roster{};
 	unsigned owner = 0, coordinator = 0;
 	unsigned remaining = 0, next = 0, oldest = 0;
+	unsigned teams = 0, teamSide = 0, waitUsed = 0, waiting = 0, saveSlot = kSeats;
+	std::array<unsigned, kSeats> waitLeftMs{};
 	uint64_t history = 0;
 	LinkCosts costs{};
 	Proof publicKey{};

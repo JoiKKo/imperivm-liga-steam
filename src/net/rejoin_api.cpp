@@ -110,6 +110,14 @@ bool RejoinExitToMenu(void *expectedGame)
 
 void RejoinGameThreadTick()
 {
+	// A native save or menu transition can dispatch a window wake while
+	// this thread is already processing the rejoin queue.
+	static bool ticking = false;
+	if (ticking) return;
+	struct TickGuard {
+		TickGuard() { ticking = true; }
+		~TickGuard() { ticking = false; }
+	} guard;
 #if IMPERIVM_COORDINATED_TURNS
 	TurnGameThreadTick();
 #endif
@@ -142,13 +150,15 @@ void RejoinGameThreadTickInner()
 			break;
 		case kRjAccept:
 			if (g_session.role == kBack && g_session.phase == kBWaitAccept && m.peer == g_session.peer) {
-				g_session.lobby = _strtoui64(m.data.c_str(), nullptr, 10);
+				char *end = nullptr;
+				g_session.lobby = _strtoui64(m.data.c_str(), &end, 10);
+				g_session.invitedMatch = *end == '|' ? _strtoui64(end + 1, nullptr, 10) : 0;
 				g_session.phase = kBWaitData;
 				g_session.deadline = GetTickCount() + 120000;
 				SetStatus(Tr("Joining the room of ") + g_session.peerName + "...");
 				g_session.joinTries = 0;
 				g_session.joinRetryAt = 0;
-				SteamRejoinJoin(g_session.lobby);
+				SteamRejoinJoin(g_session.lobby, g_session.peer, g_session.invitedMatch);
 			}
 			break;
 		case kRjWait:
@@ -297,12 +307,15 @@ void RejoinGameThreadTickInner()
 
 bool RejoinWantsWake()
 {
+#if IMPERIVM_COORDINATED_TURNS
+	if (TurnWaitWantsWake()) return true;
+#endif
 	return (g_session.role == kBack || g_reload.phase != kRNone) && !Game();
 }
 
 void RejoinMenuTick()
 {
-	if ((g_session.role == kBack || g_reload.phase != kRNone) && !Game()) RejoinGameThreadTick();
+	if (RejoinWantsWake()) RejoinGameThreadTick();
 	else if (g_hooksReady) SteamVoteGameThreadTick();
 }
 

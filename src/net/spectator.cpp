@@ -27,6 +27,7 @@
 #include "net/spectatorbatch.h"
 #include "net/spectatorcamera.h"
 #include "net/spectatorpov.h"
+#include "net/rejoin.h"
 #include "core/leagueseats.h"
 #include "core/warclans.h"
 #include "core/warfiles.h"
@@ -390,6 +391,7 @@ struct Host {
 	uint32_t lastClock = 0;
 	uint32_t visible = 0;
 	bool decided = false;
+	bool reserveArmy = false;
 	uint64_t match = 0;
 	spectatorpov::Timeline pov[spectatorpov::kPlayers];
 	DWORD armedAt = 0;
@@ -423,7 +425,7 @@ void HostSendSnapshot(Client &c, uint8_t *game, uint32_t V, uint32_t clock)
 		return;
 	}
 	Send(c.id, kSpSnapBegin, SpectatorSnapshotBegin(static_cast<uint32_t>(file.size()), static_cast<uint32_t>(nb),
-		V, clock, (ModRulesActive() & kRuleFreeAttach) != 0));
+		V, clock, (ModRulesActive() & kRuleFreeAttach) != 0, g_h.reserveArmy));
 	for (size_t p = 0; p < file.size(); p += kChunk) Send(c.id, kSpSnapData, file.substr(p, kChunk));
 	Send(c.id, kSpSnapEnd);
 	c.next = batch.end;
@@ -488,7 +490,7 @@ void HostSendTicks(Client &c, uint32_t V, bool force, bool all = false)
 	Put32(data, static_cast<uint32_t>(last - c.next));
 	uint8_t *hostGame = all ? nullptr : g_h.game;
 	Put32(data, hostGame ? At<uint32_t>(hostGame, kGameSpeed) : 0);
-	Put32(data, hostGame && GamePaused(hostGame) ? 1u : 0u);
+	Put32(data, SpectatorTickFlags(hostGame && GamePaused(hostGame), g_h.reserveArmy));
 	for (size_t i = c.next; i < last; i++) {
 		Put32(data, static_cast<uint32_t>(g_h.recs[i].bytes.size()));
 		data += g_h.recs[i].bytes;
@@ -522,6 +524,7 @@ void HostFinish()
 	}
 	for (auto &timeline : g_h.pov) timeline = {};
 	g_h.decided = false;
+	g_h.reserveArmy = false;
 	g_h.match = 0;
 	g_h.game = nullptr;
 	g_h.recs.clear();
@@ -667,6 +670,9 @@ void HostDrive(std::deque<Msg> &msgs)
 	uint8_t *game = Game();
 	HostArmIfStarted(open, game);
 	if (!g_h.armed || !game) return;
+#if IMPERIVM_COORDINATED_TURNS
+	if (!g_h.reserveArmy && (RejoinActiveTeams() || RejoinActiveDuel())) g_h.reserveArmy = true;
+#endif
 	if (!g_h.clients.empty()) HostCapture(game);
 	const uint32_t clock = At<uint32_t>(game, kGameTick);
 	g_cameraClock = clock;
@@ -1016,7 +1022,8 @@ void ViewerApplyTicks(const std::string &data)
 		return;
 	}
 	if (speed >= 1 && speed <= 100000) g_v.hostSpeed = speed;
-	g_v.hostPaused = (flags & 1) != 0;
+	g_v.hostPaused = (flags & kSpectatorPaused) != 0;
+	g_v.header.ObserveTickFlags(flags);
 	const size_t before = g_v.buckets;
 	const std::string vfs = ScratchVfs("received-bucket.tmp");
 	const std::string disk = DiskOf(vfs);
@@ -2093,6 +2100,7 @@ int SpectatorDelaySec()
 
 bool SpectatorWantsWake() { return g_watching && (!g_viewing || g_v.flow == kFlowWaiting); }
 bool SpectatorViewing() { return g_viewing; }
+bool SpectatorReservesArmy() { return g_v.phase == kViewing && g_v.game == Game() && g_v.header.reserveArmy; }
 bool SpectatorCovering() { return g_covering; }
 
 std::string SpectatorStatusText()
