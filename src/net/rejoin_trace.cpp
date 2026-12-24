@@ -3,6 +3,8 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
 #include <windows.h>
+#include <cstdio>
+#include <string>
 #include "MinHook.h"
 #include "core/guard.h"
 #include "net/steamnet.h"
@@ -85,10 +87,16 @@ bool KeepLocalOutOfThreadsHash(void *owner, uint32_t *checksum, uint32_t before)
 	return true;
 }
 
+void ResetMoves()
+{
+	g_movesNext = g_movesCount = 0;
+	g_movesLastTick = -1;
+}
+
 void RecordMove(int tick, uint16_t handle, char kind, uint32_t vt, uint32_t x, uint32_t y, void *from, uint32_t after)
 {
 	if (g_moves.size() != kMovesRing) g_moves.assign(kMovesRing, MoveRec{});
-	if (tick < g_movesLastTick) g_movesNext = g_movesCount = 0;
+	if (tick < g_movesLastTick) ResetMoves();
 	g_movesLastTick = tick;
 	g_moves[g_movesNext] = {tick, handle, kind, vt, x, y, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(from)), after};
 	g_movesNext = (g_movesNext + 1) % kMovesRing;
@@ -115,22 +123,27 @@ void MovePush(char kind, void *obj, uint32_t before, void *from)
 		*reinterpret_cast<const uint32_t *>(o + 0x24), *reinterpret_cast<const uint32_t *>(o + 0x28), from, after);
 }
 
-bool WriteMoves(int from)
+bool WriteMoves(int from, int through, const std::string &context)
 {
-	if (!g_movesCount) return false;
+	if (!g_movesCount && context.empty()) return false;
 	EnsureLogDir();
 	FILE *f = _fsopen(DiskPath(kMovesFile).c_str(), "wb", _SH_DENYWR);
 	if (!f) return false;
+	if (!context.empty()) fprintf(f, "# %s\n", context.c_str());
 	fprintf(f, "# objects that changed the positions (slots) or timers (threads) fingerprint since tick %d\n", from);
 	fprintf(f, "# tick kind handle class-vtable x y caller fingerprint-after; kinds: M moved, R removed (x y = position); timers S start, C reschedule, P stop, D delete, T time (x = timer id, y = time)\n");
 	const size_t first = (g_movesNext + kMovesRing - g_movesCount) % kMovesRing;
+	bool any = false;
 	for (size_t k = 0; k < g_movesCount; k++) {
 		const MoveRec &r = g_moves[(first + k) % kMovesRing];
 		if (r.tick < from) continue;
+		if (through >= 0 && r.tick > through) break;
 		fprintf(f, "%d %c %u %08x %u %u %08x %08x\n", r.tick, r.kind, r.handle, r.vt, r.x, r.y, r.from, r.hash);
+		any = true;
 	}
-	fclose(f);
-	return true;
+	if (!any && !context.empty()) fprintf(f, "# no events retained in this tick range\n");
+	const bool ok = !ferror(f);
+	return fclose(f) == 0 && ok;
 }
 
 uint32_t ThreadsHash() { return *reinterpret_cast<uint32_t *>(addr::kSyncState + 0xc); }

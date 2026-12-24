@@ -56,6 +56,10 @@ The league reads connected seats from the running session once coordinated turns
 
 For a cancellation, compare `rejoin/turns.txt` in the players' problem reports. Match the start timestamp first. The summary describes the latest cancellation, which can belong to an earlier match. `Origin` identifies the seat that detected the problem. `Sender` identifies the peer that delivered the notice. Relays preserve the original tick, reason and signature. A player who loses connectivity before receiving the notice may only have a local error. The log also records pause and resume requests separately from the cancellation.
 
+A state mismatch ends the match as a desync. The league preserves victories already declared by the game and skips inferring a winner from who stayed connected. A local defeat screen is insufficient evidence of a match victory.
+
+For these cancellations, check the match timestamp, reload generation and original tick before comparing files. The detecting peer keeps the two snapshots it compared in `rejoin/turns.txt` and `rejoin/desync.txt`. Every peer processing the cancellation saves its recent snapshots in `rejoin/desync.txt` and the retained movement and timer events from the preceding 40 ticks through the disputed tick in `rejoin/moves.txt`. A peer can receive the notice before reaching that tick or after its history has expired. The summary labels the native turn and player states as observations at cancellation time. The native game's own `game/desync.txt` can belong to an earlier game.
+
 ## Local recovery and exclusion
 
 All participants still simulate the game. A slow coordinator can therefore affect the whole group.

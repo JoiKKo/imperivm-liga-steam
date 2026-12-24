@@ -161,10 +161,10 @@ void AllToAll(unsigned count, unsigned slow, unsigned slowLink, unsigned owner, 
 	}
 }
 
-void Ready(Session &s, unsigned local = 0, unsigned count = 2)
+void Ready(Session &s, unsigned local = 0, unsigned count = 2, unsigned first = kFirst)
 {
 	const auto r = Seats(local, count);
-	CHECK(s.Start(r, kFirst, 0));
+	CHECK(s.Start(r, first, 0));
 	CHECK_EQ(s.TakeOutput().size(), 1u);
 	for (unsigned i = 0; i < count; ++i) {
 		if (i != local) CHECK(s.Receive(r.roster[i], Encode(Message(Kind::Ready, i, count)), 0));
@@ -438,6 +438,7 @@ void DivergenceAndAbort()
 	CHECK(!s.Receive(r.roster[1], Encode(state), 140));
 	CHECK(s.Error().find("slots") != std::string::npos);
 	CHECK(s.Error().find("ai") != std::string::npos);
+	CHECK(s.StateMismatch());
 	CHECK_EQ(s.Checked(), 0u);
 	const auto wires = s.TakeOutput();
 	CHECK_EQ(wires.size(), 1u);
@@ -458,6 +459,8 @@ void DivergenceAndAbort()
 	CHECK_EQ(guest.AbortOrigin(), 0u);
 	CHECK_EQ(guest.AbortSender(), 0u);
 	CHECK_EQ(guest.AbortTick(), kFirst);
+	CHECK(guest.StateMismatch());
+	CHECK(guest.ComparedStates().empty());
 	const auto forwarded = guest.TakeOutput();
 	CHECK_EQ(forwarded.size(), 1u);
 	if (!forwarded.empty()) {
@@ -471,10 +474,51 @@ void DivergenceAndAbort()
 	CHECK_EQ(s.AbortOrigin(), kSeats);
 	CHECK_EQ(s.AbortSender(), kSeats);
 	CHECK_EQ(s.AbortTick(), 0u);
+	CHECK(!s.StateMismatch());
+	CHECK(s.ComparedStates().empty());
 	state.state = State(kFirst, 1);
 	++state.state.clock;
 	CHECK(!s.Receive(r.roster[1], Encode(state), 140));
 	CHECK(s.Error().find("clock") != std::string::npos);
+}
+
+void MismatchAfterDeparture()
+{
+	// Reproduce the reported roster, tick and order of detection. The
+	// native counter values were not available in the original reports.
+	constexpr unsigned tick = 19121;
+	const auto room = Seats(0, 3);
+	Session host, guest;
+	Ready(host, 0, 3, tick);
+	Ready(guest, 2, 3, tick);
+	Frame f;
+	CHECK(host.Next(kStepMs, f));
+	CHECK(host.Record(State(tick, 0)));
+	for (const auto &wire : host.TakeOutput()) CHECK(guest.Receive(room.roster[0], wire, kStepMs + 1));
+	CHECK(guest.Next(kStepMs + 1, f));
+	auto local = State(tick, 2);
+	local.counters[0] ^= 1;
+	local.counters[1] ^= 1;
+	CHECK(!guest.Record(local));
+	CHECK(guest.StateMismatch());
+	CHECK_EQ(guest.Error(), std::string("state mismatch on tick 19121 in slots, threads (seats 0 and 2)"));
+	CHECK_EQ(guest.AbortOrigin(), 2u);
+	CHECK_EQ(guest.AbortTick(), tick);
+	auto remote = State(tick, 0);
+	remote.delay = 0;
+	remote.mask = local.mask = 7;
+	CHECK_EQ(guest.ComparedStates(), "Seat 0: " + SyncSnapshotLine(remote) + "\r\nSeat 2: " + SyncSnapshotLine(local) + "\r\n");
+	const auto abort = guest.TakeOutput();
+	CHECK_EQ(abort.size(), 1u);
+	if (abort.empty()) return;
+	CHECK(!host.Receive(room.roster[2], abort.front(), kStepMs + 2));
+	CHECK(host.StateMismatch());
+	CHECK_EQ(host.AbortTick(), tick);
+	CHECK_EQ(host.Error(), guest.Error());
+	CHECK(host.ComparedStates().empty());
+	Ready(host);
+	host.Abort("state mismatch on tick 19121 in slots, threads (seats 0 and 2)");
+	CHECK(!host.StateMismatch());
 }
 
 void RelayedAbort()
@@ -523,6 +567,7 @@ void RelayedAbort()
 	CHECK(!receiver.Receive(r.roster[2], direct.front(), 12002));
 	receiver.Abort("turn timeout");
 	CHECK_EQ(receiver.Error(), origin.Error());
+	CHECK(!receiver.StateMismatch());
 	CHECK_EQ(receiver.AbortOrigin(), 2u);
 	CHECK_EQ(receiver.AbortSender(), 1u);
 	CHECK_EQ(receiver.AbortTick(), kFirst);
@@ -622,6 +667,7 @@ int main()
 	for (const auto mode : {CopyCase::Direct, CopyCase::Substituted, CopyCase::EarlyFrame,
 		CopyCase::BadProof, CopyCase::LateConflict}) ConfirmDirectInput(mode);
 	DivergenceAndAbort();
+	MismatchAfterDeparture();
 	RelayedAbort();
 	SparseRoom();
 	MissingMessagesAndBounds();

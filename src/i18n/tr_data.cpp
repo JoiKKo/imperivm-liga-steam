@@ -42,6 +42,7 @@ extern const TrRow kTrRows[] = {
 	{"Coordinated turns active. %s hosts the room. %s coordinates the turns.", "Turnos coordinados activos. %s mantiene la sala. %s coordina los turnos.", "Turni coordinati attivi. %s ospita la stanza. %s coordina i turni."},
 	{"Coordinated turns active. %s hosts the room and coordinates the turns.", "Turnos coordinados activos. %s mantiene la sala y coordina los turnos.", "Turni coordinati attivi. %s ospita la stanza e coordina i turni."},
 	{"Coordinated turns stopped. Check the match log before trying again.", "Se detuvieron los turnos coordinados. Consulta el registro de la partida antes de reintentar.", "Turni coordinati interrotti. Controlla il registro della partita prima di riprovare."},
+	{"The game went out of sync on turn %s. Please save a problem report.", "La partida se desincronizó en el turno %s. Guarda un informe de problemas.", "La partita si è desincronizzata al turno %s. Salva un rapporto sul problema."},
 	{"Steam League", "Liga de Steam", "Lega di Steam"},
 	{"Imperivm Liga Steam", "=", "="},
 	{"Imperivm III", "=", "="},

@@ -374,7 +374,7 @@ bool TurnPrepareReload(turns::ReturnRoster &roster);
 void TurnResumeAfterFreeze();
 bool TurnBeforeAdvance(char *transport);
 void TurnAfterAdvance(char *transport);
-void TurnRecordState(const SyncSnapshot &state);
+void TurnRecordState(SyncSnapshot &state);
 void TurnReceive(uint64_t peer, const std::string &data);
 void TurnGameThreadTick();
 void TurnLobbyTick();
@@ -391,6 +391,7 @@ void __stdcall HookDesync(unsigned tick, unsigned hash, unsigned compared);
 // thread (the game's own desync box stops the game thread).
 bool InstallDesyncSnapshots();
 void DesyncSnapshotsReset();
+void SaveTurnDesync(int tick, const std::string &context, const std::string &compared);
 void DesyncReport(unsigned tick, unsigned hash, unsigned compared);
 void DesyncOnPeerMessage(uint64_t peer, const std::string &data);
 // While a shared timer of a local object (handle 40000 or more) runs: its handle and class, for the checks of what it touches.
@@ -411,7 +412,8 @@ uint32_t *ThreadsChecksum(void *owner);
 bool KeepLocalOutOfThreadsHash(void *owner, uint32_t *checksum, uint32_t before);
 void TimerPush(char kind, void *owner, uint32_t id, uint32_t due, uint32_t before, void *from);
 void MovePush(char kind, void *obj, uint32_t before, void *from);
-bool WriteMoves(int from);
+void ResetMoves();
+bool WriteMoves(int from, int through = -1, const std::string &context = {});
 typedef void(__cdecl *TraceTileLine_t)(int, int, int, int, void *);
 typedef void(__cdecl *SmoothPath_t)(int, void *, int);
 

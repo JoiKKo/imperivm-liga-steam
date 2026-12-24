@@ -2,11 +2,13 @@
 // Copyright (C) 2026 Imperivm Resurrected contributors
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "net/rejoin_internal.h"
+#include "net/leagueclient.h"
 #include "net/netdrop.h"
 #include "net/turnpause.h"
 #include "net/turnrender.h"
 #include "net/turnsession.h"
 #include "net/turnwire.h"
+#include "addr/net.h"
 #include "addr/state.h"
 #include "core/log.h"
 #include "core/syncdiag.h"
@@ -150,10 +152,29 @@ void ReportStop()
 	const unsigned tick = s.AbortTick() ? s.AbortTick() : g.tick;
 	LogE("net", "coordinated turns stopped at tick %u after %u checked states: origin %s, original tick %u, sender %s, reason %s",
 		g.tick, s.Checked(), origin.c_str(), tick, sender.c_str(), s.Error().c_str());
-	const std::string text = "Last coordinated turn cancellation\r\nMatch start (ms): " + std::to_string(g.room.match) +
+	std::string text = "Last coordinated turn cancellation\r\nMatch start (ms): " + std::to_string(g.room.match) +
 		"\r\nOrigin: " + origin + "\r\nOriginal tick: " + std::to_string(tick) + "\r\nReason: " + s.Error() +
 		"\r\nSender: " + sender + "\r\nLocal: " + player(s.Started() ? g.room.local : turns::kSeats) +
 		"\r\nLocal tick: " + std::to_string(g.tick) + "\r\nChecked states: " + std::to_string(s.Checked()) + "\r\n";
+	if (s.StateMismatch()) {
+		const std::string context = "Match " + std::to_string(g.room.match) + ", generation " + std::to_string(g.original.generation) +
+			", original tick " + std::to_string(tick) + ", local seat " + std::to_string(g.room.local);
+		text += "Reload generation: " + std::to_string(g.original.generation) + "\r\n";
+		if (g.game && g.game == Game() && g.transport == Transport()) {
+			// A defeated player's end screen is independent of the match end.
+			const auto *game = static_cast<const char *>(g.game);
+			text += "At cancellation: native turn " + std::to_string(Field<unsigned>(game, layout::kGameTurn)) +
+				", native end turn " + std::to_string(*reinterpret_cast<const unsigned *>(addr::kGameEndTick)) + "\r\n";
+			text += "Seat states at cancellation (1 playing, 2 defeated, 3 victorious):";
+			for (unsigned i = 0; i < turns::kSeats; ++i) {
+				if (g.original.players[i]) text += " " + std::to_string(i) + "=" +
+					std::to_string(Field<int>(layout::PlayerAt(game, i), layout::kPlayerState));
+			}
+			text += "\r\n";
+		}
+		if (!s.ComparedStates().empty()) text += "Compared snapshots (columns in desync.txt):\r\n" + s.ComparedStates();
+		SaveTurnDesync(static_cast<int>(tick), context, s.ComparedStates());
+	}
 	EnsureLogDir();
 	if (!WriteFileAll(DiskPath("logs/imperivm/rejoin/turns.txt"), text))
 		LogW("net", "coordinated turns: could not save the cancellation report");
@@ -168,6 +189,7 @@ bool Fail(const std::string &why, bool notify = true)
 		g.failed = true;
 		g.session.Abort(why);
 		if (notify) SendAll();
+		if (g.session.StateMismatch()) LeagueMatchDesync();
 		ReportStop();
 	}
 	return false;
@@ -473,7 +495,7 @@ bool TurnBeforeAdvance(char *t)
 	return true;
 }
 
-void TurnRecordState(const SyncSnapshot &s)
+void TurnRecordState(SyncSnapshot &s)
 {
 	auto &g = g_turns;
 	if (!g.advancing || g.failed || s.tick != static_cast<int>(g.tick)) return;
@@ -488,6 +510,9 @@ void TurnRecordState(const SyncSnapshot &s)
 		// mask at +0x400. Retire both together so it cannot replace survivors.
 		transportstart::RestrictPeers(g.transport, g.gate, 0);
 	}
+	// After cutover the native gate only contains the local seat. Keep
+	// the same roster in the diagnostic ring as in the state comparison.
+	s.mask = g.session.StateMask();
 	g.state = s;
 	g.captured = true;
 }
@@ -542,7 +567,9 @@ void TurnGameThreadTick()
 		RejoinExitToMenu(g.game);
 	} else if (g.failed) {
 		g.exiting = true;
-		UiToast(Tr("Coordinated turns stopped. Check the match log before trying again."), true);
+		if (g.session.StateMismatch())
+			UiToast(TrFmt("The game went out of sync on turn %s. Please save a problem report.", {std::to_string(g.session.AbortTick())}), true);
+		else UiToast(Tr("Coordinated turns stopped. Check the match log before trying again."), true);
 		RejoinExitToMenu(g.game);
 	}
 }

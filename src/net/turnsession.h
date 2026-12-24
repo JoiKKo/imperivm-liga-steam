@@ -34,6 +34,7 @@ public:
 	bool LastPlayer() const { return lastPlayer_; }
 	bool Migrating() const { return (move_.frozen & (1u << room_.local)) != 0; }
 	unsigned Mask() const { return mask_; }
+	unsigned StateMask() const { return wireMask_; }
 	unsigned Destinations() const { return Migrating() ? move_.remaining : mask_; }
 	unsigned Recipients(const std::string &wire) const;
 	unsigned Excluded() const { return excluded_; }
@@ -50,6 +51,8 @@ public:
 	unsigned AbortOrigin() const { return abortOrigin_; }
 	unsigned AbortSender() const { return abortSender_; }
 	unsigned AbortTick() const { return abortTick_; }
+	bool StateMismatch() const;
+	const std::string &ComparedStates() const { return comparedStates_; }
 	unsigned Checked() const { return checked_; }
 	unsigned Coordinator() const { return election_.seat; }
 	const char *ElectionReason() const { return election_.reason; }
@@ -121,6 +124,6 @@ private:
 	std::map<unsigned, Check> checks_;
 	std::vector<std::string> output_;
 	unsigned abortOrigin_ = kSeats, abortSender_ = kSeats, abortTick_ = 0;
-	std::string error_;
+	std::string error_, comparedStates_;
 };
 }

@@ -11,6 +11,11 @@ namespace {
 constexpr unsigned kTimeoutMs = 12000;
 constexpr unsigned kActiveTimeoutMs = 2 * kWindow * kStepMs;
 
+std::string MismatchPrefix(unsigned tick)
+{
+	return "state mismatch on tick " + std::to_string(tick) + " in ";
+}
+
 Input AbortProof(const AbortInfo &info)
 {
 	// Reserve a command count outside the input domain so an order
@@ -46,6 +51,13 @@ bool Session::Start(const Room &room, unsigned tick, uint64_t now)
 void Session::Abort(const std::string &reason)
 {
 	Fail(reason);
+}
+
+bool Session::StateMismatch() const
+{
+	// A relay carries the original tick and reason, even if this peer
+	// has already advanced or has yet to execute the disputed turn.
+	return abortTick_ && error_.find(MismatchPrefix(abortTick_)) == 0 && error_.find(" (seats ") != std::string::npos;
 }
 
 bool Session::Fail(const std::string &reason, unsigned tick)
@@ -389,7 +401,11 @@ bool Session::CheckState(unsigned seat, const SyncSnapshot &state)
 	} else {
 		const std::string diff = SyncSnapshotDiff(check.state, state);
 		if (!diff.empty()) {
-			std::string why = "state mismatch on tick " + std::to_string(state.tick) + " in " + diff +
+			// The two compared states need not include this machine. Keep
+			// both locally without changing the bounded abort message.
+			comparedStates_ = "Seat " + std::to_string(check.firstSeat) + ": " + SyncSnapshotLine(check.state) +
+				"\r\nSeat " + std::to_string(seat) + ": " + SyncSnapshotLine(state) + "\r\n";
+			std::string why = MismatchPrefix(state.tick) + diff +
 				" (seats " + std::to_string(check.firstSeat) + " and " + std::to_string(seat);
 			if (check.state.counters[5] != state.counters[5])
 				why += ", netcmds " + std::to_string(check.state.counters[5]) + " and " + std::to_string(state.counters[5]);
@@ -412,7 +428,7 @@ bool Session::Record(const SyncSnapshot &state)
 	Packet p;
 	p.kind = Kind::State;
 	p.state = state;
-	p.state.mask = wireMask_;
+	p.state.mask = StateMask();
 	return CheckState(room_.local, p.state) && Broadcast(std::move(p));
 }
 }
