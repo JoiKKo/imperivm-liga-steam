@@ -229,11 +229,9 @@ bool Session::Migrate(uint64_t now)
 bool Session::FinishMigration(uint64_t now, unsigned present)
 {
 	auto &m = move_;
-	for (const auto &entry : checks_) {
-		if (entry.first >= m.target) continue;
-		if ((entry.second.seen & present) != present) return Fail("incomplete migration state");
-		++checked_;
-	}
+	// Pending disagreements must still be checked among the survivors.
+	if (!ReviewChecks(present) || Removed()) return false;
+	if (!checks_.empty() && checks_.begin()->first < m.target) return Fail("incomplete migration state");
 	checks_.clear();
 	if (!receiver_.Reduce(m.remaining)) return Fail("invalid resumed roster");
 	wireMask_ = mask_ = ready_ = confirmed_ = m.remaining;

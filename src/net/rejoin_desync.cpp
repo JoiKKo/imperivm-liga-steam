@@ -138,8 +138,8 @@ void DesyncSnapshotsReset()
 
 void SaveTurnDesync(int tick, const std::string &context, const std::string &compared)
 {
-	// The coordinated abort has already gone out. Never send a native
-	// desync request or wait for replies from players leaving the room.
+	// This can be a local exit after defeat. Never send a native desync
+	// request or wait for replies from the other players.
 	const auto mine = Snapshots();
 	std::string text = "[COORDINATED DESYNC]\n" + context + "\n";
 	if (!SyncFind(mine, tick)) text += "Local snapshot for the original tick is unavailable.\n";

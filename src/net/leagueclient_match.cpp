@@ -82,7 +82,7 @@ struct Match {
 	std::map<int, Seat> seats;
 	std::set<int> surrendered;
 	uint32_t clockMs = 0, decidedMs = 0;
-	bool decided = false, desync = false;
+	bool decided = false, desync = false, isolated = false;
 	// Decided by the drop rules: the other side left it for good. The game then ends it with this side's victory (TeamTick), and the
 	// players' states stay as they were when it was decided, so its report still says the other side left.
 	bool dropDecided = false;
@@ -448,6 +448,7 @@ int ConnectedMask(int &localIndex)
 // On the game thread, under g_mx.
 void Poll(Match &m)
 {
+	if (m.isolated) return;
 	std::vector<StatsLivePlayer> live;
 	uint32_t clock = 0;
 	if (!GameStatsLive(live, clock)) return;
@@ -932,7 +933,7 @@ void LeagueMatchEnded()
 	g_lastGameOver = false;
 	LeagueReport report;
 	std::string why;
-	bool ready = false, ranked = false, factsRead = false;
+	bool ready = false, ranked = false, factsRead = false, isolated = false;
 	int64_t rankedId = 0;
 	GameRecordFacts facts;
 	{
@@ -949,6 +950,15 @@ void LeagueMatchEnded()
 			g_lastGameOver = true;
 			return;
 		}
+		else if (g_match.isolated && !g_match.decided) {
+			// The match continues elsewhere. This peer cannot infer a
+			// winner from its divergent state or return to its defeated seat.
+			isolated = true;
+			g_lastGameOver = true;
+			rankedId = g_match.rankedId;
+			why = "local desync after defeat before a result";
+			g_match = Match();
+		}
 		else {
 			NoteWarStart(g_match);
 			Poll(g_match);
@@ -963,7 +973,7 @@ void LeagueMatchEnded()
 	if (!ready) {
 		if (!why.empty() && why != "it was not recorded") LogI("league", "the online game is not reported: %s", why.c_str());
 		// Without a report the queue follows the server again instead of staying in the match.
-		RankedGameEnded(rankedId);
+		RankedGameEnded(rankedId, !isolated);
 		return;
 	}
 	// Only a game this computer lost the connection to (no winner, or this player gone) is one to come back to.
@@ -986,6 +996,12 @@ void LeagueMatchDesync()
 {
 	std::lock_guard<std::mutex> lock(g_mx);
 	if (g_match.active) g_match.desync = true;
+}
+
+void LeagueMatchIsolated()
+{
+	std::lock_guard<std::mutex> lock(g_mx);
+	if (g_match.active) g_match.isolated = true;
 }
 
 bool LeagueMatchRanked()

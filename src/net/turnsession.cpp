@@ -4,6 +4,7 @@
 #include "net/turnsession.h"
 
 #include <algorithm>
+#include <initializer_list>
 #include <utility>
 
 namespace turns {
@@ -107,6 +108,7 @@ unsigned Session::Recipients(const std::string &wire) const
 	// The reliable exclusion notice must reach the retiring seats too.
 	if (wire.size() >= 24 && static_cast<Kind>(wire[5]) == Kind::Exclude)
 		return static_cast<uint8_t>(wire[7]);
+	if (Isolated()) return mask_;
 	return Removed() ? 0 : Destinations();
 }
 
@@ -116,7 +118,9 @@ void Session::LeaveLocally()
 	excluded_ |= bit;
 	mask_ &= ~bit;
 	running_ = false;
-	output_.clear();
+	// A defeated peer can be the last to measure a turn. Flush its final
+	// state (and the frame if it was coordinator) before going to the menu.
+	if (!Isolated()) output_.clear();
 }
 
 bool Session::Exclude(const Packet &p)
@@ -153,13 +157,7 @@ bool Session::Exclude(const Packet &p)
 		inputs_[i].clear();
 		awaitingDirect_[i].clear();
 	}
-	for (auto it = checks_.begin(); it != checks_.end();) {
-		if ((it->second.seen & mask_) == mask_) {
-			++checked_;
-			it = checks_.erase(it);
-		} else ++it;
-	}
-	return true;
+	return ReviewChecks(mask_);
 }
 
 bool Session::CheckDeadline()
@@ -322,7 +320,7 @@ bool Session::Accept(Packet p, uint64_t now)
 	case Kind::State:
 		if (room_.local == election_.seat && static_cast<unsigned>(p.state.tick) >= receiver_.Next())
 			return Fail("state before the coordinator published its turn");
-		return CheckState(p.seat, p.state);
+		return CheckState(p.seat, p.state, p.defeated);
 	default:
 		return Fail("unknown message");
 	}
@@ -330,7 +328,7 @@ bool Session::Accept(Packet p, uint64_t now)
 
 bool Session::HasInputCredit() const
 {
-	return running_ && !LastPlayer() && !Migrating() && error_.empty() && inputs_[room_.local].size() < kInputCredit;
+	return running_ && !LastPlayer() && !Migrating() && !WaitingForDeparture() && error_.empty() && inputs_[room_.local].size() < kInputCredit;
 }
 
 bool Session::Submit(Input input, uint64_t now)
@@ -364,6 +362,16 @@ bool Session::Next(uint64_t now, Frame &frame)
 	if (!Started() || Removed() || LastPlayer() || !error_.empty() || !AdvanceClock(now) || !running_) return false;
 	if (inTick_) return Fail("missing local state");
 	if (Migrating() && !Migrate(now)) return false;
+	// A peer may need to reach a disputed tick to cast its own vote.
+	// Once isolated, the normal Steam departure drives the handoff,
+	// including replay and a new election if the coordinator was defeated.
+	if (!Migrating()) {
+		if (WaitingForDeparture()) return false;
+		for (const auto &entry : checks_) {
+			if (entry.first >= receiver_.Next()) break;
+			if (entry.second.split) return false;
+		}
+	}
 	if (!Migrating() && election_.seat == room_.local && frames_.empty() && queue_.Due(time_)) {
 		if (!CheckDeadline()) return false;
 		Packet p;
@@ -389,38 +397,107 @@ bool Session::Next(uint64_t now, Frame &frame)
 	return true;
 }
 
-bool Session::CheckState(unsigned seat, const SyncSnapshot &state)
+unsigned Session::DefeatVotes::Agreed(unsigned members) const
 {
-	if (state.tick < 0 || static_cast<unsigned>(state.tick) != nextState_[seat]++) return Fail("state sequence");
-	auto &check = checks_[state.tick];
-	// Other senders can overtake the coordinator's roster notification.
-	if (checks_.size() > kWindow + kInputCredit) return Fail("unconfirmed states");
-	if (!check.seen) {
-		check.state = state;
-		check.firstSeat = seat;
-	} else {
-		const std::string diff = SyncSnapshotDiff(check.state, state);
-		if (!diff.empty()) {
-			// The two compared states need not include this machine. Keep
-			// both locally without changing the bounded abort message.
-			comparedStates_ = "Seat " + std::to_string(check.firstSeat) + ": " + SyncSnapshotLine(check.state) +
-				"\r\nSeat " + std::to_string(seat) + ": " + SyncSnapshotLine(state) + "\r\n";
-			std::string why = MismatchPrefix(state.tick) + diff +
-				" (seats " + std::to_string(check.firstSeat) + " and " + std::to_string(seat);
-			if (check.state.counters[5] != state.counters[5])
-				why += ", netcmds " + std::to_string(check.state.counters[5]) + " and " + std::to_string(state.counters[5]);
-			return Fail(why + ")", static_cast<unsigned>(state.tick));
+	// A departed peer's final packets can reach only some survivors.
+	// Use precisely the same voters for defeat and snapshot comparison.
+	unsigned agreed = ~0u;
+	for (unsigned i = 0; i < kSeats; ++i) {
+		if (members & (1u << i)) agreed &= masks[i];
+	}
+	return agreed;
+}
+
+bool Session::ResolveSplit(const Check &check, unsigned members, unsigned previouslyDefeated)
+{
+	const unsigned seen = check.seen & members;
+	if (!(seen & (seen - 1))) return true;
+	unsigned first = check.firstSeat;
+	if (!(seen & (1u << first))) {
+		first = 0;
+		while (!(seen & (1u << first))) ++first;
+	}
+	const auto &a = check.states[first];
+	unsigned other = 0;
+	while (other < kSeats && (!(seen & (1u << other)) || SyncSnapshotDiff(a, check.states[other]).empty())) ++other;
+	if (other == kSeats) return true;
+	const auto &b = check.states[other];
+	// Either side of the first disagreement can be the outlier. Only
+	// consider seats all peers marked defeated on both consecutive turns.
+	const unsigned defeated = check.defeated.Agreed(seen);
+	const unsigned candidates = previouslyDefeated & defeated & ((1u << first) | (1u << other));
+	unsigned isolated = 0;
+	if (candidates && (seen != members || (members & ~defeated))) {
+		for (unsigned i : {first, other}) {
+			if (!(candidates & (1u << i))) continue;
+			const auto &reference = i == first ? b : a;
+			bool same = true;
+			for (unsigned j = 0; j < kSeats; ++j) {
+				if (i != j && (seen & (1u << j)) && !SyncSnapshotDiff(reference, check.states[j]).empty()) same = false;
+			}
+			if (same) isolated |= 1u << i;
 		}
 	}
-	check.seen |= 1u << seat;
-	if ((check.seen & mask_) == mask_) {
+	if (isolated && seen != members) return true;
+	// Keep the evidence locally without changing the bounded abort message.
+	comparedStates_ = "Seat " + std::to_string(first) + ": " + SyncSnapshotLine(a) +
+		"\r\nSeat " + std::to_string(other) + ": " + SyncSnapshotLine(b) + "\r\n";
+	if (isolated && !(isolated & (isolated - 1))) {
+		desynced_ |= isolated;
+		desyncTick_ = static_cast<unsigned>(a.tick);
+		if (Isolated()) LeaveLocally();
+		// A later abort relayed to a survivor must not reuse this pair.
+		else comparedStates_.clear();
+		return true;
+	}
+	std::string why = MismatchPrefix(a.tick) + SyncSnapshotDiff(a, b) +
+		" (seats " + std::to_string(first) + " and " + std::to_string(other);
+	if (a.counters[5] != b.counters[5])
+		why += ", netcmds " + std::to_string(a.counters[5]) + " and " + std::to_string(b.counters[5]);
+	return Fail(why + ")", static_cast<unsigned>(a.tick));
+}
+
+bool Session::ReviewChecks(unsigned members)
+{
+	// FIFO per sender guarantees that the oldest pending turn is the
+	// first one that can have all votes, even after a roster reduction.
+	members &= ~desynced_;
+	while (!checks_.empty() && members) {
+		const auto &check = checks_.begin()->second;
+		if (check.split && !ResolveSplit(check, members, previousDefeats_.Agreed(members))) return false;
+		if (Removed() || (check.seen & members) != members) break;
+		members &= ~desynced_;
+		previousDefeats_ = check.defeated;
 		++checked_;
-		checks_.erase(state.tick);
+		checks_.erase(checks_.begin());
 	}
 	return true;
 }
 
-bool Session::Record(const SyncSnapshot &state)
+bool Session::CheckState(unsigned seat, const SyncSnapshot &state, unsigned defeated)
+{
+	if (state.tick < 0 || static_cast<unsigned>(state.tick) != nextState_[seat]++) return Fail("state sequence");
+	if (desynced_ & (1u << seat)) return true;
+	auto &check = checks_[state.tick];
+	// Other senders can overtake the coordinator's roster notification.
+	if (checks_.size() > kWindow + kInputCredit) return Fail("unconfirmed states");
+	if (!check.seen) check.firstSeat = seat;
+	else if (!SyncSnapshotDiff(check.states[check.firstSeat], state).empty()) check.split = true;
+	check.states[seat] = state;
+	check.defeated.masks[seat] = defeated;
+	check.seen |= 1u << seat;
+	// A slow third seat can still owe the preceding tick. Its vote can
+	// rule out a defeat, never create one. Reject a live split immediately.
+	if (check.split && checks_.begin()->first < static_cast<unsigned>(state.tick)) {
+		const auto previous = checks_.find(state.tick - 1);
+		if (previous == checks_.end()) return Fail("missing preceding state");
+		const unsigned members = mask_ & ~desynced_;
+		return ResolveSplit(check, members, previous->second.defeated.Agreed(members & previous->second.seen));
+	}
+	return ReviewChecks(mask_);
+}
+
+bool Session::Record(const SyncSnapshot &state, unsigned defeated)
 {
 	if (Removed() || LastPlayer() || !error_.empty()) return false;
 	if (!inTick_ || state.tick < 0 || static_cast<unsigned>(state.tick) != receiver_.Next() - 1) return Fail("wrong local state tick");
@@ -429,6 +506,7 @@ bool Session::Record(const SyncSnapshot &state)
 	p.kind = Kind::State;
 	p.state = state;
 	p.state.mask = StateMask();
-	return CheckState(room_.local, p.state) && Broadcast(std::move(p));
+	p.defeated = defeated & mask_;
+	return CheckState(room_.local, p.state, p.defeated) && Broadcast(std::move(p));
 }
 }

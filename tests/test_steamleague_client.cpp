@@ -284,6 +284,14 @@ void CheckRecovery()
 	RankedGameEnded(35);
 	CHECK(Restart(301000).phase == LeagueRankedPhase::Idle && uploads == 0);
 
+	Fresh(true);
+	Play(37);
+	RankedGameEnded(38, false);
+	CHECK(Frame().matchId == 37);
+	RankedGameEnded(37, false);
+	CHECK(Frame().phase == LeagueRankedPhase::Idle && uploads == 0);
+	CHECK(Restart(301000).phase == LeagueRankedPhase::Idle && uploads == 0);
+
 	Fresh(false);
 	Drop(Play(36));
 	const std::string file = SteamLeagueFile(OwnId());

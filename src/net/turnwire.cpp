@@ -18,7 +18,7 @@ bool ValidAbortReason(const std::string &reason)
 
 namespace {
 constexpr char kMagic[] = "IRTC";
-constexpr unsigned kVersion = 15;
+constexpr unsigned kVersion = 16;
 static_assert(kSeats == 8 && kMaxCommands <= UINT16_MAX && kMaxPacket <= UINT16_MAX);
 
 bool Active(unsigned mask, unsigned seat)
@@ -74,7 +74,7 @@ bool ValidBody(const Packet &p)
 		return true;
 	}
 	case Kind::State:
-		return p.state.tick >= 0 && p.state.tick < INT_MAX;
+		return p.state.tick >= 0 && p.state.tick < INT_MAX && (p.defeated & p.mask) == p.defeated;
 	case Kind::Abort:
 		return Active(p.mask, p.abort.origin) && p.abort.tick && p.abort.tick < INT_MAX && ValidAbortReason(p.abort.reason);
 	default:
@@ -183,6 +183,7 @@ std::string Encode(const Packet &p)
 		Put(out, p.state.turn, 4);
 		Put(out, p.state.speed, 4);
 		Put(out, p.state.clock, 4);
+		Put(out, p.defeated, 1);
 		break;
 	case Kind::Abort:
 		Put(out, p.abort.origin, 1);
@@ -254,6 +255,7 @@ bool Decode(const std::string &wire, Packet &packet)
 		p.state.speed = in.Number(4);
 		p.state.clock = in.Number(4);
 		p.state.mask = p.mask;
+		p.defeated = in.Number(1);
 		break;
 	}
 	case Kind::Abort: {

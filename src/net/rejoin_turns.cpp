@@ -60,11 +60,13 @@ struct GameTurns {
 	turns::Session session;
 	std::deque<turns::Input> held;
 	SyncSnapshot state;
+	unsigned defeated = 0;
 	uint64_t started = 0, lastCheck = 0, invalidSince = 0, migratingSince = 0;
 	unsigned tick = 0, sent = 0, applied = 0;
 	unsigned advancedEarly = 0, lastRecoveryLog = 0;
 	bool recoveryLogged = false;
 	bool recovering = false;
+	bool retryExit = false;
 	bool advancing = false, captured = false, failed = false, exiting = false, skipped = false;
 };
 GameTurns g_turns;
@@ -88,7 +90,10 @@ void NoteDepartures()
 		auto name = g.names[i];
 		if (std::count(g.names.begin(), g.names.end(), name) > 1) name += " (#" + std::to_string(i + 1) + ")";
 		LogI("net", "coordinated turns: seat %u (%s) left at tick %u", i, name.c_str(), g.tick);
-		if (excluded & (1u << i)) UiToast(TrFmt("%s fell too far behind and left the game.", {name}));
+		if (g.session.Desynced() & (1u << i)) {
+			LogI("net", "coordinated turns: seat %u out of sync after defeat on tick %u", i, g.session.DesyncTick());
+			UiToast(TrFmt("%s went out of sync after defeat and left the game.", {name}));
+		} else if (excluded & (1u << i)) UiToast(TrFmt("%s fell too far behind and left the game.", {name}));
 		else if (g.session.Migrating()) UiToast(TrFmt("%s left the game. Synchronizing the remaining players...", {name}));
 		else UiToast(name + Tr(" has left the game."));
 	}
@@ -127,7 +132,7 @@ void RecoverLocalTurn()
 void SendAll()
 {
 	auto &g = g_turns;
-	if (g.exiting || g.session.Removed()) return;
+	if (g.exiting || (g.session.Removed() && !g.session.Isolated())) return;
 	for (const auto &wire : g.session.TakeOutput()) {
 		// An exclusion must also reach the player leaving the old roster.
 		const unsigned recipients = g.session.Recipients(wire);
@@ -136,6 +141,13 @@ void SendAll()
 		}
 	}
 	NoteDepartures();
+}
+
+std::string DesyncContext(unsigned tick)
+{
+	const auto &g = g_turns;
+	return "Match " + std::to_string(g.room.match) + ", generation " + std::to_string(g.original.generation) +
+		", original tick " + std::to_string(tick) + ", local seat " + std::to_string(g.room.local);
 }
 
 void ReportStop()
@@ -157,8 +169,6 @@ void ReportStop()
 		"\r\nSender: " + sender + "\r\nLocal: " + player(s.Started() ? g.room.local : turns::kSeats) +
 		"\r\nLocal tick: " + std::to_string(g.tick) + "\r\nChecked states: " + std::to_string(s.Checked()) + "\r\n";
 	if (s.StateMismatch()) {
-		const std::string context = "Match " + std::to_string(g.room.match) + ", generation " + std::to_string(g.original.generation) +
-			", original tick " + std::to_string(tick) + ", local seat " + std::to_string(g.room.local);
 		text += "Reload generation: " + std::to_string(g.original.generation) + "\r\n";
 		if (g.game && g.game == Game() && g.transport == Transport()) {
 			// A defeated player's end screen is independent of the match end.
@@ -173,7 +183,7 @@ void ReportStop()
 			text += "\r\n";
 		}
 		if (!s.ComparedStates().empty()) text += "Compared snapshots (columns in desync.txt):\r\n" + s.ComparedStates();
-		SaveTurnDesync(static_cast<int>(tick), context, s.ComparedStates());
+		SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick), s.ComparedStates());
 	}
 	EnsureLogDir();
 	if (!WriteFileAll(DiskPath("logs/imperivm/rejoin/turns.txt"), text))
@@ -366,7 +376,7 @@ bool TurnCanFreeze(const void *cmd, int slot)
 bool TurnReloadMatches(const ReloadState &reload)
 {
 	const auto &g = g_turns;
-	return TurnControlsTransport() && !g.failed && !g.exiting && !g.session.Migrating() &&
+	return TurnControlsTransport() && !g.failed && !g.exiting && !g.session.Migrating() && !g.session.WaitingForDeparture() &&
 		reload.wire.mask == g.session.Mask() && static_cast<unsigned>(reload.wire.hostIndex) == g.session.Owner() &&
 		reload.turns.Follows(g.original, g.session.Excluded());
 }
@@ -375,7 +385,8 @@ turns::ReturnStatus TurnReturnStatus(uint64_t peer, int slot)
 {
 	const auto &g = g_turns;
 	if (g.exiting || g.failed || g.session.Removed() || g.session.LastPlayer()) return turns::ReturnStatus::Ended;
-	if (!TurnControlsTransport() || !g.session.Started() || g.tick <= kFirstTurn) return turns::ReturnStatus::Wait;
+	if (!TurnControlsTransport() || !g.session.Started() || g.tick <= kFirstTurn || g.session.WaitingForDeparture())
+		return turns::ReturnStatus::Wait;
 	const auto game = static_cast<const char *>(g.game);
 	bool ended = false;
 	for (int i = 0; i < layout::kSettingsEntryCount; ++i) {
@@ -513,6 +524,14 @@ void TurnRecordState(SyncSnapshot &s)
 	// After cutover the native gate only contains the local seat. Keep
 	// the same roster in the diagnostic ring as in the state comparison.
 	s.mask = g.session.StateMask();
+	// Read defeat at the same tick as the counters. The end screen and
+	// player states at packet arrival may already belong to a later turn.
+	const auto *game = static_cast<const char *>(g.game);
+	g.defeated = 0;
+	for (unsigned i = 0; i < turns::kSeats; ++i) {
+		if ((g.session.Mask() & (1u << i)) && Field<int>(layout::PlayerAt(game, i), layout::kPlayerState) == 2)
+			g.defeated |= 1u << i;
+	}
 	g.state = s;
 	g.captured = true;
 }
@@ -523,11 +542,12 @@ void TurnAfterAdvance(char *t)
 	if (!g.advancing || g.failed) return;
 	g.advancing = false;
 	if (g.transport != t || g.game != Game() || Field<unsigned>(t, 0x54) != g.tick + 1 || !g.captured ||
-		Field<uint8_t>(g.gate, 0x108) || !g.session.Record(g.state)) {
+		Field<uint8_t>(g.gate, 0x108) || !g.session.Record(g.state, g.defeated)) {
 		Fail("incomplete native turn");
 		return;
 	}
 	SendAll();
+	if (g.session.Removed()) return;
 	RecoverLocalTurn();
 	if ((g.tick - kFirstTurn) % 250 == 0)
 		LogI("net", "coordinated turns: tick %u, checked %u, local orders %u, scheduled %u", g.tick, g.session.Checked(), g.sent, g.applied);
@@ -545,7 +565,11 @@ void TurnGameThreadTick()
 		TurnReset();
 		return;
 	}
-	if (g.exiting || g.advancing || (!g.failed && g_session.freezeTick >= 0)) return;
+	if (g.retryExit) {
+		g.retryExit = !RejoinExitToMenu(g.game);
+		return;
+	}
+	if (g.exiting || g.advancing || (!g.failed && !g.session.Removed() && g_session.freezeTick >= 0)) return;
 	if (!g.failed && !g.session.Removed() && g.session.Started()) Pump();
 	if (g.session.LastPlayer()) {
 		g.exiting = g.skipped = true;
@@ -558,13 +582,23 @@ void TurnGameThreadTick()
 			NetDropLastPlayerVictory(g.game, g.room.local);
 		else LogI("net", "coordinated turns: last player left or room changed before victory");
 	} else if (g.session.Removed()) {
+		if (g.session.Isolated()) SendAll();
 		g.exiting = true;
 		g.recovering = false;
 		g.held.clear();
 		NoteDepartures();
 		LogI("net", "coordinated turns V1.4R: local exit at tick %u, seat %u, mask %u", g.tick, g.room.local, g.session.Mask());
-		UiToast(Tr("You fell too far behind to catch up. Returning to the menu."), true);
-		RejoinExitToMenu(g.game);
+		if (g.session.Isolated()) {
+			LeagueMatchIsolated();
+			const unsigned tick = g.session.DesyncTick();
+			LogW("net", "coordinated turns: local desync after defeat on tick %u, seat %u", tick, g.room.local);
+			SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick) + ", local exit after defeat", g.session.ComparedStates());
+			UiToast(Tr("You went out of sync after defeat. Returning to the menu."), true);
+		} else UiToast(Tr("You fell too far behind to catch up. Returning to the menu."), true);
+		if (!RejoinExitToMenu(g.game)) {
+			LogW("net", "coordinated turns: retrying local exit to menu");
+			g.retryExit = true;
+		}
 	} else if (g.failed) {
 		g.exiting = true;
 		if (g.session.StateMismatch())

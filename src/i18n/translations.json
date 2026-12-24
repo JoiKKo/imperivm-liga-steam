@@ -30,6 +30,8 @@
 {"en":"Artwork installed","es":"Imágenes instaladas","it":"Immagini installate"},
 {"en":"You fell too far behind to catch up. Returning to the menu.","es":"Has acumulado demasiado retraso para recuperar el ritmo. Vuelves al menú.","it":"Sei rimasto troppo indietro per recuperare. Ritorno al menu."},
 {"en":"%s fell too far behind and left the game.","es":"%s ha salido de la partida por acumular demasiado retraso.","it":"%s ha lasciato la partita per il ritardo accumulato."},
+{"en":"%s went out of sync after defeat and left the game.","es":"%s se ha desincronizado tras perder y ha salido de la partida.","it":"%s ha perso la sincronizzazione dopo la sconfitta e ha lasciato la partita."},
+{"en":"You went out of sync after defeat. Returning to the menu.","es":"Te has desincronizado tras perder. Vuelves al menú.","it":"Hai perso la sincronizzazione dopo la sconfitta. Ritorno al menu."},
 {"en":"%s left the game. Synchronizing the remaining players...","es":"%s ha salido de la partida. Sincronizando a los demás...","it":"%s ha lasciato la partita. Sincronizzazione degli altri giocatori in corso..."},
 {"en":" (left)","es":" (salió)","it":" (fuori)"},
 {"en":"Coordinated turns active. %s hosts the room. %s coordinates the turns.","es":"Turnos coordinados activos. %s mantiene la sala. %s coordina los turnos.","it":"Turni coordinati attivi. %s ospita la stanza. %s coordina i turni."},

@@ -37,6 +37,8 @@ extern const TrRow kTrRows[] = {
 	{"Artwork installed", "Imágenes instaladas", "Immagini installate"},
 	{"You fell too far behind to catch up. Returning to the menu.", "Has acumulado demasiado retraso para recuperar el ritmo. Vuelves al menú.", "Sei rimasto troppo indietro per recuperare. Ritorno al menu."},
 	{"%s fell too far behind and left the game.", "%s ha salido de la partida por acumular demasiado retraso.", "%s ha lasciato la partita per il ritardo accumulato."},
+	{"%s went out of sync after defeat and left the game.", "%s se ha desincronizado tras perder y ha salido de la partida.", "%s ha perso la sincronizzazione dopo la sconfitta e ha lasciato la partita."},
+	{"You went out of sync after defeat. Returning to the menu.", "Te has desincronizado tras perder. Vuelves al menú.", "Hai perso la sincronizzazione dopo la sconfitta. Ritorno al menu."},
 	{"%s left the game. Synchronizing the remaining players...", "%s ha salido de la partida. Sincronizando a los demás...", "%s ha lasciato la partita. Sincronizzazione degli altri giocatori in corso..."},
 	{" (left)", " (salió)", " (fuori)"},
 	{"Coordinated turns active. %s hosts the room. %s coordinates the turns.", "Turnos coordinados activos. %s mantiene la sala. %s coordina los turnos.", "Turni coordinati attivi. %s ospita la stanza. %s coordina i turni."},

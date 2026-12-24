@@ -102,7 +102,7 @@ void RankedReportAnswered(const Json &report, const std::string &answer);
 // While it is played the match is not polled.
 void RankedGameStarted(int64_t matchId);
 // The game of a ranked match is over on this computer without a report: the match is polled again, so the queue follows the server.
-void RankedGameEnded(int64_t matchId);
+void RankedGameEnded(int64_t matchId, bool allowReconnect = true);
 // The ticket of the ranked match being followed, when it is that one.
 bool RankedTicketOf(int64_t matchId, LeagueMatchTicket &out);
 
