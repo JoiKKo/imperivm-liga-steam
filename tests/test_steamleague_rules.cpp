@@ -12,6 +12,7 @@
 #include "core/json.h"
 #include "core/league.h"
 #include "core/leagueteam.h"
+#include "net/roomspectators.h"
 #include "net/steamleague_rules.h"
 
 namespace {
@@ -85,6 +86,48 @@ LeagueReport Report(const LeagueMatchTicket &t)
 	return r;
 }
 
+void SpectatorRooms()
+{
+	using namespace roomspectators;
+	CHECK_EQ(InitialChoice(0), 1);
+	CHECK_EQ(Delay(InitialChoice(0)), 30);
+	CHECK_EQ(InitialChoice(-1), 1);
+	CHECK_EQ(InitialChoice(99), 1);
+	CHECK_EQ(Delay(0), 0);
+	CHECK_EQ(Delay(InitialChoice(2)), 60);
+	CHECK_EQ(Delay(InitialChoice(3)), 120);
+	CHECK_EQ(InitialChoice(4), 4);
+	CHECK_EQ(Delay(4), 0);
+	CHECK_EQ(Delay(InitialChoice(5)), 300);
+	CHECK_EQ(Visibility("", 0, true), -1);
+	CHECK_EQ(Visibility("0", 0, false), 0);
+	CHECK_EQ(Visibility("1", 0, true), 1);
+	CHECK_EQ(Visibility("1", 2, true), 2);
+	CHECK_EQ(Visibility("2", 0, false), -1);
+	CHECK_EQ(Visibility("2", 0, true), 0);
+	CHECK_EQ(Visibility("2", 2, true), 2);
+
+	OnlineLobby room;
+	room.id = kRoom;
+	CHECK(Listed(room));
+	room.leagueTag = "tournament:123";
+	CHECK(!Listed(room));
+	room.playing = true;
+	CHECK(!Listed(room));
+	room.specLobby = kRoom + 1;
+	CHECK(Listed(room));
+	room.visibility = 2;
+	room.leagueTag = "ranked:456";
+	CHECK(!Listed(room));
+	room.id = room.specLobby;
+	room.visibility = 0;
+	room.leagueTag.clear();
+	room.specOnly = true;
+	CHECK(Listed(room));
+	room.playing = false;
+	CHECK(!Listed(room));
+}
+
 void SeasonAndTickets()
 {
 	const auto s = Season();
@@ -103,6 +146,7 @@ void SeasonAndTickets()
 		++squad.matchId;
 	}
 	CHECK(s.settings.cheats == 0 && s.settings.preset == "competitive");
+	CHECK_EQ(s.settings.specDelay, 120);
 	CHECK(s.settings.gameType == "[cm] competitive conquest");
 	for (bool team : {false, true}) {
 		auto q = Queue(team);
@@ -110,6 +154,7 @@ void SeasonAndTickets()
 		CHECK(t.id == q.matchId && t.host == kA && LeagueTicketLobby(t) == kRoom);
 		CHECK(t.status == LeagueMatchStatus::Ready && t.players.size() == q.players.size());
 		CHECK(t.settings.gameType == kConquest);
+		CHECK_EQ(t.settings.specDelay, 120);
 		CHECK(t.roomDueAt == q.readyAt + 90000 && t.startBy == q.roomAt + 60000);
 		CHECK(t.opponent.steamId == kB && t.opponent.standing);
 		CHECK(t.mySide == (team ? 1 : 0));
@@ -277,6 +322,7 @@ void RejoinAndHistory()
 		CHECK(rejoin.map.name == t.map.name && rejoin.mySide == t.mySide);
 		CHECK(rejoin.map.size == "medium");
 		CHECK(rejoin.settings.gameType == kConquest);
+		CHECK_EQ(rejoin.settings.specDelay, 120);
 		CHECK(rejoin.opponent.wins == 7 && rejoin.opponent.losses == 3);
 		CHECK(Score(rejoin, r, kA).delta == 16);
 		CHECK(!RestoreTicket(saved, "17", kContent).id);
@@ -312,6 +358,7 @@ void RejoinAndHistory()
 
 int main()
 {
+	SpectatorRooms();
 	SeasonAndTickets();
 	SteamRequiresCompetitiveConquest();
 	InvalidOffers();

@@ -12,6 +12,7 @@
 #include "game/gameroom.h"
 #include "net/vnet.h"
 #include "net/leaguepresence.h"
+#include "net/roomspectators.h"
 #include "net/patrons.h"
 #include "i18n/tr.h"
 #include "addr/state.h"
@@ -706,6 +707,11 @@ void OpenSpectators(int delay, int visibility)
 	g_spectate.visibility = visibility;
 	if (!OwnLobby()) return;
 	if (g_spectate.lobby || g_spectate.creating) return;
+	// A ranked match has a separate public broadcast. MirrorSpectators
+	// retries once the private player room is actually in game.
+	visibility = roomspectators::Visibility(Data(g_lobby, "vis"), visibility, Data(g_lobby, "playing") == "1");
+	if (visibility < 0) return;
+	g_spectate.visibility = visibility;
 	g_spectate.creating = true;
 	g_spectate.creatingSince = GetTickCount();
 	const ELobbyType type = visibility == 1 ? k_ELobbyTypeFriendsOnly : visibility == 2 ? k_ELobbyTypePrivate : k_ELobbyTypePublic;
@@ -750,9 +756,12 @@ void MirrorSpectators()
 	if (g_spectate.wanted && !g_spectate.lobby && !g_spectate.creating && g_lobby) OpenSpectators(g_spectate.delay, g_spectate.visibility);
 	if (!g_spectate.lobby) return;
 	if (!OwnLobby()) return;
-	static const char *const kCopy[] = {"name", "host", "hostid", "map", "mode", "key", "scen", "pw", "vis", "irver", "irlvl", "irbuild", "mods", "slots", "plist", "pids", "opts", "rules", "save", "t0", "t0ms", "playing", "modsv", "nopt", "drop"};
+	static const char *const kCopy[] = {"name", "host", "hostid", "map", "mode", "key", "scen", "pw", "irver", "irlvl", "irbuild", "mods", "slots", "plist", "pids", "opts", "rules", "save", "t0", "t0ms", "playing", "modsv", "nopt", "drop"};
 	for (const char *k : kCopy) SpecSet(k, Data(g_lobby, k));
-	SpecSet("main", std::to_string(g_lobby));
+	// Keep the reserved player lobby out of the public spectator listing.
+	const auto access = Data(g_lobby, "vis");
+	SpecSet("vis", std::to_string(g_spectate.visibility));
+	SpecSet("main", access == "0" || access == "1" ? std::to_string(g_lobby) : "");
 	SpecSet("delay", std::to_string(g_spectate.delay));
 	MainSet("sl", std::to_string(g_spectate.lobby));
 	MainSet("sd", std::to_string(g_spectate.delay));
