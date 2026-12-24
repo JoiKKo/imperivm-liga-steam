@@ -12,7 +12,7 @@ struct ModCreditsGroup {
 
 // The mod's own credits, with its texts in the player's language.
 struct ModCredits {
-	std::string name, version, tagline, author;
+	std::string name, version, tagline, original, sourceUrl;
 	std::vector<std::string> summary;
 	std::vector<ModCreditsGroup> groups;
 };

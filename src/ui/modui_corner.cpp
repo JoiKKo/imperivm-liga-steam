@@ -40,13 +40,12 @@ struct VersionLabel {
 	HFONT font = nullptr;
 	int inkRight = 0, ascent = 0;
 };
-VersionLabel g_version;
+VersionLabel g_version, g_credit;
 
 const int kVersionPad = 2;
 
-bool DrawVersionLabel(const std::wstring &ws, float s)
+bool DrawVersionLabel(VersionLabel &v, const std::wstring &ws, float s)
 {
-	VersionLabel &v = g_version;
 	if (v.drawn && v.text == ws && v.scale == s && v.font == g_fonts[3]) return true;
 	v.drawn = false;
 	HDC measure = CreateCompatibleDC(nullptr);
@@ -87,22 +86,12 @@ bool DrawVersionLabel(const std::wstring &ws, float s)
 	v.drawn = true;
 	return true;
 }
-}
-}
 
-namespace modui_impl {
-void DrawVersionCorner(uint32_t *buf, int w, int h)
+void BlendVersionLabel(uint32_t *buf, int w, int h, const VersionLabel &v, int margin, int baseline)
 {
-	const float s = std::max(kMinScale, std::min(MaxWindowScale(w, h), h / 1080.0f * 1.2f));
-	EnsureFonts(s);
-	const char *version = ModVersionText();
-	if (!DrawVersionLabel(W(TrFmt("Imperivm Liga Steam %s", {version})), s)) return;
-	const VersionLabel &v = g_version;
 	const int cw = v.canvas.w, ch = v.canvas.h;
-	const int size = std::max(36, std::min(72, h / 20));
-	const int margin = std::max(8, size / 5);
-	const int left = w - margin - (v.inkRight + 1), top = h - margin - (kVersionPad + v.ascent);
-	const int shadow = std::max(1, static_cast<int>(s + 0.5f));
+	const int left = w - margin - (v.inkRight + 1), top = baseline - (kVersionPad + v.ascent);
+	const int shadow = std::max(1, static_cast<int>(v.scale + 0.5f));
 	for (int pass = 0; pass < 2; pass++) {
 		for (int y = 0; y < ch; y++) {
 			for (int x = 0; x < cw; x++) {
@@ -113,5 +102,19 @@ void DrawVersionCorner(uint32_t *buf, int w, int h)
 			}
 		}
 	}
+}
+}
+
+void DrawVersionCorner(uint32_t *buf, int w, int h)
+{
+	const float s = std::max(kMinScale, std::min(MaxWindowScale(w, h), h / 1080.0f * 1.2f));
+	EnsureFonts(s);
+	if (!DrawVersionLabel(g_version, W(TrFmt("Imperivm Liga Steam %s", {ModVersionText()})), s)) return;
+	const int size = std::max(36, std::min(72, h / 20));
+	const int margin = std::max(8, size / 5);
+	const int baseline = h - margin;
+	if (DrawVersionLabel(g_credit, W(Tr("Modified version of Imperivm Resurrected")), s))
+		BlendVersionLabel(buf, w, h, g_credit, margin, baseline - g_version.canvas.h);
+	BlendVersionLabel(buf, w, h, g_version, margin, baseline);
 }
 }

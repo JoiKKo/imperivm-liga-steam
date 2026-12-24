@@ -15,6 +15,8 @@
 #include "core/log.h"
 #include "core/modcredits.h"
 #include "game/credits.h"
+#include "i18n/tr.h"
+#include "net/steamnet.h"
 #include "ui/creditsui_view.h"
 #include "ui/fullscreen.h"
 #include "ui/modui.h"
@@ -41,6 +43,7 @@ struct State {
 	bool mouseDown = false, dragging = false;
 	int dragY = 0;
 	double dragScroll = 0;
+	double creditsScroll = 0;
 	DWORD closedAt = 0;
 };
 
@@ -49,32 +52,62 @@ State g_s;
 Canvas g_canvas;
 unsigned g_stamp = 0;
 
+std::string LegalDocument(const wchar_t *name)
+{
+	HMODULE self = nullptr;
+	if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		reinterpret_cast<LPCWSTR>(&LegalDocument), &self)) {
+		const HRSRC res = FindResourceW(self, name, reinterpret_cast<LPCWSTR>(RT_RCDATA));
+		const HGLOBAL loaded = res ? LoadResource(self, res) : nullptr;
+		const auto *text = loaded ? static_cast<const char *>(LockResource(loaded)) : nullptr;
+		if (text && SizeofResource(self, res)) return std::string(text, SizeofResource(self, res));
+	}
+	LogE("ui", "credits: missing license resource");
+	return Tr("Document unavailable. Select Source code to view the license files online.");
+}
+
 // On the game thread: the game's text is read once, when its screen opens.
 std::shared_ptr<Content> Build()
 {
 	auto c = std::make_shared<Content>();
 	c->mod = LigaSteamCredits();
+	c->legal = {LegalDocument(L"LIGA_GPL"), LegalDocument(L"LIGA_STEAMWORKS_EXCEPTION"), LegalDocument(L"LIGA_THIRD_PARTY")};
 	std::string text;
 	if (CreditsGameText(text)) c->game = ParseCredits(text);
 	c->stamp = ++g_stamp;
 	return c;
 }
 
-// Changes of the screen happen here, under the lock; closing the game's screen is left for afterwards.
-bool Act(State &st, int action, int arg)
+void SelectPage(State &st, int page)
+{
+	if (st.view.legalPage < 0) st.creditsScroll = st.view.scroll;
+	st.view.legalPage = page;
+	st.view.scroll = page < 0 ? st.creditsScroll : 0;
+	st.dragging = false;
+	st.hits.clear();
+	st.out = {};
+}
+
+// Closing the game screen and opening the browser must happen outside the lock.
+bool Act(State &st, int action, int arg, std::string &url)
 {
 	View &v = st.view;
 	switch (action) {
 	case kActJump:
-		if (arg >= 0 && arg < static_cast<int>(st.out.entries.size())) v.scroll = st.out.entries[arg];
+		if (v.legalPage >= 0) {
+			if (arg >= 0 && arg < static_cast<int>(v.content->legal.size())) SelectPage(st, arg);
+		} else if (arg >= 0 && arg < static_cast<int>(st.out.entries.size())) v.scroll = st.out.entries[arg];
 		return false;
+	case kActLicense: SelectPage(st, 0); return false;
+	case kActBack: SelectPage(st, -1); return false;
+	case kActSource: url = v.content->mod.sourceUrl; return false;
 	case kActPause: v.paused = !v.paused; return false;
 	case kActClose: return true;
 	default: return false;
 	}
 }
 
-bool Handle(UINT msg, WPARAM wp, LPARAM lp, bool &close)
+bool Handle(UINT msg, WPARAM wp, LPARAM lp, bool &close, std::string &url)
 {
 	std::lock_guard<std::mutex> lock(g_lock);
 	State &st = g_s;
@@ -92,7 +125,7 @@ bool Handle(UINT msg, WPARAM wp, LPARAM lp, bool &close)
 		st.mouseDown = true;
 		int arg = 0;
 		const int action = HitActionAt(st.hits, at, arg, kActNone);
-		if (action != kActNone) close = Act(st, action, arg);
+		if (action != kActNone) close = Act(st, action, arg, url);
 		else if (PtInRect(&st.out.column, at)) {
 			st.dragging = true;
 			st.dragY = at.y;
@@ -109,16 +142,20 @@ bool Handle(UINT msg, WPARAM wp, LPARAM lp, bool &close)
 		return true;
 	case WM_KEYDOWN:
 		switch (wp) {
-		case VK_ESCAPE: close = true; break;
-		case VK_SPACE: v.paused = !v.paused; break;
-		case VK_TAB: v.fast = !v.fast; break;
+		case VK_ESCAPE:
+			if (v.legalPage >= 0) SelectPage(st, -1);
+			else close = true;
+			break;
+		case VK_SPACE: if (v.legalPage < 0) v.paused = !v.paused; break;
+		case VK_TAB: if (v.legalPage < 0) v.fast = !v.fast; break;
 		case VK_UP: v.scroll -= kKeyStep; break;
 		case VK_DOWN: v.scroll += kKeyStep; break;
 		case VK_PRIOR: v.scroll -= st.out.viewport * 0.8; break;
 		case VK_NEXT: v.scroll += st.out.viewport * 0.8; break;
 		case VK_HOME: v.scroll = 0; break;
 		case VK_END:
-			if (!st.out.entries.empty()) v.scroll = st.out.entries.back();
+			if (v.legalPage >= 0) v.scroll = st.out.maxScroll;
+			else if (!st.out.entries.empty()) v.scroll = st.out.entries.back();
 			break;
 		default: break;
 		}
@@ -194,7 +231,9 @@ void CreditsUiDraw(uint32_t *buf, int w, int h)
 		LARGE_INTEGER now, freq;
 		QueryPerformanceCounter(&now);
 		QueryPerformanceFrequency(&freq);
-		if (g_s.last.QuadPart && !g_s.view.paused && !g_s.dragging && !g_s.closedAt) {
+		if (g_s.view.legalPage >= 0) {
+			g_s.view.scroll = std::clamp(g_s.view.scroll, 0.0, static_cast<double>(g_s.out.maxScroll));
+		} else if (g_s.last.QuadPart && !g_s.view.paused && !g_s.dragging && !g_s.closedAt) {
 			const double step = std::min(kMaxStep, std::max(0.0, static_cast<double>(now.QuadPart - g_s.last.QuadPart) / freq.QuadPart));
 			g_s.view.scroll += g_s.speed * (g_s.view.fast ? 2 : 1) * step;
 		}
@@ -217,6 +256,7 @@ void CreditsUiDraw(uint32_t *buf, int w, int h)
 	PaintCreditsScreen(r.p, screen.w, screen.h, s, view, out);
 	r.End();
 	std::lock_guard<std::mutex> lock(g_lock);
+	if (g_s.view.content != view.content || g_s.view.legalPage != view.legalPage) return;
 	g_s.hits = std::move(r.hits);
 	g_s.out = out;
 	g_s.scale = s;
@@ -232,7 +272,9 @@ bool CreditsUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		if (g_s.closedAt) return (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST && msg != WM_MOUSEMOVE) || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST && msg != WM_SYSKEYDOWN && msg != WM_SYSKEYUP);
 	}
 	bool close = false;
-	const bool consumed = Handle(msg, wp, lp, close);
+	std::string url;
+	const bool consumed = Handle(msg, wp, lp, close, url);
+	if (!url.empty()) SteamOpenWebPage(url);
 	if (close) Close();
 	return consumed;
 }

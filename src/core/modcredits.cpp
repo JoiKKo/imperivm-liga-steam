@@ -13,10 +13,13 @@ ModCredits LigaSteamCredits()
 	ModCredits c;
 	c.name = "Imperivm Liga Steam";
 	c.version = ModVersionText();
-	c.tagline = Tr("Mod for Imperivm HD / Great Battles of Rome");
-	c.author = "JoiKKo / THIONG";
+	c.tagline = Tr("Modified version of Imperivm Resurrected");
+	c.original = Tr("Imperivm Resurrected was created by THIONG.");
+	c.sourceUrl = "https://github.com/JoiKKo/imperivm-liga-steam/tree/v" + c.version;
 	c.summary = {Tr("Competitive matches, rankings and clans on Steam")};
 	c.groups = {
+		{Tr("Liga Steam source code"), {Tr("Modified since 21 December 2026"), Tr("GPL-3.0-or-later with a Steamworks exception"),
+			Tr("You may redistribute this mod under the GPL. It comes without warranty."), c.sourceUrl}},
 		{Tr("Thanks to"), {"Syncrash - AlvaroPeyleth", "ImperivmVoicesPatch - Upercat"}},
 		{Tr("Libraries"), {"MinHook - Tsuda Kageyu", "miniaudio - David Reid", "miniz - Rich Geldreich", "Steamworks SDK - Valve"}},
 	};
@@ -29,10 +32,9 @@ std::string LigaSteamCreditsText(const ModCredits &c)
 	const std::string nl = "\r\n";
 	std::string t;
 	t += c.name + " " + c.version + nl;
-	t += c.tagline + nl + nl + nl;
+	t += c.tagline + nl + c.original + nl + nl + nl;
 	t += bar + nl + nl + nl;
-	t += c.name + nl;
-	t += c.author + nl + nl;
+	t += c.name + nl + nl;
 	for (const std::string &line : c.summary) t += line + nl;
 	t += nl + nl;
 	for (const ModCreditsGroup &g : c.groups) {
