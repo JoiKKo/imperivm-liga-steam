@@ -16,6 +16,9 @@ struct SpectatorPovPicture {
 	uint32_t rgb = 0;
 	Point cursor, dragStart;
 	std::vector<Point> units;
+	std::vector<PovSelection> selected;
+	std::wstring selectionLabel;
+	bool overview = false;
 	std::vector<Click> clicks;
 };
 

@@ -8,6 +8,15 @@
 enum class PovSpace : uint8_t { Hidden, Map, Hud, Bar };
 enum class PovClick : uint8_t { None, Left, Right };
 
+// Viewer-only. The wire continues to carry the handles, never pointers or local screen positions.
+enum class PovSelectionKind : uint8_t { None, Unit, Hero, Building, Fort, Forum, Barracks, Village };
+struct PovSelection {
+	PovSelectionKind kind = PovSelectionKind::None;
+	int x = -1, y = -1;
+	int health = 0, maximum = 0;
+	bool held = false;
+};
+
 // Map uses the game's projected map coordinates. Hud and Bar are fractions of the picture or command bar, scaled to 65535.
 struct PovPoint {
 	PovSpace space = PovSpace::Hidden;

@@ -12,14 +12,35 @@
 #include "game/respawnsites.h"
 
 namespace povcapture {
-// A selection may include a fortress or its garrison. Both project to the roof, and a recycled handle can belong to another player.
-inline bool MarkSelectedUnit(const char *object, const char *player)
+// The holder field belongs to units only. A held hero can still be selected
+// with a hotkey, but its position must not be drawn over the building.
+inline PovSelection SelectedObject(const char *object, const char *player)
 {
-	if (!object || !player) return false;
-	constexpr unsigned invisible = 0x200000, unit = 0x400000, building = 0x800000, scripted = 0x8000000;
-	constexpr ptrdiff_t flags = 0x2c, owner = 0x70, health = 0xc0, holder = 0x154;
-	if ((Field<unsigned>(object, flags) & (invisible | unit | building | scripted)) != unit) return false;
-	return Field<const char *>(object, owner) == player && Field<int>(object, health) > 0 && Field<uint16_t>(object, holder) == 0xffff;
+	if (!object || !player) return {};
+	constexpr unsigned invisible = 0x200000, unit = 0x400000, building = 0x800000, hero = 0x1000000, scripted = 0x8000000;
+	const unsigned flags = Field<unsigned>(object, 0x2c);
+	if (!(flags & (unit | hero | building)) || (flags & (scripted | invisible)) || Field<const char *>(object, 0x70) != player) return {};
+	PovSelection pick;
+	pick.health = Field<int>(object, 0xc0);
+	if (pick.health <= 0) return {};
+	pick.maximum = Field<int>(object, 0xc8);
+	if (flags & building) {
+		pick.kind = PovSelectionKind::Building;
+	} else {
+		pick.held = Field<uint16_t>(object, 0x154) != 0xffff;
+		if (pick.held && !(flags & hero)) return {};
+		pick.kind = flags & hero ? PovSelectionKind::Hero : PovSelectionKind::Unit;
+	}
+	return pick;
+}
+
+template <class IsKind> PovSelectionKind BuildingKind(IsKind isKind)
+{
+	if (isKind("Outpost")) return PovSelectionKind::Fort;
+	if (isKind("BaseVillage")) return PovSelectionKind::Village;
+	if (isKind("BaseTownhall")) return PovSelectionKind::Forum;
+	if (isKind("BaseBarracks")) return PovSelectionKind::Barracks;
+	return PovSelectionKind::Building;
 }
 
 struct Rect {

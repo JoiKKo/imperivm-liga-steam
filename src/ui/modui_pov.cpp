@@ -11,10 +11,29 @@
 #include "game/controls.h"
 #include "game/playerpov_capture.h"
 #include "game/worldcam.h"
+#include "i18n/tr.h"
 #include "net/spectator.h"
 #include "ui/modui_internal.h"
 
 using namespace modui_impl;
+
+namespace {
+std::wstring SelectionLabel(const PovSelection &pick)
+{
+	std::string name;
+	switch (pick.kind) {
+	case PovSelectionKind::Hero: name = pick.held ? Tr("Garrisoned hero") : Tr("Hero"); break;
+	case PovSelectionKind::Fort: name = Tr("Fort"); break;
+	case PovSelectionKind::Forum: name = Tr("Forum"); break;
+	case PovSelectionKind::Barracks: name = Tr("Barracks"); break;
+	case PovSelectionKind::Village: name = Tr("Village"); break;
+	case PovSelectionKind::Building: name = Tr("Building"); break;
+	default: return {};
+	}
+	if (pick.maximum > 0) name += "  " + std::to_string(pick.health) + "/" + std::to_string(pick.maximum);
+	return W(name);
+}
+}
 
 SpectatorPovPicture SpectatorPovPrepare(int width, int height)
 {
@@ -44,14 +63,17 @@ SpectatorPovPicture SpectatorPovPrepare(int width, int height)
 		if (at.x < 0 && command.empty()) continue;
 		picture.clicks.push_back({at, click.button, view.clock - click.clock, std::move(command)});
 	}
-	if (!view.selection.empty() && !view.wholeMap) {
-		picture.units.reserve(view.selection.size());
-		for (uint16_t handle : view.selection) {
-			SpectatorPovPicture::Point at;
-			if (PlayerPovUnitScreen(view.player, handle, width, height, at.x, at.y)) picture.units.push_back(at);
-		}
+	picture.overview = view.wholeMap;
+	picture.units.reserve(view.selection.size());
+	for (uint16_t handle : view.selection) {
+		const auto pick = PlayerPovSelection(view.player, handle, classic, width, height);
+		if (pick.kind == PovSelectionKind::None) continue;
+		if (pick.kind == PovSelectionKind::Unit) {
+			if (pick.x >= 0) picture.units.push_back({pick.x, pick.y});
+		} else picture.selected.push_back(pick);
 	}
-	if (picture.cursor.x < 0 && picture.clicks.empty() && picture.units.empty()) return {};
+	if (picture.selected.size() == 1) picture.selectionLabel = SelectionLabel(picture.selected.front());
+	if (picture.cursor.x < 0 && picture.clicks.empty() && picture.units.empty() && picture.selected.empty()) return {};
 	return picture;
 }
 
@@ -84,22 +106,45 @@ void DrawSelection(uint32_t *buf, int width, int height, const std::vector<Spect
 	}
 }
 
-void DrawCommandName(uint32_t *buf, int width, int height, const SpectatorPovPicture::Click &click, float s)
+void DrawTag(uint32_t *buf, int width, int height, const std::wstring &text, float anchorX, float anchorY, float gap, float s)
 {
 	if (!g_spec.text.Ensure(400, 64)) return;
 	EnsureFonts(s);
 	SelectObject(g_spec.text.dc, g_fonts[3]);
 	SIZE size = {};
-	if (!GetTextExtentPoint32W(g_spec.text.dc, click.command.data(), static_cast<int>(click.command.size()), &size)) return;
-	const float pad = 6 * s, gap = 12 * s;
+	if (!GetTextExtentPoint32W(g_spec.text.dc, text.data(), static_cast<int>(text.size()), &size)) return;
+	const float pad = 6 * s;
 	const float w = std::min({static_cast<float>(width), 400.0f, size.cx + 2 * pad + 1});
 	const float h = std::min(static_cast<float>(height), 22 * s);
-	const float anchorX = click.at.x >= 0 ? static_cast<float>(click.at.x) : width / 2.0f;
-	const float anchorY = click.at.x >= 0 ? static_cast<float>(click.at.y) : static_cast<float>(height);
 	const float x = std::clamp(anchorX - w / 2, 0.0f, width - w);
 	const float y = std::clamp(anchorY < h + gap ? anchorY + gap : anchorY - h - gap, 0.0f, height - h);
 	FillRound(buf, width, height, x, y, w, h, 3 * s, pal::panel, 0.93f);
-	DrawLabel(buf, width, height, click.command, x + pad, y, w - 2 * pad, h, DT_CENTER | DT_END_ELLIPSIS, pal::text, 1);
+	DrawLabel(buf, width, height, text, x + pad, y, w - 2 * pad, h, DT_CENTER | DT_END_ELLIPSIS, pal::text, 1);
+}
+
+// Keep the marker legible over a roof without covering the building or the unit's feet.
+void DrawSelectedObjects(uint32_t *buf, int width, int height, const SpectatorPovPicture &picture, float s, COLORREF ink, COLORREF dark)
+{
+	for (const auto &pick : picture.selected) {
+		const bool hero = pick.kind == PovSelectionKind::Hero;
+		const float halfW = (picture.overview ? 9 : hero ? 18 : 46) * s;
+		const float halfH = (picture.overview ? 7 : hero ? 23 : 33) * s;
+		const float cx = pick.x >= 0 ? static_cast<float>(pick.x) : width / 2.0f;
+		const float cy = pick.x >= 0 ? pick.y - (picture.overview ? 0.0f : halfH * 0.68f) : height * 0.80f;
+		if (pick.x >= 0) {
+			const float arm = (picture.overview ? 5 : hero ? 9 : 15) * s;
+			for (int dx : {-1, 1}) for (int dy : {-1, 1}) {
+				const float x = cx + dx * halfW, y = cy + dy * halfH;
+				const auto corner = [&](float t, COLORREF color) {
+					FillRound(buf, width, height, x - (dx > 0 ? arm : 0) - t, y - t, arm + 2 * t, 2 * t, t, color, 0.96f);
+					FillRound(buf, width, height, x - t, y - (dy > 0 ? arm : 0) - t, 2 * t, arm + 2 * t, t, color, 0.96f);
+				};
+				corner(2 * s, dark);
+				corner(s, ink);
+			}
+		}
+		if (!picture.selectionLabel.empty()) DrawTag(buf, width, height, picture.selectionLabel, cx, cy, halfH + 5 * s, s);
+	}
 }
 }
 
@@ -109,7 +154,8 @@ void SpectatorPovDraw(uint32_t *buf, int width, int height, const SpectatorPovPi
 	const float s = ScreenViewFor(width, height).s;
 	const COLORREF dark = RGB(21, 18, 15), light = RGB(255, 250, 237);
 	const COLORREF player = RGB((picture.rgb >> 16) & 255, (picture.rgb >> 8) & 255, picture.rgb & 255);
-	DrawSelection(buf, width, height, picture.units, s, light, dark);
+	DrawSelection(buf, width, height, picture.units, picture.overview ? s * 0.55f : s, light, dark);
+	DrawSelectedObjects(buf, width, height, picture, s, light, dark);
 	const auto &pointer = picture.cursor;
 	const auto &start = picture.dragStart;
 	if (start.x >= 0 && pointer.x >= 0) {
@@ -135,7 +181,11 @@ void SpectatorPovDraw(uint32_t *buf, int width, int height, const SpectatorPovPi
 		ring(radius, ink, 2 * s);
 		if (right) ring(radius - 4 * s, ink, 1.5f * s);
 	}
-	if (latestCommand) DrawCommandName(buf, width, height, *latestCommand, s);
+	if (latestCommand) {
+		const auto &at = latestCommand->at;
+		DrawTag(buf, width, height, latestCommand->command, at.x >= 0 ? static_cast<float>(at.x) : width / 2.0f,
+			at.x >= 0 ? static_cast<float>(at.y) : static_cast<float>(height), 12 * s, s);
+	}
 	if (pointer.x < 0) return;
 	// The tip stays at the remote hotspot. The player's colour sits inside a high-contrast arrow on both light and dark terrain.
 	static const std::vector<std::vector<ShapePoint>> arrow = {{{0, 0}, {0, 19}, {4.4f, 15}, {7.4f, 21}, {11, 19.3f}, {8, 13.5f}, {14, 13.5f}}};

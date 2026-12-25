@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
+#include <string>
 #include "game/playerpov_sample.h"
 
 static void CrossMapPov()
@@ -54,25 +55,48 @@ int main()
 	CrossMapPov();
 	alignas(void *) char object[0x158] = {};
 	const char player = 1, opponent = 2;
+	using Kind = PovSelectionKind;
 	At<const char *>(object, 0x70) = &player;
 	At<int>(object, 0xc0) = 100;
+	At<int>(object, 0xc8) = 200;
+	auto kind = [&] { return SelectedObject(object, &player).kind; };
+	CHECK(SelectedObject(nullptr, &player).kind == Kind::None);
+	At<unsigned>(object, 0x2c) = 0x80800001; // Outpost, town hall and barracks have no unit holder field.
+	CHECK(kind() == Kind::Building);
+	CHECK(SelectedObject(object, &player).maximum == 200);
+	CHECK(SelectedObject(object, &opponent).kind == Kind::None);
+	CHECK(SelectedObject(object, nullptr).kind == Kind::None);
+	auto building = [](const std::string &base) {
+		return BuildingKind([&](const char *name) { return name == base; });
+	};
+	CHECK(building("Outpost") == Kind::Fort);
+	CHECK(building("BaseTownhall") == Kind::Forum);
+	CHECK(building("BaseBarracks") == Kind::Barracks);
+	CHECK(building("BaseVillage") == Kind::Village);
+	CHECK(building("Tower") == Kind::Building);
+	At<unsigned>(object, 0x2c) |= 0x200000;
+	CHECK(kind() == Kind::None);
+	At<unsigned>(object, 0x2c) = 0x400001;
 	At<uint16_t>(object, 0x154) = 0xffff;
-	CHECK(!MarkSelectedUnit(nullptr, &player));
-	At<unsigned>(object, 0x2c) = 0x800000; // Fortress.
-	CHECK(!MarkSelectedUnit(object, &player));
-	At<unsigned>(object, 0x2c) = 0x400001; // Soldier.
-	CHECK(MarkSelectedUnit(object, &player));
-	CHECK(!MarkSelectedUnit(object, &opponent));
-	At<uint16_t>(object, 0x154) = 12; // In the garrison.
-	CHECK(!MarkSelectedUnit(object, &player));
+	CHECK(kind() == Kind::Unit);
+	CHECK(SelectedObject(object, &opponent).kind == Kind::None);
+	At<uint16_t>(object, 0x154) = 12;
+	CHECK(kind() == Kind::None);
+	At<unsigned>(object, 0x2c) = 0x81420001;
+	CHECK(kind() == Kind::Hero && SelectedObject(object, &player).held);
 	At<uint16_t>(object, 0x154) = 0xffff;
-	At<unsigned>(object, 0x2c) |= 0x1000000; // Hero.
-	CHECK(MarkSelectedUnit(object, &player));
-	At<unsigned>(object, 0x2c) |= 0x200000; // Hidden.
-	CHECK(!MarkSelectedUnit(object, &player));
+	CHECK(kind() == Kind::Hero && !SelectedObject(object, &player).held);
+	At<unsigned>(object, 0x2c) = 0x1000000;
+	CHECK(kind() == Kind::Hero);
+	At<unsigned>(object, 0x2c) |= 0x200000;
+	CHECK(kind() == Kind::None);
+	At<unsigned>(object, 0x2c) = 0x8400001;
+	CHECK(kind() == Kind::None);
 	At<unsigned>(object, 0x2c) = 0x400001;
 	At<int>(object, 0xc0) = 0;
-	CHECK(!MarkSelectedUnit(object, &player));
+	CHECK(kind() == Kind::None);
+	At<unsigned>(object, 0x2c) = 0x80800001;
+	CHECK(kind() == Kind::None);
 
 	const Rect fraction{0, 0, 65535, 65535};
 	const Rect source{0, 0, 2559, 1439}, viewer{0, 0, 1279, 719};
