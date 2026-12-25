@@ -80,7 +80,7 @@ const void *g_waysMap = nullptr;
 // What is known of a map is made at once by several threads. Never ended: the game does not unload the DLL before it ends.
 const int kHelpers = 7;
 Workers &g_wayWorkers = *new Workers(kHelpers);
-// All that changes its closed tiles within a tick is hooked; else they are compared for each search.
+// Use gate and rebuild notifications to count unannounced changes. Verify the tiles on every lookup.
 bool g_waysTold = false;
 // The tile of the start of the way being looked for, when the game has opened it only for that.
 bool g_startClosed = false;
@@ -150,9 +150,8 @@ bool SearchShared(int x, int y, Ending &ending, bool &found)
 {
 	char *map = *reinterpret_cast<char **>(addr::kMap);
 	if (!map) return false;
-	uint32_t *bits = At<uint32_t *>(map, kMapClosed);
-	const WayMap::Closed closed = ClosedOf(map);
-	if (!bits || x < 0 || y < 0 || x >= closed.width || y >= closed.height) return false;
+	WayMap::Closed closed = ClosedOf(map);
+	if (!closed.bits || x < 0 || y < 0 || x >= closed.width || y >= closed.height) return false;
 	WaysOf(map);
 	const char *game = *reinterpret_cast<const char **>(addr::kGame);
 	if (g_waysTold && game) g_ways.AtTick(Field<uint32_t>(game, layout::kGameClock));
@@ -174,13 +173,10 @@ bool SearchShared(int x, int y, Ending &ending, bool &found)
 	}
 	const int *goal = reinterpret_cast<const int *>(addr::kPathGoalPoint);
 	// The game opens the tile a unit stands on for its search; closed as it was, the map is the same one for all of them.
-	uint32_t &there = bits[static_cast<size_t>(y) * closed.row + (x >> 5)];
-	const uint32_t bit = g_startClosed && x == g_startX && y == g_startY ? 1u << (x & 31) : 0;
-	there |= bit;
+	if (g_startClosed && x == g_startX && y == g_startY) closed.CloseStart(x, y);
 	WaySearch::End end;
 	Ending passed;
 	const bool left = g_ways.Run({x, y}, {goal[0] >> 4, goal[1] >> 4}, g_goals, closed, [&](int tx, int ty) { return GoalAt(goals, tx, ty, passed); }, end);
-	there &= ~bit;
 	// Shut in, it stays where it is.
 	if (!left) return true;
 	g_way = g_ways.Path();
@@ -226,8 +222,8 @@ void Report()
 	if (!since) since = now;
 	if (now - since < kReportMs) return;
 	const WayMap::Made total = g_ways.Total();
-	LogD("game", "paths: %u searched in %.0f s, %.1f ms of them and %.1f ms the whole ways; the map gone through %u times, %u ways between its parts and %u stretches of them; in all %u too long, %u that end astray and %u made the game's way",
-		g_searches - searches, (now - since) / 1000.0, g_ms - ms, g_findMs - findMs, total.states - made.states, total.trunks - made.trunks, total.stretches - made.stretches, g_cut, g_astray, g_theirs);
+	LogD("game", "paths: %u searched in %.0f s, %.1f ms of them and %.1f ms the whole ways; the map gone through %u times (%u unannounced changes in one tick), %u ways between its parts and %u stretches of them; in all %u too long, %u that end astray and %u made the game's way",
+		g_searches - searches, (now - since) / 1000.0, g_ms - ms, g_findMs - findMs, total.states - made.states, total.unannounced - made.unannounced, total.trunks - made.trunks, total.stretches - made.stretches, g_cut, g_astray, g_theirs);
 	since = now;
 	searches = g_searches;
 	made = total;
@@ -339,6 +335,8 @@ double PathSearchMs() { return g_ms; }
 double PathWholeMs() { return g_findMs; }
 
 unsigned PathSearches() { return g_searches; }
+unsigned PathUnannouncedChanges() { return g_ways.Total().unannounced; }
+unsigned PathGoalTies() { return g_ways.Total().ties; }
 
 void InstallPathSearch(bool knownExe)
 {
@@ -351,6 +349,6 @@ void InstallPathSearch(bool knownExe)
 	g_on = true;
 	g_waysTold = HookFunction(addr::kPathFind, &HookFind, &g_origFind) && HookFunction(addr::kGateTilesBack, &HookGateBack, &g_origGateBack) &&
 		HookFunction(addr::kGateTilesOpen, &HookGateOpen, &g_origGateOpen) && HookFunction(addr::kRebuildPassability, &HookRebuild, &g_origRebuild);
-	if (!g_waysTold) LogE("game", "paths: could not hook what changes the closed tiles; the map is compared for each search");
+	if (!g_waysTold) LogE("game", "paths: could not hook all tile changes; same-tick statistics unavailable");
 	LogI("game", "paths: searched by the mod");
 }

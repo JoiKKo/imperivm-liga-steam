@@ -33,9 +33,20 @@ public:
 	struct Closed {
 		const uint32_t *bits = nullptr;
 		int row = 0, width = 0, height = 0;
+		// The native finder temporarily opens the start square. Only the cached image needs the original bit.
+		size_t startWord = 0;
+		uint32_t startMask = 0;
+		void CloseStart(int x, int y)
+		{
+			startWord = static_cast<size_t>(y) * row + (x >> 5);
+			startMask = 1u << (x & 31);
+		}
+		bool Matches(const std::vector<uint32_t> &copy) const;
 		bool At(int x, int y) const
 		{
-			return x < 0 || y < 0 || x >= width || y >= height || (bits[static_cast<size_t>(y) * row + (x >> 5)] >> (x & 31) & 1) != 0;
+			if (x < 0 || y < 0 || x >= width || y >= height) return true;
+			const size_t index = static_cast<size_t>(y) * row + (x >> 5);
+			return ((bits[index] | (index == startWord ? startMask : 0)) >> (x & 31) & 1) != 0;
 		}
 	};
 	// 1 when the way ends at that tile.
@@ -50,7 +61,7 @@ public:
 	// it was no longer than that.
 	static bool Cut(std::vector<Tile> &back, int most);
 
-	// The closed tiles may be others since the last way; without it they are taken as they were.
+	// A hint only. The same simulation clock can contain several passability states.
 	void Changed() { changed_ = true; }
 	// The engine can run several ticks in one call, including during a rewind.
 	void AtTick(uint32_t tick)
@@ -68,7 +79,7 @@ public:
 
 	// How much was made, for the log: states of the map, the ways between posts, their stretches and the tiles they took.
 	struct Made {
-		unsigned states = 0, trunks = 0, stretches = 0;
+		unsigned states = 0, trunks = 0, stretches = 0, unannounced = 0, ties = 0;
 		uint64_t tiles = 0;
 	};
 	const Made &Total() const { return made_; }

@@ -578,30 +578,25 @@ bool RemoteState(Session &s, unsigned count, unsigned seat, const SyncSnapshot &
 	return s.Receive(p.roster[seat], Encode(p), now);
 }
 
-void ReportedSplit13982()
+void ReportedDuel(const SyncSnapshot &before, const SyncSnapshot (&after)[2])
 {
-	// The last matching and first differing observations. The upload omits local delay and the commands themselves.
-	constexpr SyncSnapshot before{13981, {0xda7aac2e, 0xe554d360, 0, 0, 0, 0xdd4f4f82, 0x0529836d, 0}, 120, 0, 3, 1400, 2352571};
-	constexpr SyncSnapshot after[] = {
-		{13982, {0x18fd2d6a, 0x7365f006, 0, 0, 0, 0x753d370b, 0x5216698c, 0}, 120, 0, 3, 1400, 2352739},
-		{13982, {0xf5dd2ddc, 0x7365754c, 0, 0, 0, 0x753d370b, 0x5216698c, 0}, 120, 0, 3, 1400, 2352739},
-	};
+	const auto tick = static_cast<unsigned>(after[0].tick);
 	for (unsigned local : {0u, 1u}) {
 		for (bool split : {false, true}) {
 			Session s;
-			Ready(s, local, 2, 13981);
+			Ready(s, local, 2, before.tick);
 			telemetry::Clear();
 			telemetry::Begin(telemetry::Mode::Ranked, local ? telemetry::Role::Guest : telemetry::Role::Host);
 			for (unsigned n : {0u, 1u}) {
 				const unsigned now = (n + 1) * kStepMs;
 				if (local) {
 					auto turn = Message(Kind::Frame, 0, 2);
-					turn.frame.tick = 13981 + n;
+					turn.frame.tick = before.tick + n;
 					CHECK(s.Receive(turn.roster[0], Encode(turn), now));
 				}
 				Frame frame;
 				CHECK(s.Next(now, frame));
-				CHECK_EQ(frame.tick, 13981 + n);
+				CHECK_EQ(frame.tick, before.tick + n);
 				const auto &mine = n ? after[local] : before;
 				const auto &other = n && split ? after[1 - local] : mine;
 				CHECK(s.Record(mine));
@@ -610,8 +605,8 @@ void ReportedSplit13982()
 				CHECK_EQ(s.StateMismatch(), split && n);
 			}
 			if (split) {
-				CHECK_EQ(s.AbortTick(), 13982u);
-				CHECK(s.Error().find("state mismatch on tick 13982 in slots, threads (seats ") == 0);
+				CHECK_EQ(s.AbortTick(), tick);
+				CHECK(s.Error().find("state mismatch on tick " + std::to_string(tick) + " in slots, threads (seats ") == 0);
 				telemetry::Failure(s.AbortTick(), 0, {before, after[local]}, false);
 			} else CHECK_EQ(s.Checked(), 2u);
 			telemetry::End();
@@ -619,10 +614,54 @@ void ReportedSplit13982()
 			CHECK_EQ(telemetry::TakeForTest(r), telemetry::enabled.load());
 			if (telemetry::enabled) {
 				CHECK_EQ((r.flags & telemetry::Desync) != 0, split);
-				CHECK_EQ(r.tick, split ? 13982u : 0u);
+				CHECK_EQ(r.tick, split ? tick : 0u);
 			}
 		}
 	}
+}
+
+// A changed coordinate or timer continues through all later events of its own
+// counter. The counts below come from the two peers' movement logs.
+struct FormationStep {
+	unsigned unit, x, y, due, otherX, otherY, otherDue, laterMoves, laterTimers;
+};
+
+void CheckFormationSteps(const SyncSnapshot (&after)[2], const std::vector<FormationStep> &steps)
+{
+	const auto rotate = [](unsigned value, unsigned n) {
+		return (value << (n % 32)) | (value >> ((32 - n % 32) % 32));
+	};
+	auto result = after[0];
+	for (const auto &s : steps) {
+		CHECK(s.unit != 0);
+		const unsigned xy = rotate(s.x ^ s.otherX, 2) ^ rotate(s.y ^ s.otherY, 1);
+		result.counters[0] ^= rotate(xy, 3 * s.laterMoves);
+		result.counters[1] ^= rotate(s.due ^ s.otherDue, s.laterTimers);
+	}
+	CHECK(SyncSnapshotDiff(result, after[1]).empty());
+	CHECK_EQ(SyncSnapshotDiff(after[0], after[1]), std::string("slots, threads"));
+}
+
+void ReportedFormations()
+{
+	constexpr SyncSnapshot before13982{13981, {0xda7aac2e, 0xe554d360, 0, 0, 0, 0xdd4f4f82, 0x0529836d, 0}, 120, 0, 3, 1400, 2352571};
+	constexpr SyncSnapshot after13982[] = {
+		{13982, {0x18fd2d6a, 0x7365f006, 0, 0, 0, 0x753d370b, 0x5216698c, 0}, 120, 0, 3, 1400, 2352739},
+		{13982, {0xf5dd2ddc, 0x7365754c, 0, 0, 0, 0x753d370b, 0x5216698c, 0}, 120, 0, 3, 1400, 2352739},
+	};
+	CheckFormationSteps(after13982, {
+		{15552, 2340, 3497, 2353197, 2350, 3513, 2353261, 38, 329},
+		{17561, 2389, 3472, 2353278, 2400, 3489, 2353356, 32, 323},
+		{15163, 2365, 3492, 2353224, 2370, 3511, 2353298, 29, 320},
+	});
+	ReportedDuel(before13982, after13982);
+	constexpr SyncSnapshot before11488{11487, {0x4cae34b6, 0x1b877cd4, 0, 0, 0, 0x261a6fe8, 0x3b11c9ee, 0}, 120, 0, 3, 1400, 1932554};
+	constexpr SyncSnapshot after11488[] = {
+		{11488, {0x377522ab, 0x94a5ce26, 0, 0, 0, 0x9869b6a3, 0xf08c1b59, 0}, 120, 0, 3, 1400, 1932722},
+		{11488, {0x3775c2ab, 0xb4a5ce23, 0, 0, 0, 0x9869b6a3, 0xf08c1b59, 0}, 120, 0, 3, 1400, 1932722},
+	};
+	CheckFormationSteps(after11488, {{22039, 4680, 13448, 1932975, 4688, 13440, 1932934, 3, 29}});
+	ReportedDuel(before11488, after11488);
 }
 
 void ReportedSplit8069(bool replaySplit, bool brokenLink)
@@ -1030,7 +1069,7 @@ int main(int argc, char **argv)
 	for (bool sharing : {false, true}) {
 		telemetry::Configure(sharing);
 		telemetry::Clear();
-		ReportedSplit13982();
+		ReportedFormations();
 		for (bool brokenLink : {false, true}) {
 			ReportedSplit8069(false, brokenLink);
 			ReportedSplit8069(true, brokenLink);

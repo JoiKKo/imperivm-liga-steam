@@ -3,6 +3,7 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "core/waymap.h"
 
+#include <emmintrin.h>
 #include <intrin.h>
 
 #include <algorithm>
@@ -141,26 +142,55 @@ void WayMap::Join(State &s)
 	for (size_t i = 0; i < s.group.size(); i++) s.group[i] = root(static_cast<int>(i));
 }
 
+namespace {
+// Compare whole blocks, including the last partial row. Sampling a route or a
+// subset of the map can miss a newly reachable, shorter route elsewhere.
+bool SameWords(const uint32_t *a, const uint32_t *b, size_t count)
+{
+	const auto difference = [](const uint32_t *x, const uint32_t *y) {
+		return _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i *>(x)),
+			_mm_loadu_si128(reinterpret_cast<const __m128i *>(y)));
+	};
+	for (; count >= 16; count -= 16, a += 16, b += 16) {
+		const auto lo = _mm_or_si128(difference(a, b), difference(a + 4, b + 4));
+		const auto hi = _mm_or_si128(difference(a + 8, b + 8), difference(a + 12, b + 12));
+		if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_or_si128(lo, hi), _mm_setzero_si128())) != 0xffff) return false;
+	}
+	return !count || !memcmp(a, b, count * sizeof(uint32_t));
+}
+}
+
+bool WayMap::Closed::Matches(const std::vector<uint32_t> &copy) const
+{
+	const size_t count = static_cast<size_t>(row) * height;
+	if (copy.size() != count) return false;
+	if (!startMask) return SameWords(copy.data(), bits, count);
+	if (startWord >= count || copy[startWord] != (bits[startWord] | startMask)) return false;
+	return SameWords(copy.data(), bits, startWord) &&
+		SameWords(copy.data() + startWord + 1, bits + startWord + 1, count - startWord - 1);
+}
+
 // What is known of the map as it is now: its gates shut and open, and some ways are searched with gates taken as the other thing, so a
 // few states are kept.
 WayMap::State &WayMap::StateOf(const Closed &closed)
 {
 	const size_t dwords = static_cast<size_t>(closed.row) * closed.height;
 	now_++;
+	const auto sameSize = [&](const State &s) { return s.row == closed.row && s.width == closed.width && s.height == closed.height; };
 	State *latest = nullptr;
 	for (const std::unique_ptr<State> &s : states_) {
-		if (s->row != closed.row || s->width != closed.width || s->height != closed.height) continue;
+		if (!sameSize(*s)) continue;
 		if (!latest || s->used > latest->used) latest = s.get();
 	}
-	if (latest && (!changed_ || !memcmp(latest->bits.data(), closed.bits, dwords * sizeof(uint32_t)))) {
-		changed_ = false;
+	if (latest && closed.Matches(latest->bits)) {
 		latest->used = now_;
+		changed_ = false;
 		return *latest;
 	}
+	if (latest && !changed_ && hasTick_) ++made_.unannounced;
 	changed_ = false;
 	for (const std::unique_ptr<State> &s : states_) {
-		if (s.get() == latest || s->row != closed.row || s->width != closed.width || s->height != closed.height) continue;
-		if (memcmp(s->bits.data(), closed.bits, dwords * sizeof(uint32_t))) continue;
+		if (s.get() == latest || !sameSize(*s) || !closed.Matches(s->bits)) continue;
 		s->used = now_;
 		return *s;
 	}
@@ -173,6 +203,7 @@ WayMap::State &WayMap::StateOf(const Closed &closed)
 	s.cols = (closed.width + kSquare - 1) / kSquare;
 	s.lines = (closed.height + kSquare - 1) / kSquare;
 	s.bits.assign(closed.bits, closed.bits + dwords);
+	if (closed.startMask && closed.startWord < dwords) s.bits[closed.startWord] |= closed.startMask;
 	s.used = now_;
 	std::vector<int> unlinked;
 	if (latest) {
@@ -481,9 +512,15 @@ bool WayMap::Run(Tile start, Tile middle, const std::vector<Tile> &goals, const 
 	const auto pick = [&] {
 		int64_t away = INT64_MAX;
 		for (const Tile &g : goals) {
-			if (Away(g, start) >= away || GroupAt(s, g) != group) continue;
+			const int64_t distance = Away(g, start);
+			// A tied target must not depend on the order of the native goal list.
+			if (distance > away || GroupAt(s, g) != group) continue;
+			if (distance == away) {
+				if (g.y != to.y || g.x != to.x) ++made_.ties;
+				if (g.y > to.y || (g.y == to.y && g.x >= to.x)) continue;
+			}
 			to = g;
-			away = Away(g, start);
+			away = distance;
 			found = true;
 		}
 	};

@@ -269,6 +269,85 @@ void ReplayClosedStart()
 	CHECK_EQ(ways.Path().size(), 4u);
 }
 
+// The same passability at the same clock, reached with two different cache histories.
+// One participant searched while the gateway was open, the other only after it closed.
+void ChangedInsideTurn()
+{
+	Map map(128, 128);
+	const Tile goal{95, 64};
+	map.Box(64, 0, 1, 128, true);
+	const auto visit = [&](int x, int y) { return x == goal.x && y == goal.y ? 1 : 0; };
+	WayMap warm;
+	for (unsigned clock : {1344682u, 2352571u}) {
+		warm.AtTick(clock);
+		map.Set(64, 64, false);
+		warm.Prepare(map.View());
+		const auto unannounced = warm.Total().unannounced;
+		for (bool closed : {true, false}) {
+			map.Set(64, 64, closed);
+			WayMap cold;
+			unsigned differences = 0;
+			for (int n = 0; n < 42; ++n) {
+				const Tile start{20 + n % 6, 60 + n / 6};
+				WaySearch::End a, b;
+				warm.AtTick(clock);
+				cold.AtTick(clock);
+				CHECK(warm.Run(start, goal, {goal}, map.View(), visit, a));
+				CHECK(cold.Run(start, goal, {goal}, map.View(), visit, b));
+				CHECK_EQ(b == WaySearch::End::kFound, !closed);
+				if (a != b || !Same(warm.Path(), cold.Path())) ++differences;
+			}
+			std::printf("same clock %u closed=%d different paths=%u/42\n", clock, closed, differences);
+			CHECK_EQ(differences, 0u);
+		}
+		CHECK_EQ(warm.Total().unannounced, unannounced + 2);
+	}
+}
+
+// A formation target can be approached through two equally close tiles.
+// The game's candidate list need not enumerate them in the same order.
+void EqualGoals()
+{
+	Map map(144, 144);
+	WayMap ways;
+	const Tile start{72, 72}, left{69, 68}, right{75, 68};
+	const auto visit = [](int x, int y) { return y == 68 && (x == 69 || x == 75) ? 1 : 0; };
+	WaySearch::End end;
+	CHECK(ways.Run(start, {72, 68}, {left, right}, map.View(), visit, end));
+	CHECK(end == WaySearch::End::kFound);
+	const auto path = ways.Path();
+	CHECK(ways.Run(start, {72, 68}, {right, left}, map.View(), visit, end));
+	CHECK(end == WaySearch::End::kFound);
+	CHECK(Same(path, ways.Path()));
+	CHECK_EQ(ways.Total().ties, 2u);
+	map.Set(left.x, left.y, true);
+	CHECK(ways.Run(start, {72, 68}, {left, right}, map.View(), visit, end));
+	CHECK(end == WaySearch::End::kFound && ways.Path().front().x == right.x);
+}
+
+void TemporaryStart()
+{
+	Map map(96, 65);
+	WayMap ways;
+	for (const Tile tile : {Tile{0, 0}, Tile{31, 0}, Tile{42, 33}, Tile{95, 64}}) {
+		const auto old = map.bits;
+		auto closed = map.View();
+		closed.CloseStart(tile.x, tile.y);
+		CHECK(closed.At(tile.x, tile.y));
+		CHECK(!map.At(tile.x, tile.y));
+		ways.Prepare(closed);
+		const auto made = ways.Total().states;
+		CHECK(map.bits == old);
+		map.Set(tile.x, tile.y, true);
+		ways.Prepare(map.View());
+		CHECK_EQ(ways.Total().states, made);
+		CHECK(closed.Matches(map.bits));
+		map.Set(tile.x ^ 1, tile.y, true);
+		ways.Prepare(map.View());
+		CHECK_EQ(ways.Total().states, made + 1);
+	}
+}
+
 // The first part of a way too long for the game.
 void Cut()
 {
@@ -444,6 +523,9 @@ int main()
 	Goals();
 	ReplayPaths();
 	ReplayClosedStart();
+	ChangedInsideTurn();
+	EqualGoals();
+	TemporaryStart();
 	Cut();
 	Army();
 	Scattered();

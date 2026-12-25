@@ -8,7 +8,9 @@
 #include <set>
 #include "MinHook.h"
 #include "core/log.h"
+#include "core/simprecision.h"
 #include "core/syncdiag.h"
+#include "game/pathsearch.h"
 #include "mods/modoptions.h"
 #include "net/nettune.h"
 #include "net/steamnet.h"
@@ -30,6 +32,12 @@ GetHash_t g_origGetHash = nullptr;
 std::mutex g_syncMx;
 std::vector<SyncSnapshot> g_ring;
 size_t g_ringNext = 0;
+// Kept beside the local ring only. Cache history and CPU modes must never
+// participate in the state comparison or the packet sent to another player.
+struct MotionSample {
+	unsigned searches, changes, ties, modes;
+};
+MotionSample g_motion[kSnapshotsKept] = {};
 // This computer's own desync (the tick and the two fingerprints the game compared), and who it already answered.
 struct Seen {
 	bool active = false;
@@ -67,6 +75,7 @@ uint32_t __fastcall HookGetHash(void *state)
 #endif
 	{
 		std::lock_guard<std::mutex> lock(g_syncMx);
+		g_motion[g_ringNext] = {PathSearches(), PathUnannouncedChanges(), PathGoalTies(), SimulationPrecision::TakeModes()};
 		if (g_ring.size() < kSnapshotsKept) g_ring.push_back(s);
 		else g_ring[g_ringNext] = s;
 		g_ringNext = (g_ringNext + 1) % kSnapshotsKept;
@@ -80,6 +89,21 @@ std::vector<SyncSnapshot> Snapshots()
 	if (g_ring.size() < kSnapshotsKept) return g_ring;
 	std::vector<SyncSnapshot> out(g_ring.begin() + static_cast<std::ptrdiff_t>(g_ringNext), g_ring.end());
 	out.insert(out.end(), g_ring.begin(), g_ring.begin() + static_cast<std::ptrdiff_t>(g_ringNext));
+	return out;
+}
+
+std::string MotionLines()
+{
+	std::string out = "\n[LOCAL MOVEMENT]\n# tick cumulative-searches cumulative-unannounced-changes cumulative-ties x87-mode-mask\n";
+	std::lock_guard<std::mutex> lock(g_syncMx);
+	const size_t first = g_ring.size() == kSnapshotsKept ? g_ringNext : 0;
+	for (size_t i = 0; i < g_ring.size(); ++i) {
+		const size_t at = (first + i) % kSnapshotsKept;
+		const auto &m = g_motion[at];
+		char line[96];
+		sprintf_s(line, "# %d %u %u %u %04x\n", g_ring[at].tick, m.searches, m.changes, m.ties, m.modes);
+		out += line;
+	}
 	return out;
 }
 
@@ -131,6 +155,7 @@ void DesyncSnapshotsReset()
 {
 	ResetMoves();
 	std::lock_guard<std::mutex> lock(g_syncMx);
+	SimulationPrecision::TakeModes();
 	g_ring.clear();
 	g_ringNext = 0;
 	g_seen = Seen();
@@ -146,6 +171,7 @@ void SaveTurnDesync(int tick, const std::string &context, const std::string &com
 	telemetry::Failure(tick, generation, mine, isolated);
 	std::string text = "[COORDINATED DESYNC]\n" + context + "\n";
 	if (!SyncFind(mine, tick)) text += "Local snapshot for the original tick is unavailable.\n";
+	text += MotionLines();
 	if (!compared.empty()) text += "\n[COMPARED STATES]\n" + compared;
 	text += "\n[MINE]\n" + SnapshotLines(mine);
 	{
@@ -180,6 +206,7 @@ void DesyncReport(unsigned tick, unsigned hash, unsigned compared)
 	text += "network: " + tune + "\nsimulation: " + signature + "\n";
 	sprintf_s(line, "rules: %x\n", ModRulesActive());
 	text += line;
+	text += MotionLines();
 	text += "\n[MINE]\n" + SnapshotLines(mine);
 	text += "\n[TRANSPORT] the game's last lines of its network\n";
 	for (const std::string &l : NetTuneRecentLines()) text += l + "\n";
