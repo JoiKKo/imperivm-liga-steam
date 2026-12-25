@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "core/syncdiag.h"
 #include "net/turnelection.h"
@@ -12,13 +13,18 @@
 
 namespace turns {
 enum class Kind : uint8_t { Ready = 1, Input, Frame, State, Abort, Confirm, Freeze, Replay, Resume, Exclude,
-	TeamReady, TeamResume, TeamExpiry, TeamSave };
+	TeamReady, TeamResume, TeamExpiry, TeamSave, Quit };
 
 inline constexpr unsigned kTeamWaitMs = 120000;
 
 struct AbortInfo {
 	unsigned origin = kSeats, tick = 0;
 	std::string reason;
+	Proof proof{};
+};
+
+struct QuitNotice {
+	unsigned seat = kSeats;
 	Proof proof{};
 };
 
@@ -30,7 +36,9 @@ struct Packet {
 	unsigned owner = 0, coordinator = 0;
 	unsigned remaining = 0, next = 0, oldest = 0;
 	unsigned teams = 0, teamSide = 0, waitUsed = 0, waiting = 0, saveSlot = kSeats;
+	bool reconnectPause = false;
 	std::array<unsigned, kSeats> waitLeftMs{};
+	std::vector<QuitNotice> quits;
 	uint64_t history = 0;
 	LinkCosts costs{};
 	Proof publicKey{};

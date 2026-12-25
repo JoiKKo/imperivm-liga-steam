@@ -610,6 +610,12 @@ void DoAction(int action, int arg)
 	}
 	case kGReady: {
 		GameRoomSlot &me = g_s.game.slots[g_s.game.localSlot & 7];
+#if IMPERIVM_COORDINATED_TURNS
+		if (!me.ready && RoomTurnOptionShown(g_s, g_s.game) && !SteamTurnOptionsSynced(g_s.room)) {
+			ModUiToast(Tr("Wait for Steam to sync the turn setting with all players."));
+			break;
+		}
+#endif
 		me.ready = !me.ready;
 		Predict(kPredReady, g_s.game.localSlot & 7, me.ready);
 		GameRoomToggleReady("the room screen");
@@ -668,11 +674,17 @@ void DoAction(int action, int arg)
 		g_s.scrolls.pos.erase(kPaneLobbyRooms);
 		break;
 #if IMPERIVM_COORDINATED_TURNS
-	case kGCoordinatedTurns:
-		if (CanSetRoomTurns(g_s) && !SteamSetCoordinatedTurns(g_s.room.id, !g_s.room.info.coordinatedTurns)) {
+	case kGCoordinatedTurns: {
+		if (!CanSetRoomTurns(g_s)) break;
+		const auto &info = g_s.room.info;
+		const bool pause = arg == kTurnReconnectPause;
+		if (pause && !info.coordinatedTurns) break;
+		const bool on = pause ? info.coordinatedTurns : !info.coordinatedTurns;
+		if (!SteamSetCoordinatedTurns(info, on, pause && !info.reconnectPause)) {
 			ModUiToast(Tr("The turn setting could not be changed. Try again."), true);
 		}
 		break;
+	}
 #endif
 	case kGTeamColors:
 		g_s.teamColors = !g_s.teamColors;

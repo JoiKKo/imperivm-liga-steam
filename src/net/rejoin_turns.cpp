@@ -85,13 +85,14 @@ void NoteDepartures()
 {
 	auto &g = g_turns;
 	if (!g.session.Started() && !g.session.Removed()) return;
-	// Destinations changes at each confirmed departure, while Mask still
-	// covers the old roster until the handoff completes.
+	// Wait for the shared checkpoint to distinguish a quit from a drop.
+	if (g.original.team && g.session.Migrating()) return;
 	const unsigned absent = g.original.Absent(g.session.Destinations());
 	const unsigned delta = absent & ~g_departed.load();
 	if (!delta) return;
 	g_departed.store(absent);
-	const unsigned excluded = delta & g.session.Excluded();
+	const unsigned voluntary = delta & g.session.Abandoned();
+	const unsigned excluded = delta & g.session.Excluded() & ~voluntary;
 	if (excluded) LogI("net", "coordinated turns V1.4R: exclusion at tick %u, removed mask %u, mask %u, seat %u",
 		g.tick, excluded, g.session.Mask(), g.room.local);
 	if (g.session.Removed()) return;
@@ -100,7 +101,10 @@ void NoteDepartures()
 		auto name = g.names[i];
 		if (std::count(g.names.begin(), g.names.end(), name) > 1) name += " (#" + std::to_string(i + 1) + ")";
 		LogI("net", "coordinated turns: seat %u (%s) left at tick %u", i, name.c_str(), g.tick);
-		if (g.session.Desynced() & (1u << i)) {
+		if (voluntary & (1u << i)) {
+			LogI("match", "voluntary departure id=%llu seat=%u tick=%u generation=%u", g.room.match, i, g.tick, g.original.generation);
+			UiToast(TrFmt("%s chose to leave the match.", {name}));
+		} else if (g.session.Desynced() & (1u << i)) {
 			LogI("net", "coordinated turns: seat %u out of sync after defeat on tick %u", i, g.session.DesyncTick());
 			UiToast(TrFmt("%s went out of sync after defeat and left the game.", {name}));
 		} else if (excluded & (1u << i)) UiToast(TrFmt("%s fell too far behind and left the game.", {name}));
@@ -284,7 +288,8 @@ unsigned TeamWinner()
 		!g.original.Absent(g.session.Mask())) return turns::kSeats;
 	const unsigned humans = g.room.teams;
 	const unsigned standing = turns::StandingPlayers(static_cast<const char *>(g.game), humans) & ~g.teamSurrenders;
-	return turns::WinningTeamSeat(humans, g.original.team, standing, g.session.Mask(), g.session.WaitMask());
+	const unsigned winner = turns::WinningTeamSeat(humans, g.original.team, standing, g.session.Mask(), g.session.WaitMask());
+	return winner < turns::kSeats && NetDropCanWinTeam(g.game, winner) ? winner : turns::kSeats;
 }
 
 void FreezeCurrentTurn()
@@ -329,15 +334,19 @@ bool Pump()
 {
 	auto &g = g_turns;
 	const uint64_t now = GetTickCount64();
-	if (g.session.LastPlayer()) {
-		PumpTeamWait(now);
-		return false;
-	}
 	// A cancellation already in the inbox takes precedence over a departure.
 	Inbox pending;
 	{
 		std::lock_guard<std::mutex> lock(g_inboxLock);
 		std::swap(g_inbox, pending);
+	}
+	if (g.session.LastPlayer()) {
+		const unsigned before = g.session.Abandoned();
+		for (const auto &m : pending.entries) g.session.Receive(m.peer, m.data, now);
+		const unsigned late = g.session.Abandoned() & ~before;
+		if (late) LogI("match", "late voluntary departure id=%llu seats=%u tick=%u", g.room.match, late, g.tick);
+		PumpTeamWait(now);
+		return false;
 	}
 	if (pending.overflow) return Fail("receive backlog");
 	for (const auto &m : pending.entries) {
@@ -458,7 +467,7 @@ bool TurnReloadMatches(const ReloadState &reload)
 	const auto &g = g_turns;
 	return TurnControlsTransport() && !g.failed && !g.exiting && !g.session.Migrating() && !g.session.WaitingForDeparture() &&
 		reload.wire.mask == g.session.Mask() && static_cast<unsigned>(reload.wire.hostIndex) == g.session.Owner() &&
-		reload.turns.Follows(g.original, g.session.Excluded()) && reload.turns.waitUsed == g.session.WaitUsed() &&
+		reload.turns.Follows(g.original, g.session.Excluded(), g.session.Abandoned()) && reload.turns.waitUsed == g.session.WaitUsed() &&
 		reload.turns.Pending() == (g.session.WaitMask() & ~(1u << g_session.slot));
 }
 
@@ -503,6 +512,7 @@ turns::ReturnStatus TurnReturnStatus(uint64_t peer, int slot)
 	// Steam may have confirmed the exit after the lag cutoff. Only a
 	// stopped duel can recover that seat without any active peers to migrate.
 	if (!duel) roster.excluded |= g.session.Excluded();
+	roster.abandoned |= g.session.Abandoned();
 	return roster.Check(peer, slot, g.session.Mask(), g.session.Migrating() || g.session.Owner() != g.room.local, ended, waiting);
 }
 
@@ -537,6 +547,7 @@ bool TurnPrepareReload(turns::ReturnRoster &roster)
 	if (Field<int>(player, layout::kPlayerState) != layout::kStatePlaying) return false;
 	roster = g.original;
 	if (!TurnDuelWaiting()) roster.excluded |= g.session.Excluded();
+	roster.abandoned |= g.session.Abandoned();
 	if (roster.team) {
 		unsigned mask, owner;
 		if (!TurnReadMembership(g.room, mask, owner) || owner != g.room.local ||
@@ -592,6 +603,7 @@ bool TurnBeforeAdvance(char *t)
 			g.original.lobby = g.room.lobby;
 			g.original.match = g.room.match;
 			g.original.players = g.room.roster;
+			g.original.reconnectPause = g.room.reconnectPause;
 			g.original.team = turns::PlayingTeam(static_cast<const char *>(g.game),
 				*reinterpret_cast<const char *const *>(addr::kGameSettings), g.original.Absent(0));
 		}
@@ -619,7 +631,8 @@ bool TurnBeforeAdvance(char *t)
 		g.room.roster = g.original.players;
 		if (g.original.generation)
 			LogI("net", "coordinated turns: restarting after reload %u, active seats %u", g.original.generation, g.session.Mask());
-		LogI("match", "session bound id=%llu local=%u host=%u generation=%u", g.room.match, g.room.local, g.room.host, g.original.generation);
+		LogI("match", "session bound id=%llu local=%u host=%u generation=%u reconnect_pause=%d",
+			g.room.match, g.room.local, g.room.host, g.original.generation, g.room.reconnectPause);
 		LogI("net", "coordinated turns: confirming seats, local %u host %u", g.room.local, g.room.host);
 		SendAll();
 	}
@@ -727,7 +740,8 @@ void FinishLastPlayer()
 	bool timeout = false;
 	if (duel) {
 		const bool started = g.duel.Active();
-		const auto decision = g.duel.Resolve(now, RejoinActiveDuel(), g.surrendered == static_cast<int>(g.rival));
+		const bool quit = (g.session.Abandoned() & (1u << g.rival)) != 0;
+		const auto decision = g.duel.Resolve(now, RejoinActiveDuel(), g.surrendered == static_cast<int>(g.rival), quit, g.room.reconnectPause);
 		if (decision == turns::DuelDecision::Wait) {
 			g_waitWake = true;
 			if (!started) LogI("match", "duel reconnect wait id=%llu seat=%u tick=%u seconds=%u",
@@ -741,6 +755,8 @@ void FinishLastPlayer()
 			return;
 		}
 		timeout = decision == turns::DuelDecision::Timeout;
+		if (decision == turns::DuelDecision::NoPause || decision == turns::DuelDecision::Abandoned)
+			LogI("match", "duel ended by departure id=%llu seat=%u tick=%u voluntary=%d", g.room.match, g.rival, g.tick, quit);
 	}
 	// A late arrival or a cancelled transfer may still appear in Steam.
 	// Membership validates the original lobby, match, identities and owner.
@@ -788,12 +804,13 @@ void TurnGameThreadTick()
 			if (!TurnReadMembership(g.room, mask, owner) || owner != g.room.local) return;
 		}
 		if (g_session.role == kHost) HostCancel("The game has ended");
+		void *expected = g.game;
+		if (!NetDropTeamVictory(expected, winner) || g.game != expected || Game() != expected) return;
 		g.teamWon = true;
 		g_waitWake = false;
 		LogI("match", "team victory by departure id=%llu winner=%u tick=%u active=%u waiting=%u",
 			g.room.match, winner, g.tick, g.session.Mask(), g.session.WaitMask());
 		g.session.TeamFinished();
-		NetDropTeamVictory(g.game, winner);
 	}
 	if (g.session.LastPlayer()) {
 		if (g.original.team) {
@@ -831,6 +848,26 @@ void TurnGameThreadTick()
 		RejoinExitToMenu(g.game);
 	}
 }
+}
+
+bool RejoinConfirmQuit()
+{
+	auto &g = rejoin_impl::g_turns;
+	if ((!RejoinActiveDuel() && !RejoinActiveTeams()) || RejoinReloading() || !g.session.Started()) return false;
+	const unsigned local = g.room.local;
+	const auto game = static_cast<const char *>(g.game);
+	if (local >= turns::kSeats || (g.teamSurrenders & (1u << local)) ||
+		layout::LocalPlayer(game) != layout::PlayerAt(game, local) ||
+		Field<int>(layout::PlayerAt(game, local), layout::kPlayerState) != layout::kStatePlaying) return false;
+	const auto notice = g.session.ConfirmQuit();
+	if (!notice.empty()) {
+		for (unsigned i = 0; i < turns::kSeats; ++i) {
+			if (i != local && (g.session.Mask() & (1u << i))) rejoin_impl::TurnSend(g.room.roster[i], notice);
+		}
+	}
+	LogI("match", "menu exit confirmed id=%llu seat=%u tick=%u generation=%u notice=%d",
+		g.room.match, local, g.tick, g.original.generation, !notice.empty());
+	return true;
 }
 
 int RejoinTurnMask()

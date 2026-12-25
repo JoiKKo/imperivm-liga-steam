@@ -87,6 +87,7 @@ bool TurnReadRoom(char *t, turns::Room &room, const turns::ReturnRoster &origina
 	if (!game || !settings || !gate) return false;
 	room = {};
 	room.match = static_cast<uint64_t>(online.info.startedMs);
+	room.reconnectPause = original.generation ? original.reconnectPause != 0 : online.info.reconnectPause;
 	room.lobby = online.id;
 	room.local = Field<unsigned>(t, 0x4c);
 	room.host = turns::kSeats;

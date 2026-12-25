@@ -267,9 +267,7 @@ uint64_t g_turnSentAt = 0;
 
 void SyncTurnMode(OnlineRoom &room)
 {
-	auto &info = room.info;
-	info.turnModeKey = Data(room.id, "cturns");
-	info.coordinatedTurns = turns::ModeEnabled(info.turnModeKey);
+	const auto &info = room.info;
 	if (!turns::CanChooseMode(room)) return;
 	room.turnModeReady = true;
 	if (info.turnModeKey.empty()) return;
@@ -294,24 +292,33 @@ bool SteamTurnOptionPending(uint64_t lobby, const std::string &key)
 	return g_leave.active || g_room.id != lobby || !g_room.owner || key != g_room.info.turnModeKey || g_turnRequest == lobby;
 }
 
-bool SteamSetCoordinatedTurns(uint64_t lobby, bool on)
+bool SteamTurnOptionsSynced(const OnlineRoom &room)
 {
+	std::lock_guard<std::mutex> lock(g_lock);
+	return !g_leave.active && turns::ModeSynced(room, g_room, g_turnRequest);
+}
+
+bool SteamSetCoordinatedTurns(const OnlineLobby &info, bool on, bool reconnectPause)
+{
+	const uint64_t lobby = info.id;
 	if (!lobby || !SteamOnlineReady()) return false;
 	const uint32_t membership = SteamMembership();
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
-		if (g_leave.active || g_turnRequest || g_room.id != lobby || !g_room.owner || !turns::CanChooseMode(g_room)) return false;
-		if (g_room.info.coordinatedTurns == on) return true;
+		if (g_leave.active || g_turnRequest || g_room.id != lobby || g_room.info.turnModeKey != info.turnModeKey ||
+			!turns::CanSetMode(g_room, on, reconnectPause)) return false;
+		if (g_room.info.coordinatedTurns == on && g_room.info.reconnectPause == reconnectPause) return true;
 		g_turnRequest = lobby;
 		g_turnMembership = membership;
 		g_turnRevision.clear();
 		g_turnSentAt = GetTickCount64();
 	}
-	Post([lobby, membership, on] {
+	Post([lobby, membership, on, reconnectPause, previous = info.turnModeKey] {
 		const bool current = g_lobby == lobby && g_membership == membership && OwnLobby() && !g_leave.active && !g_startedAtMs &&
-			Data(lobby, "playing") != "1" && Data(lobby, "irm").empty() && ReadHostTransfer().key.empty();
+			Data(lobby, "playing") != "1" && Data(lobby, "irm").empty() && ReadHostTransfer().key.empty() &&
+			Data(lobby, "cturns") == previous;
 		static uint64_t revision = 0;
-		const std::string key = turns::ModeKey(on, g_steam.me, ++revision);
+		const std::string key = turns::ModeKey(on, g_steam.me, ++revision, reconnectPause);
 		const bool sent = current && S.SteamAPI_ISteamMatchmaking_SetLobbyData(g_steam.mm, lobby, "cturns", key.c_str());
 		{
 			std::lock_guard<std::mutex> lock(g_lock);
@@ -320,7 +327,7 @@ bool SteamSetCoordinatedTurns(uint64_t lobby, bool on)
 			else g_turnRequest = 0;
 		}
 		if (sent) {
-			LogI("room", "host set coordinated turns %s", on ? "on" : "off");
+			LogI("room", "host set coordinated turns %s, disconnect pause %s", on ? "on" : "off", reconnectPause ? "on" : "off");
 			UpdateRoom();
 		}
 		else if (current) Notice(Tr("The turn setting could not be changed. Try again."));

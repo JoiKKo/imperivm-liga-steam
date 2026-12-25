@@ -45,10 +45,12 @@ Con el chat abierto, haz clic derecho en un mensaje para copiar su texto. En el 
 Si una orden llega tarde, pasa al siguiente turno disponible y los demás pueden seguir jugando.
 Imperivm elige a un jugador para coordinar los turnos. El creador conserva el control de la sala.
 
-Los **turnos coordinados** vienen activados en cada sala normal nueva de Steam. El anfitrión puede desactivarlos en **Juego → Turnos coordinados** antes de pulsar **Listo**.
-Se necesitan dos o más jugadores humanos. En un **1 contra 1** entre dos personas, si una se desconecta o cierra el juego, la partida se pausa. Tiene **2 minutos** para volver con la misma cuenta de Steam. Si se rinde o se agota el plazo, gana el rival.
+Los **turnos coordinados** vienen activados en cada sala normal nueva de Steam. El anfitrión puede desactivarlos en **Partida → Turnos coordinados** antes de pulsar **Listo**.
+Se necesitan dos o más jugadores humanos. **Partida → Pausa por desconexión** empieza desactivada en cada sala. Con los turnos coordinados activos, el anfitrión puede habilitarla antes de pulsar **Listo**. Si se deja apagada, la partida sigue en cuanto Steam confirma quién queda. Si un bando se queda sin jugadores en pie, gana el otro. La pausa manual sigue disponible.
 
-En **2 contra 2, 3 contra 3 y 4 contra 4** entre personas, cada jugador dispone de una pausa automática de hasta **2 minutos** por partida. Los plazos de varias desconexiones corren en paralelo. Si se agotan y quedan jugadores de ambos equipos, se reanuda el juego. Si un equipo se queda sin jugadores en pie y sin nadie con tiempo para volver, gana el rival. Quien se desconecte de nuevo puede pedir volver mientras la partida siga abierta, sin recibir otra pausa automática. La expulsión por acumular 128 turnos de retraso en estos modos impide volver.
+En **1 contra 1, 2 contra 2, 3 contra 3 y 4 contra 4** entre personas, confirmar **Salir** equivale a abandonar. Cuando los demás reciben el aviso y Steam confirma la salida, el jugador pierde su plaza y nadie espera por él. Una rendición tampoco inicia una espera. Si el juego se cierra sin aviso de abandono, se considera una desconexión.
+
+Con la opción activada, el rival espera hasta **2 minutos** en un duelo. En equipos, cada persona dispone de una pausa de hasta **2 minutos** por partida. Las esperas simultáneas corren en paralelo. Si un equipo se queda sin jugadores en pie y sin nadie con tiempo para volver, gana el otro. Una persona desconectada puede solicitar volver a su equipo con la misma cuenta de Steam mientras la partida y su ejército sigan en juego, aunque no tenga pausa. La expulsión por acumular 128 turnos de retraso en equipos impide volver.
 
 Las salas normales de Steam se crean con **espectadores activados**. El anfitrión puede cambiar el retardo o desactivarlos para esa sala. Las clasificatorias de Steam en curso se pueden seguir desde la lista de partidas con dos minutos de retardo.
 

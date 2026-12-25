@@ -258,8 +258,7 @@ void OnCallback(int id, const void *data)
 		bool invited = g_pendingJoin.invite;
 #if IMPERIVM_COORDINATED_TURNS
 		if (!pw.empty() && rejoining && g_pendingJoin.invitedMatch) {
-			auto info = ReadLobby(lobby);
-			info.coordinatedTurns = turns::ModeEnabled(Data(lobby, "cturns"));
+			const auto info = ReadLobby(lobby);
 			invited = turns::ReturnInvitation(info, g_pendingJoin.invitingOwner, g_pendingJoin.invitedMatch,
 				S.SteamAPI_ISteamMatchmaking_GetLobbyOwner(g_steam.mm, lobby));
 		}

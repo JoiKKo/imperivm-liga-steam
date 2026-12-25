@@ -15,6 +15,7 @@ bool NetDropHooksReady();
 // Game thread only, after coordinated turns confirm the last remote departure.
 void NetDropLastPlayerVictory(void *expectedGame, unsigned local);
 // All surviving peers pass the same active seat, even a defeated observer.
+bool NetDropCanWinTeam(void *expectedGame, unsigned winner);
 bool NetDropTeamVictory(void *expectedGame, unsigned winner);
 
 // In a ranked 2v2 the AI plays for a player who drops, until they come back (a normal game keeps their place empty instead): whether

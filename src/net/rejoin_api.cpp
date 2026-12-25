@@ -386,7 +386,7 @@ std::map<uint64_t, long long> g_refused;
 
 void NoteRefusal(uint64_t host, const std::string &why)
 {
-	if (!host || why.find("AI") == std::string::npos) return;
+	if (!host || (why.find("AI") == std::string::npos && why != "you confirmed leaving this game and cannot rejoin")) return;
 	std::lock_guard<std::mutex> lock(g_refusedMx);
 	g_refused[host] = static_cast<long long>(time(nullptr));
 }

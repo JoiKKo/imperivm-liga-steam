@@ -17,6 +17,7 @@ bool RejoinDesyncReported();
 #if IMPERIVM_COORDINATED_TURNS
 // Game thread only. Active coordinated seats, or -1 while the native gate owns membership.
 int RejoinTurnMask();
+bool RejoinConfirmQuit();
 bool RejoinActiveDuel();
 void RejoinDuelSurrendered(int seat);
 bool RejoinActiveTeams();

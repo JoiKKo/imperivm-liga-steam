@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Imperivm Resurrected contributors
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
+#include "game/gamemenu.h"
 #include "net/transportstart.h"
 #include "net/turnduel.h"
 #include "net/turnrejoin.h"
@@ -103,7 +104,12 @@ void DuelAdmission()
 	info.owner = 101;
 	info.startedMs = 456789;
 	info.myNumber = 3;
-	info.playing = info.coordinatedTurns = info.password = true;
+	info.playing = info.password = true;
+	ReadTurnMode(info, ModeKey(true, 100, 1, true));
+	CHECK(info.reconnectPause);
+	CHECK(ReturnInvitation(info, 101, 456789, 101));
+	ReadTurnMode(info, ModeKey(true, 100, 2));
+	CHECK(!info.reconnectPause);
 	CHECK(ReturnInvitation(info, 101, 456789, 101));
 	CHECK(!ReturnInvitation(info, 100, 456789, 101));
 	CHECK(!ReturnInvitation(info, 101, 456789, 100));
@@ -144,6 +150,9 @@ void TeamReservations()
 		// Only the last human is still in the game. Another seat returns
 		// while a third one is still waiting on its own original deadline.
 		const unsigned last = 1u << (size * 2 - 1);
+		CHECK(!start.reconnectPause);
+		CHECK(start.Check(100, 0, last, false, false, true) == ReturnStatus::Ended);
+		start.reconnectPause = 1;
 		CHECK(start.Check(100, 0, last, false, false) == ReturnStatus::Ended);
 		CHECK(start.Check(100, 0, last, false, false, true) == ReturnStatus::Allow);
 		CHECK(start.Check(101, 0, last, false, false, true) == ReturnStatus::UnknownSeat);
@@ -157,6 +166,18 @@ void TeamReservations()
 		CHECK_EQ(first.Pending(), 2u);
 		CHECK(first.Valid(last | 1));
 		CHECK(first.Follows(start, 0));
+		auto altered = first;
+		altered.reconnectPause = 0;
+		CHECK(!altered.Follows(start, 0));
+		CHECK(!altered.Valid(last | 1));
+		altered = first;
+		altered.abandoned = 4;
+		CHECK(!altered.Valid(last | 1));
+		altered.excluded = 4;
+		CHECK(altered.Valid(last | 1));
+		CHECK(!altered.Follows(start, 4));
+		CHECK(altered.Follows(start, 4, 4));
+		CHECK(altered.Check(102, 2, last | 1, false, false) == ReturnStatus::Abandoned);
 		ReturnRoster read;
 		const auto wire = std::string("save") + std::string(reinterpret_cast<const char *>(&first), sizeof first);
 		CHECK(ReadReturnRoster(wire, 4, last | 1, read));
@@ -194,27 +215,42 @@ void TeamReservations()
 
 void DuelDeadline()
 {
+	int result[6] = {};
+	result[4] = 0x12345604;
+	CHECK(!GameMenuConfirmedQuit(result, 3));
+	result[4] = 0x02dfbdfd;
+	CHECK(!GameMenuConfirmedQuit(nullptr, 3));
+	CHECK(!GameMenuConfirmedQuit(result, 1));
+	CHECK(!GameMenuConfirmedQuit(result, 2));
+	CHECK(GameMenuConfirmedQuit(result, 3));
+	result[5] = 1;
+	CHECK(!GameMenuConfirmedQuit(result, 3));
+	DuelWait immediate;
+	CHECK(immediate.Resolve(0, true, false, false, false) == DuelDecision::NoPause);
+	CHECK(immediate.Resolve(0, true, false, true, true) == DuelDecision::Abandoned);
+	CHECK(immediate.Resolve(0, false, false, true, false) == DuelDecision::PreserveResult);
+	CHECK(!immediate.Active());
 	const uint64_t start = (1ull << 32) - 5000;
 	DuelWait wait;
 	CHECK(!wait.Active() && !wait.Reloading());
 	CHECK(!wait.BeginReload(start));
-	CHECK(wait.Resolve(start, true, false) == DuelDecision::Wait);
+	CHECK(wait.Resolve(start, true, false, false, true) == DuelDecision::Wait);
 	CHECK(wait.Active());
 	CHECK_EQ(wait.SecondsLeft(start), 120u);
 	wait.Start(start + 45000);
 	CHECK_EQ(wait.SecondsLeft(start + 60000), 60u);
 	CHECK(!wait.Expired(start + 119999));
-	CHECK(wait.Resolve(start + 119999, true, false) == DuelDecision::Wait);
+	CHECK(wait.Resolve(start + 119999, true, false, false, true) == DuelDecision::Wait);
 	CHECK_EQ(wait.SecondsLeft(start + 119999), 1u);
 	CHECK(wait.Expired(start + 120000));
-	CHECK(wait.Resolve(start + 120000, true, false) == DuelDecision::Timeout);
-	CHECK(wait.Resolve(start + 120000, false, false) == DuelDecision::PreserveResult);
+	CHECK(wait.Resolve(start + 120000, true, false, false, true) == DuelDecision::Timeout);
+	CHECK(wait.Resolve(start + 120000, false, false, false, true) == DuelDecision::PreserveResult);
 	CHECK_EQ(wait.SecondsLeft(start + 120000), 0u);
 	CHECK(!wait.BeginReload(start + 120000));
 
 	DuelWait over;
-	CHECK(over.Resolve(0, false, true) == DuelDecision::Surrender);
-	CHECK(over.Resolve(0, false, false) == DuelDecision::PreserveResult);
+	CHECK(over.Resolve(0, false, true, false, true) == DuelDecision::Surrender);
+	CHECK(over.Resolve(0, false, false, false, true) == DuelDecision::PreserveResult);
 	CHECK(!over.Active());
 
 	DuelWait retry;
@@ -226,9 +262,9 @@ void DuelDeadline()
 	CHECK(retry.BeginReload(start + 119999));
 	CHECK(!retry.BeginReload(start + 119999));
 	CHECK(retry.Reloading() && !retry.Expired(start + 125000));
-	CHECK(retry.Resolve(start + 125000, true, false) == DuelDecision::Wait);
+	CHECK(retry.Resolve(start + 125000, true, false, false, true) == DuelDecision::Wait);
 	retry.CancelReload();
-	CHECK(retry.Resolve(start + 125000, true, false) == DuelDecision::Timeout);
+	CHECK(retry.Resolve(start + 125000, true, false, false, true) == DuelDecision::Timeout);
 	CHECK(retry.Expired(start + 125000));
 	CHECK(!retry.BeginReload(start + 125000));
 }
@@ -239,6 +275,7 @@ void DuelReturn(unsigned firstLeaver)
 	constexpr unsigned seats[] = {2, 6};
 	constexpr unsigned both = (1u << seats[0]) | (1u << seats[1]);
 	ReturnRoster roster{42, 456789};
+	roster.reconnectPause = 1;
 	roster.players[seats[0]] = 100;
 	roster.players[seats[1]] = 101;
 	std::array<uint32_t, kSeats> addresses{};

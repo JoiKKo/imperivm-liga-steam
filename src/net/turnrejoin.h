@@ -12,7 +12,7 @@
 #include <string>
 
 namespace turns {
-enum class ReturnStatus { Allow, Wait, UnknownSeat, Excluded, Ended };
+enum class ReturnStatus { Allow, Wait, UnknownSeat, Excluded, Abandoned, Ended };
 
 // The active session drops retired seats. Keep the original assignments across
 // a shared reload so a second player can still reclaim their own army.
@@ -23,6 +23,7 @@ struct ReturnRoster {
 	// Fixed at match start, even if a reload now contains fewer contenders.
 	uint32_t team = 0, waitUsed = 0;
 	std::array<unsigned, kSeats> waitLeftMs{};
+	uint32_t abandoned = 0, reconnectPause = 0;
 
 	unsigned Absent(unsigned active) const
 	{
@@ -49,10 +50,11 @@ struct ReturnRoster {
 	{
 		if (ended) return ReturnStatus::Ended;
 		if (!peer || slot < 0 || slot >= static_cast<int>(kSeats) || players[slot] != peer) return ReturnStatus::UnknownSeat;
+		if (abandoned & (1u << slot)) return ReturnStatus::Abandoned;
 		if (excluded & (1u << slot)) return ReturnStatus::Excluded;
 		if (changing || (active & (1u << slot))) return ReturnStatus::Wait;
 		if (!(active & (active - 1))) {
-			if (!waiting || !active || (active & ~Absent(0))) return ReturnStatus::Ended;
+			if (!reconnectPause || !waiting || !active || (active & ~Absent(0))) return ReturnStatus::Ended;
 			if (!team && DuelOpponent(slot) >= kSeats) return ReturnStatus::Ended;
 		}
 		return ReturnStatus::Allow;
@@ -72,6 +74,7 @@ struct ReturnRoster {
 		if (!lobby || !match || !generation || !SessionId() || !(active & (active - 1)) ||
 			(active & excluded) || (active | excluded) >= (1u << kSeats)) return false;
 		const unsigned humans = Absent(0);
+		if ((abandoned & ~excluded) || reconnectPause > 1 || (!reconnectPause && waitUsed)) return false;
 		if (team ? !BalancedTeams(humans, team) : waitUsed != 0) return false;
 		if ((waitUsed & ~humans) || (Pending() & (~waitUsed | active | excluded))) return false;
 		for (unsigned i = 0; i < kSeats; ++i) {
@@ -84,18 +87,19 @@ struct ReturnRoster {
 		return true;
 	}
 
-	bool Follows(const ReturnRoster &previous, unsigned newlyExcluded) const
+	bool Follows(const ReturnRoster &previous, unsigned newlyExcluded, unsigned newlyAbandoned = 0) const
 	{
 		return generation && generation == previous.generation + 1 && match == previous.match &&
 			lobby == previous.lobby && players == previous.players && excluded == (previous.excluded | newlyExcluded) &&
-			team == previous.team && !(previous.waitUsed & ~waitUsed);
+			team == previous.team && !(previous.waitUsed & ~waitUsed) && reconnectPause == previous.reconnectPause &&
+			abandoned == (previous.abandoned | newlyAbandoned);
 	}
 
 	// Steam retains the start timestamp across a reload. Distinguish the new
 	// turn stream from old packets still queued on the reliable channel.
 	uint64_t SessionId() const { return match ^ (uint64_t(generation) << 32); }
 };
-static_assert(sizeof(ReturnRoster) == 128);
+static_assert(sizeof(ReturnRoster) == 136);
 
 inline bool ReadReturnRoster(const std::string &wire, size_t offset, unsigned active, ReturnRoster &out)
 {

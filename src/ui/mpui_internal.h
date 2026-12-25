@@ -129,6 +129,7 @@ enum Field { kNoField, kChatField, kNameField, kPassField, kJoinPassField, kSear
 	kTeamNameField, kTeamSearchField, kCupTimeField, kSetupNameField, kClanTagField, kClanAccountField, kHubChatField };
 
 enum { kPredTeam, kPredRace, kPredAi, kPredReady, kPredOptSel, kPredOptVal, kPredColor };
+enum { kTurnMode, kTurnReconnectPause };
 
 enum { kDropRace, kDropAi, kDropOption, kDropColor, kDropSlot, kDropSites, kDropModOption, kDropPreset, kDropPlayers, kDropProfile, kDropVisibility, kDropSaveGame, kDropSpectators, kDropPickSort, kDropBonus, kDropTeam, kDropTourney, kDropRankedSeason };
 

@@ -6,6 +6,13 @@
 
 void InstallGameMenuHooks(bool knownExe);
 
+// CVXUIGameMenu only calls RequestQuitToMenu on a positive answer to
+// action 3. Other prompts, including Surrender, use the same result message.
+inline bool GameMenuConfirmedQuit(const int *message, int pendingAction)
+{
+	return message && message[0x10 / 4] == 0x02dfbdfd && message[0x14 / 4] == 0 && pendingAction == 3;
+}
+
 void *GameMenuVisible();
 void *EndMenuVisible();
 bool EndMenuCovered();

@@ -400,8 +400,13 @@ void PaintOptionsCard(Painter &p, const State &st, int x, int y, int w, int h)
 		}
 #if IMPERIVM_COORDINATED_TURNS
 		if (RoomTurnOptionShown(st, g)) {
-			grid.Toggle(Tr("Coordinated turns").c_str(), st.room.info.coordinatedTurns, CanSetRoomTurns(st), kGCoordinatedTurns, 0,
-				Tr("A disconnect pauses a 1v1 for up to 2 minutes. In 2v2, 3v3 and 4v4 each player gets one such pause per match.").c_str());
+			const bool editable = CanSetRoomTurns(st), on = st.room.info.coordinatedTurns;
+			grid.Toggle(Tr("Coordinated turns").c_str(), on, editable, kGCoordinatedTurns, kTurnMode,
+				Tr("Synchronize orders between players. The host can also enable a pause on disconnect.").c_str());
+			const auto help = on ? Tr("A disconnect pauses a 1v1 for up to 2 minutes. In 2v2, 3v3 and 4v4 each player gets one such pause per match.") :
+				Tr("Enable coordinated turns first.");
+			grid.Toggle(Tr("Pause on disconnect").c_str(), on && st.room.info.reconnectPause, editable && on,
+				kGCoordinatedTurns, kTurnReconnectPause, help.c_str());
 		}
 #endif
 		grid.Section("RULES");

@@ -367,13 +367,18 @@ bool NetDropHooksReady()
 }
 
 namespace {
-bool DeclareDepartureVictory(void *expectedGame, unsigned winner, bool lastPlayer)
+bool CanDeclareDepartureVictory(void *expectedGame, unsigned winner, bool lastPlayer)
 {
 	auto game = *reinterpret_cast<char **>(addr::kGame);
 	const auto settings = *reinterpret_cast<const char *const *>(addr::kGameSettings);
-	if (!game || game != expectedGame || !GameIsMultiplayer() || !*reinterpret_cast<void **>(addr::kMap) ||
-		TeamRules(false) || RejoinDesyncReported() || reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)() ||
-		!(lastPlayer ? turns::CanWinByDeparture(game, settings, winner) : turns::CanWinTeam(game, settings, winner))) {
+	return game && game == expectedGame && GameIsMultiplayer() && *reinterpret_cast<void **>(addr::kMap) &&
+		!TeamRules(false) && !RejoinDesyncReported() && !reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)() &&
+		(lastPlayer ? turns::CanWinByDeparture(game, settings, winner) : turns::CanWinTeam(game, settings, winner));
+}
+
+bool DeclareDepartureVictory(void *game, unsigned winner, bool lastPlayer)
+{
+	if (!CanDeclareDepartureVictory(game, winner, lastPlayer)) {
 		LogI("match", "coordinated turns: seat %u has no active match to win, keeping the result", winner);
 		return false;
 	}
@@ -390,6 +395,11 @@ bool DeclareDepartureVictory(void *expectedGame, unsigned winner, bool lastPlaye
 void NetDropLastPlayerVictory(void *expectedGame, unsigned local)
 {
 	DeclareDepartureVictory(expectedGame, local, true);
+}
+
+bool NetDropCanWinTeam(void *expectedGame, unsigned winner)
+{
+	return CanDeclareDepartureVictory(expectedGame, winner, false);
 }
 
 bool NetDropTeamVictory(void *expectedGame, unsigned winner)

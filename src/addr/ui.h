@@ -157,6 +157,7 @@ inline constexpr uintptr_t kClassNameCVXUIMultiplayerLobby = 0x0082ef50;
 inline constexpr uintptr_t kClassNameCVXUIOptions = 0x0082ef54;
 inline constexpr uintptr_t kClassNameCVXUIOBLobby = 0x0082f7b8;
 inline constexpr uintptr_t kPlayerColorTable = 0x009d152c;
+inline constexpr uintptr_t kGameMenuPendingAction = 0x00a8314c;
 inline constexpr uintptr_t kOptionsDialog = 0x00a83530;
 inline constexpr uintptr_t kSaveDlg = 0x00a83714;
 inline constexpr uintptr_t kLoadDlg = 0x00a83718;

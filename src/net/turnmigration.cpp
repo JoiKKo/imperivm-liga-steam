@@ -40,18 +40,21 @@ void Session::Remember(const Frame &frame)
 	history_.push_back(frame);
 }
 
-void Session::WaitForDepartures(unsigned dropped, unsigned defeated, uint64_t now)
+void Session::WaitForDepartures(unsigned dropped, unsigned defeated, unsigned voluntary, uint64_t now)
 {
 	exclusionTick_ = 0;
 	waitStalledSince_ = 0;
 	if (teamFinished_) return;
+	abandoned_ |= dropped & voluntary & ~(defeated | desynced_);
+	excluded_ |= abandoned_;
+	teamSave_ = -1;
+	if (!room_.reconnectPause) return;
 	const unsigned fresh = dropped & room_.teams & ~(room_.waitUsed | defeated | excluded_ | desynced_);
 	for (unsigned i = 0; i < kSeats; ++i) {
 		if (fresh & (1u << i)) waitUntil_[i] = now + kTeamWaitMs;
 	}
 	waiting_ |= fresh;
 	room_.waitUsed |= fresh;
-	teamSave_ = -1;
 }
 
 void Session::TeamFinished()
@@ -174,7 +177,11 @@ bool Session::Observe(unsigned mask, unsigned owner, uint64_t now)
 	// A confirmed departure of the last peer can also interrupt a handoff.
 	// No peer remains to exchange Freeze/Resume or to accept another turn.
 	if (alone) {
-		WaitForDepartures(mask_ & ~local, lastDefeated_, now);
+		unsigned voluntary = 0;
+		for (unsigned i = 0; i < kSeats; ++i) {
+			if (quitProofs_[i] != Proof{}) voluntary |= 1u << i;
+		}
+		WaitForDepartures((mask_ | voluntary) & ~local, lastDefeated_, voluntary, now);
 		lastPlayer_ = true;
 		running_ = false;
 		mask_ = local;
@@ -194,6 +201,14 @@ bool Session::Observe(unsigned mask, unsigned owner, uint64_t now)
 	}
 	Packet p;
 	p.kind = Kind::Freeze;
+	// All survivors see the same Freeze votes before sending Resume.
+	// A witness might leave halfway through broadcasting its Resume.
+	if (room_.teams) {
+		for (unsigned i = 0; i < kSeats; ++i) {
+			if ((mask_ & ~mask & (1u << i)) && quitProofs_[i] != Proof{})
+				p.quits.push_back({i, quitProofs_[i]});
+		}
+	}
 	p.seat = room_.local;
 	p.owner = owner;
 	p.remaining = mask;
@@ -230,6 +245,12 @@ bool Session::Marker(const Packet &p, uint64_t now)
 			m.election = election;
 		}
 		m.votes[p.seat] = p.remaining;
+		m.quits[p.seat] = 0;
+		for (const auto &q : p.quits) {
+			if (!VerifyQuit(q)) continue;
+			m.quits[p.seat] |= 1u << q.seat;
+			quitProofs_[q.seat] = q.proof;
+		}
 		m.owners[p.seat] = p.owner;
 		m.frozen |= bit;
 		m.at[p.seat] = p.next;
@@ -333,10 +354,12 @@ bool Session::FinishMigration(uint64_t now, unsigned present)
 	if (!receiver_.Reduce(m.remaining)) return Fail("invalid resumed roster");
 	// If the old owner left halfway through an expiry broadcast, a
 	// survivor's receipt retires the wait at the common checkpoint.
+	unsigned voluntary = 0;
 	for (unsigned i = 0; i < kSeats; ++i) {
 		if (present & (1u << i)) waiting_ &= m.waiting[i];
+		if (m.remaining & (1u << i)) voluntary |= m.quits[i];
 	}
-	WaitForDepartures(mask_ & ~m.remaining, previousDefeats_.Agreed(present), now);
+	WaitForDepartures(mask_ & ~m.remaining, previousDefeats_.Agreed(present), voluntary, now);
 	wireMask_ = mask_ = ready_ = confirmed_ = m.remaining;
 	room_.host = m.owner;
 	election_ = m.election;
