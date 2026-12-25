@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
+#include "core/telemetry.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -134,6 +135,7 @@ void ResetMatch()
 {
 	if (g_match.active) {
 		const auto id = g_match.loggedStartMs ? g_match.loggedStartMs : g_match.info.startedAtMs;
+		if (g_match.loggedStartMs) telemetry::End();
 		if (id > 0) LogI("match", "session end id=%lld", id);
 	}
 	g_match = Match();
@@ -417,6 +419,9 @@ void LogSessionStart(Match &m, const OnlineRoom &room, int local)
 	}
 	const char *mode = m.ranked ? "ranked" : m.dropRules ? "tournament" : IsWar(m) ? "war" : !room.info.saveName.empty() ? "saved" : "normal";
 	const auto build = BuildShortId(BuildSha256());
+	telemetry::Begin(m.ranked ? telemetry::Mode::Ranked : m.dropRules ? telemetry::Mode::Tournament :
+		IsWar(m) ? telemetry::Mode::War : !room.info.saveName.empty() ? telemetry::Mode::Saved : telemetry::Mode::Casual,
+		host == local ? telemetry::Role::Host : telemetry::Role::Guest);
 	LogI("match", "session start id=%lld local=%d host=%d mode=%s turns=%d version=%s build=%s", id, local, host, mode,
 		room.info.coordinatedTurns ? 1 : 0, ModVersionText(), build.empty() ? "unknown" : build.c_str());
 }
@@ -833,7 +838,7 @@ void LeagueMatchPlaying(const LeagueMatchInfo &info)
 	LeagueMatchKind kind = LeagueMatchKind::Normal;
 	int64_t matchId = 0;
 	const bool ranked = LeagueParseRoomTag(info.roomTag, kind, matchId) && kind == LeagueMatchKind::Ranked;
-	if (ranked) RankedGameStarted(matchId);
+	if (ranked) RankedGameStarted(matchId, info.lobby);
 	// By the room's data only: whether the AI plays for a player who drops has to be the same on every computer. A cup game of teams
 	// plays as a ranked 2v2.
 	const bool team = info.team && (ranked || kind == LeagueMatchKind::Tournament);
@@ -1001,6 +1006,8 @@ void LeagueMatchEnded()
 			facts = g_match.facts;
 			factsRead = g_match.factsRead;
 			ready = BuildReport(g_match, report, why);
+			if (ready && report.endedBy == "disconnect")
+				telemetry::Signal(telemetry::Disconnected | (report.durationMs < 1000 ? telemetry::StartFailed : 0u));
 			ResetMatch();
 		}
 	}

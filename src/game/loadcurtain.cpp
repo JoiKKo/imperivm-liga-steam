@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
+#include "core/telemetry.h"
 #include <windows.h>
 
 #include <atomic>
@@ -118,7 +119,11 @@ bool LoadCurtainUp()
 
 void LoadCurtainLift(const char *why)
 {
-	if (g_up.exchange(false)) LogI("render", "loading curtain: lifted after %lu ms (%s)", GetTickCount() - g_since, why);
+	if (g_up.exchange(false)) {
+		const auto elapsed = GetTickCount() - g_since;
+		telemetry::Timing(elapsed, 0, 0, 0);
+		LogI("render", "loading curtain: lifted after %lu ms (%s)", elapsed, why);
+	}
 }
 
 void LoadCurtainOnMatchView(void (*callback)())

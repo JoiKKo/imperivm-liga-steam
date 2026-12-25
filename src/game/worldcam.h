@@ -71,7 +71,7 @@ WorldCamSample WorldCamAt(int64_t now);
 float WorldCamTarget();
 bool WorldCamSettled(int64_t now);
 void WorldCamStop();
-// The centre, in projected pixels, and the z the camera goes to, in thousandths; false while it is off. This, and not the game's view
+// The centre in projected pixels and the zoom in thousandths (current for Follow, target for Local). False while off. This, and not the game's view
 // (which follows the cursor when the camera is far), is where the player looks.
 bool WorldCamView(int64_t now, int &x, int &y, int &zoom, WorldCamScale scale = WorldCamScale::Local);
 // What the map view shows, inclusive. False while the camera is off.

@@ -136,7 +136,7 @@ bool WorldZoomItemPoint(int sx, int sy, int point[2]);
 bool WorldZoomFootprint(int rect[4]);
 // Game thread: follow a player's projected centre and zoom in thousandths (0: native ground view, 1: fit the whole map).
 // False while the camera is off or locked.
-bool WorldZoomFollowView(int x, int y, int zoom);
+bool WorldZoomFollowView(int x, int y, int zoom, bool newView);
 // Game thread: the big map was asked for; true when the camera took it (it goes out to the whole map).
 bool WorldZoomTakeBigMap();
 // Game thread: a step of the game's scroll is running; SetViewRect asks whether to take its rectangle (true: the camera pans by it and

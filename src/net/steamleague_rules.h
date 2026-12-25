@@ -23,6 +23,7 @@ ConquestChoice ConquestItem(const std::vector<std::string> &items, const std::ve
 LeagueSeason Season();
 LeagueMatchTicket Ticket(const SteamQueueView &q, const std::string &own, const std::string &content);
 LeagueRankedResult Score(const LeagueMatchTicket &t, const LeagueReport &r, const std::string &own);
+LeagueRankedResult RatingChange(int gloryBefore, int gloryAfter);
 Json SaveTicket(const LeagueMatchTicket &t);
 LeagueMatchTicket RestoreTicket(const Json &j, const std::string &own, const std::string &content);
 Json HistoryEntry(const LeagueMatchTicket &t, const LeagueReport &r, const std::string &own, int64_t at);

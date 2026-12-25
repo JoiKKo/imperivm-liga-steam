@@ -3,6 +3,8 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
 #include "net/turnsession.h"
+#include "core/telemetry.h"
+#include <chrono>
 
 #include <array>
 #include <cstdint>
@@ -14,6 +16,7 @@ namespace {
 using namespace turns;
 
 constexpr unsigned kFirst = 20;
+std::vector<std::string> frames;
 
 Room Seats(unsigned local, unsigned count = 2)
 {
@@ -67,6 +70,7 @@ struct Delivery {
 
 void AllToAll(unsigned count, unsigned slow, unsigned slowLink, unsigned owner, unsigned expectedCoordinator)
 {
+	telemetry::Begin(telemetry::Mode::Ranked, telemetry::Role::Host);
 	// A virtual clock drives the same Session and encoded messages on each peer.
 	// Each direction costs 15 ms, except links to the slow player.
 	const auto delay = [&](unsigned i, unsigned j) { return i == slow || j == slow ? slowLink : 15u; };
@@ -100,6 +104,7 @@ void AllToAll(unsigned count, unsigned slow, unsigned slowLink, unsigned owner, 
 			if (consumed[i] < total && peer.Next(now, frame)) {
 				const unsigned n = consumed[i]++;
 				CHECK_EQ(frame.tick, kFirst + n);
+				frames.push_back(std::to_string(i) + "/" + std::to_string(frame.tick));
 				if (!n) CHECK(frame.inputs.empty());
 				else CHECK_EQ(now - previous[i], kStepMs);
 				previous[i] = now;
@@ -108,10 +113,12 @@ void AllToAll(unsigned count, unsigned slow, unsigned slowLink, unsigned owner, 
 				for (const Input &b : frame.inputs) {
 					CHECK_EQ(b.sequence, b.seat == slow ? n - late : n);
 					CHECK_EQ(b.packet, Batch(b.seat, b.sequence).packet);
+					frames.push_back(b.packet);
 					CHECK_EQ(b.commands, 2u);
 					if (b.seat == i) ++own[i];
 				}
 				CHECK(peer.Record(State(frame.tick, i)));
+				if (!i && !(n % 8)) telemetry::Timing(0, 0, slowLink / 2, 60);
 				if (n < batches) CHECK(peer.Submit(Batch(i, n + 1), now));
 			}
 			if (!peer.Error().empty()) {
@@ -146,6 +153,7 @@ void AllToAll(unsigned count, unsigned slow, unsigned slowLink, unsigned owner, 
 		}
 	}
 	CHECK(transit.empty());
+	telemetry::End();
 	for (unsigned i = 0; i < count; ++i) {
 		CHECK_EQ(peers[i].Coordinator(), expectedCoordinator);
 		const char *reason = count == 2 ? "fewer than three players" :
@@ -570,6 +578,140 @@ bool RemoteState(Session &s, unsigned count, unsigned seat, const SyncSnapshot &
 	return s.Receive(p.roster[seat], Encode(p), now);
 }
 
+void ReportedSplit8069(bool replaySplit, bool brokenLink)
+{
+	// Eight unique reports in arrival order. Discarding duplicate replies leaves three branches (1, 4, 3).
+	constexpr unsigned branch[kSeats] = {0, 1, 2, 1, 2, 1, 2, 1};
+	constexpr unsigned delay[2][kSeats] = {{4, 4, 6, 5, 5, 4, 3, 8}, {5, 5, 6, 5, 5, 4, 5, 4}};
+	constexpr SyncSnapshot before{8068, {0x1a8d054f, 0x06d660df, 0, 0, 0, 0xe7411520, 0x81119cc4, 0}, 120, 0, 0xff, 1400, 1344682};
+	constexpr SyncSnapshot after[] = {
+		{8069, {0x5c968415, 0x3dc400d9, 0, 0, 0, 0x9d045d80, 0x05db9cd0, 0}, 120, 0, 0xff, 1400, 1344850},
+		{8069, {0x5c830415, 0x098400d9, 0, 0, 0, 0x9d045d80, 0x05db9cd0, 0}, 120, 0, 0xff, 1400, 1344850},
+		{8069, {0x451d05f6, 0x9e249b49, 0, 0, 0, 0x9d045d80, 0x05db9cd0, 0}, 120, 0, 0xff, 1400, 1344850},
+	};
+	for (unsigned local = 0; local < kSeats; ++local) {
+		Session s;
+		Ready(s, local, kSeats, 8068);
+		telemetry::Begin(telemetry::Mode::Casual, telemetry::Role::Guest);
+		const bool missing = brokenLink && (local == 1 || local == 7);
+		for (unsigned n = 0; n < 2; ++n) {
+			const unsigned now = (n + 1) * kStepMs;
+			const bool split = n && replaySplit;
+			const auto snapshot = [&](unsigned seat) {
+				auto state = n ? after[split ? branch[seat] : 0] : before;
+				state.delay = delay[n][seat];
+				return state;
+			};
+			if (local) {
+				auto turn = Message(Kind::Frame, 0, kSeats);
+				turn.frame.tick = 8068 + n;
+				CHECK(s.Receive(turn.roster[0], Encode(turn), now));
+			}
+			Frame frame;
+			CHECK(s.Next(now, frame));
+			CHECK_EQ(frame.tick, 8068 + n);
+			CHECK(s.Record(snapshot(local)));
+			s.TakeOutput();
+			// Some matching votes arrive first. On the second route drop only direct copies between guests 1 and 7.
+			constexpr unsigned offsets[] = {2, 4, 6, 1, 3, 5, 7};
+			unsigned received = 1;
+			for (unsigned hop = 1; hop < kSeats; ++hop) {
+				const unsigned seat = (local + (brokenLink ? kSeats - hop : offsets[hop - 1])) % kSeats;
+				if (missing && (seat == 1 || seat == 7)) continue;
+				const bool mismatch = split && branch[local] != branch[seat];
+				++received;
+				CHECK_EQ(RemoteState(s, kSeats, seat, snapshot(seat), 0, now + hop), !mismatch);
+				if (mismatch) break;
+			}
+			CHECK_EQ(s.Checked(), missing ? 0u : (split ? 1u : n + 1));
+			CHECK_EQ(s.StateMismatch(), split);
+			CHECK_EQ(s.Desynced(), 0u);
+			const auto wires = s.TakeOutput();
+			if (!split) {
+				CHECK(s.Error().empty() && wires.empty());
+				continue;
+			}
+			CHECK_EQ(s.AbortTick(), 8069u);
+			telemetry::Failure(s.AbortTick(), 0, {before, snapshot(local)}, false);
+			telemetry::End();
+			telemetry::Report observation;
+			CHECK_EQ(telemetry::TakeForTest(observation), telemetry::enabled.load());
+			if (telemetry::enabled) {
+				CHECK_EQ(observation.tick, 8069u);
+				CHECK_EQ(observation.samples, 2u);
+				CHECK_EQ(observation.trail[0].counters[0], snapshot(local).counters[0]);
+			}
+			const auto &evidence = s.ComparedStates();
+			unsigned lines = 0;
+			for (char ch : evidence) if (ch == '\n') ++lines;
+			CHECK_EQ(lines, received);
+			CHECK_EQ(s.AbortOrigin(), local);
+			CHECK(s.Error().find("state mismatch on tick 8069 in slots, threads (seats ") == 0);
+			CHECK_EQ(wires.size(), 1u);
+			if (wires.empty()) return;
+			Packet abort;
+			CHECK(Decode(wires.front(), abort));
+			CHECK(abort.kind == Kind::Abort);
+			CHECK_EQ(abort.abort.tick, 8069u);
+			CHECK_EQ(abort.abort.reason, s.Error());
+			CHECK(!s.Next(3 * kStepMs, frame));
+		}
+	}
+}
+
+void GuestStateRetirement()
+{
+	constexpr unsigned capacity = kWindow + kInputCredit, lost = 1u << 2;
+	constexpr unsigned boundary = kFirst + 2, next = boundary + capacity;
+	const auto fill = [=](Session &guest, unsigned hostSamples) {
+		Ready(guest, 1, 4);
+		auto turn = Message(Kind::Frame, 0, 4);
+		for (unsigned tick = kFirst; tick < next; ++tick) {
+			turn.frame.tick = tick;
+			CHECK(guest.Receive(turn.roster[0], Encode(turn), tick));
+			if (tick < kFirst + hostSamples) CHECK(RemoteState(guest, 4, 0, State(tick, 0), lost, tick));
+			Frame f;
+			CHECK(guest.Next(tick, f));
+			if (!guest.Record(State(tick, 1), lost)) return tick;
+		}
+		return next;
+	};
+	Session guest;
+	// Frames alone, or a coordinator still inside the exclusion window, cannot retire a sample.
+	for (unsigned samples : {0u, kWindow}) {
+		CHECK_EQ(fill(guest, samples), kFirst + capacity);
+		CHECK_EQ(guest.Error(), std::string("unconfirmed states"));
+	}
+	CHECK_EQ(fill(guest, capacity + 2), next);
+	CHECK_EQ(guest.Checked(), 0u);
+	auto gap = guest;
+	CHECK(!RemoteState(gap, 4, 2, State(kFirst + 1, 2), lost, next));
+	CHECK_EQ(gap.Error(), std::string("state sequence"));
+	CHECK(RemoteState(guest, 4, 2, State(kFirst, 2), lost, next));
+	auto replay = guest;
+	CHECK(!RemoteState(replay, 4, 2, State(kFirst, 2), lost, next));
+	CHECK_EQ(replay.Error(), std::string("state sequence"));
+
+	// Seat 2 disagrees on the oldest retained tick. Seat 3 still owes its previous defeat vote.
+	CHECK(RemoteState(guest, 4, 2, State(boundary - 1, 2), lost, next));
+	auto split = State(boundary, 2);
+	++split.clock;
+	CHECK(RemoteState(guest, 4, 2, split, lost, next));
+	CHECK_EQ(guest.Desynced(), 0u);
+	auto full = guest;
+	CHECK(!RemoteState(full, 4, 0, State(next, 0), lost, next));
+	CHECK_EQ(full.Error(), std::string("unconfirmed states"));
+	CHECK(RemoteState(guest, 4, 3, State(kFirst, 3), lost, next));
+	for (unsigned previous : {0u, lost}) {
+		auto vote = guest;
+		CHECK(RemoteState(vote, 4, 3, State(boundary - 1, 3), previous, next));
+		CHECK_EQ(RemoteState(vote, 4, 3, State(boundary, 3), lost, next), previous == lost);
+		CHECK_EQ(vote.Desynced(), previous);
+		CHECK_EQ(vote.StateMismatch(), previous == 0);
+		CHECK_EQ(previous ? vote.DesyncTick() : vote.AbortTick(), boundary);
+	}
+}
+
 void RemoteSplitBeforeRecord()
 {
 	// Reported mask and counters. The missing third report is modelled
@@ -807,15 +949,27 @@ void MissingMessagesAndBounds()
 }
 }
 
-int main()
+int main(int argc, char **argv)
 {
-	AllToAll(2, 1, 15, 0, 0);
-	AllToAll(2, 1, 250, 0, 0);
-	AllToAll(4, 3, 15, 2, 2);
-	AllToAll(4, 3, 250, 0, 0);
-	AllToAll(4, 0, 250, 0, 1);
-	AllToAll(8, 0, 250, 0, 1);
-	AllToAll(8, 7, 250, 7, 0);
+	const bool reverse = argc == 2 && std::string(argv[1]) == "--reverse";
+	std::vector<std::string> reference;
+	for (bool sharing : {reverse, !reverse}) {
+		frames.clear();
+		telemetry::Configure(sharing);
+		auto start = std::chrono::steady_clock::now();
+		AllToAll(2, 1, 15, 0, 0);
+		AllToAll(2, 1, 250, 0, 0);
+		AllToAll(4, 3, 15, 2, 2);
+		AllToAll(4, 3, 250, 0, 0);
+		AllToAll(4, 0, 250, 0, 1);
+		AllToAll(8, 0, 250, 0, 1);
+		AllToAll(8, 7, 250, 7, 0);
+		auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+		std::printf("AllToAll enabled=%d us=%lld items=%u\n", sharing, static_cast<long long>(us.count()), static_cast<unsigned>(frames.size()));
+		if (reference.empty()) reference = frames;
+		else CHECK(reference == frames);
+	}
+	telemetry::Configure(false);
 	HandshakeAndScope();
 	FirstFrameAndAuthority();
 	ElectionAgreement();
@@ -826,6 +980,16 @@ int main()
 	DivergenceAndAbort();
 	MismatchAfterDeparture();
 	LastOpponentDesync();
+	for (bool sharing : {false, true}) {
+		telemetry::Configure(sharing);
+		telemetry::Clear();
+		for (bool brokenLink : {false, true}) {
+			ReportedSplit8069(false, brokenLink);
+			ReportedSplit8069(true, brokenLink);
+		}
+	}
+	telemetry::Configure(false);
+	GuestStateRetirement();
 	RemoteSplitBeforeRecord();
 	LateDefeatVote(false);
 	LateDefeatVote(true);

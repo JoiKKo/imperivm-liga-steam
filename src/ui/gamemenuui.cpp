@@ -20,7 +20,6 @@
 #include "game/enddetails.h"
 #include "game/profiles.h"
 #include "game/settlementstats.h"
-#include "mods/modvars.h"
 #include "net/spectator.h"
 #include "net/warmedia.h"
 #include "ui/clans.h"
@@ -219,7 +218,7 @@ void ReadEndSummary(View &v)
 	StatSample samples[kStatMaxPlayers];
 	StatsHealth health[kStatMaxPlayers];
 	bool recorded[kStatMaxPlayers] = {};
-	if (!GameStatsReadAll(samples, recorded, health)) return;
+	if (!GameStatsReadSummary(samples, recorded, health)) return;
 	v.end.title = EndGameTitle();
 	if (v.end.title.empty()) v.end.title = Tr("Summary");
 	const MatchSeatIds seats = ReadMatchSeats();
@@ -238,11 +237,6 @@ void ReadEndSummary(View &v)
 		if (r.recorded) {
 			r.sample = samples[i];
 			r.health = health[i];
-			const std::string n = std::to_string(i + 1);
-			if (ModVarsHas("EEE_kills" + n) && ModVarsHas("EEE_deaths" + n)) {
-				r.sample.values[kStatKilled] = std::max(0, ModVarsGet("EEE_kills" + n));
-				r.sample.values[kStatLost] = std::max(0, ModVarsGet("EEE_deaths" + n));
-			}
 		}
 		r.settlements = GameSettlementsTaken(i);
 		GameRecordFacts facts;

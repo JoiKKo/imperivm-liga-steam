@@ -1101,7 +1101,8 @@ void PaintSummary(Painter &p, const State &st, int cardX, int cardY, int cardW, 
 		if (ly + cellH - 2 > bottom) break;
 		const std::string v = valueOf(l);
 		p.Font(4);
-		p.TextCaps(lx, ly, colW, 18, l.label, pal::caption, line, 2);
+		const int spacing = p.CapsWidth(l.label, 2) <= colW ? 2 : (p.CapsWidth(l.label, 1) <= colW ? 1 : 0);
+		p.TextCaps(lx, ly, colW, 18, l.label, pal::caption, line, spacing);
 		p.Font(0);
 		p.Text(lx, ly + 20, colW, 26, v.empty() ? std::string("—") : v, pal::text, line);
 		shown++;

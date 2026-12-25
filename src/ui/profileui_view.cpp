@@ -1142,7 +1142,8 @@ void PaintEvolution(Painter &p, const View &v, const Card &c, const Box &b, Tip 
 		tip.lines.push_back({DateText(g) + "  \xC2\xB7  " + Tr(ResultText(r)), ResultColor(r) == kAbandonedColor ? pal::textDim : Mix(ResultColor(r), RGB(255, 255, 255), 0.35f)});
 		tip.lines.push_back({CivText(g) + " \xC2\xB7 " + ModeText(g), pal::text});
 		tip.lines.push_back({Tr(kMetricLong[metric]) + ": " + MetricText(metric, values[n - 1 - hovered]), pal::text});
-		tip.lines.push_back({TrFmt("Kills %s \xC2\xB7 Losses %s", {Grouped(g.kills), Grouped(g.losses)}) + " \xC2\xB7 " + Duration(g.durationMs), pal::textDim});
+		tip.lines.push_back({TrFmt("Kills %s \xC2\xB7 Losses %s", {Grouped(MatchKillsOf(facts[game])), Grouped(MatchDeathsOf(facts[game]))}) +
+			" \xC2\xB7 " + Duration(g.durationMs), pal::textDim});
 		tip.x = x0 + static_cast<int>(hovered * slot + slot) + 10;
 		tip.y = plotTop;
 	}
@@ -1201,9 +1202,9 @@ std::vector<DetailCell> DetailCells(const GameRow &g, const std::vector<MatchFac
 		return cells;
 	}
 	cells.push_back({Tr("Units produced"), Grouped(g.produced)});
-	cells.push_back({Tr("Kills"), Grouped(g.kills)});
+	cells.push_back({Tr("Kills"), Grouped(MatchKillsOf(f))});
 	trend(kMetricKills, true, cells.back());
-	cells.push_back({Tr("Losses"), Grouped(g.losses)});
+	cells.push_back({Tr("Losses"), Grouped(MatchDeathsOf(f))});
 	trend(kMetricLosses, false, cells.back());
 	cells.push_back({Tr(narrow ? "K/L ratio" : "Kills per loss"), OneDecimal(MatchMetricValue(f, kMetricKillsPerLoss))});
 	trend(kMetricKillsPerLoss, true, cells.back());
@@ -1323,7 +1324,7 @@ void PaintHistory(Painter &p, const View &v, const Card &c, const Box &b, Tip &t
 			p.Fill(x0, y, w, 1, kRule);
 		}
 		const bool known = !g.civ.empty();
-		const std::string kl = Grouped(g.kills), losses = " / " + Grouped(g.losses);
+		const std::string kl = Grouped(MatchKillsOf(facts[game])), losses = " / " + Grouped(MatchDeathsOf(facts[game]));
 		p.Font(3);
 		const int lossesW = RawWidth(p, losses);
 		if (gm.wide) {

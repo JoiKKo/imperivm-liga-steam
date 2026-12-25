@@ -964,6 +964,7 @@ std::string VsTrim(const std::string &s)
 
 bool PatchScriptText(std::string &data, const std::string &patch, std::vector<std::string> &errors, bool versionedBuiltin)
 {
+	const size_t previousErrors = errors.size();
 	struct Op {
 		std::string kind, anchor;
 		std::vector<std::string> body;
@@ -1057,7 +1058,8 @@ bool PatchScriptText(std::string &data, const std::string &patch, std::vector<st
 		}
 		applied++;
 	}
-	if (!applied) return false;
+	// Built-in operations can open and close a block at different anchors.
+	if (!applied || (versionedBuiltin && errors.size() != previousErrors)) return false;
 	std::string out;
 	for (size_t i = 0; i < lines.size(); i++) {
 		out += lines[i];

@@ -43,6 +43,24 @@ static void CameraPlayback()
 	CHECK(CameraAt(views, 2000, x, y, z) && x == 450 && y == 450 && z == 0);
 	StoreCamera(views, {5000, 900, 600, 0, 1000}, 4);
 	CHECK(CameraAt(views, 4900, x, y, z) && x == 450 && y == 450 && z == 0);
+	// A hero jump is a cut even when neither side opens the overview.
+	StoreCamera(views, {5250, 12000, 6400, 0, 1000}, 4);
+	CHECK(views.size() == 4 && views.front().clock == 1500);
+	CHECK(CameraAt(views, 5249, x, y, z) && x == 900 && y == 600);
+	CHECK(CameraAt(views, 5250, x, y, z) && x == 12000 && y == 6400);
+	StoreCamera(views, {100, 1, 2, 0, 1000}, 4);
+	CHECK(views.size() == 4 && views.front().clock == 1500);
+	StoreCamera(views, {5100, 950, 650, 0, 1000}, 4);
+	CHECK(CameraAt(views, 5050, x, y, z) && x == 925 && y == 625);
+	CHECK(CameraAt(views, 5249, x, y, z) && x == 950 && y == 650);
+	CHECK(CameraJump(100, 100, 2000, 100, 600, 2000));
+	CHECK(!CameraJump(100, 100, 500, 1400, 600, 500));
+	CHECK(!CameraDue(64, 100, 100, 1000, 8000, 4000, 1000));
+	CHECK(CameraDue(65, 100, 100, 1000, 8000, 4000, 1000));
+	CHECK(CameraDue(65, 100, 100, 1000, 100, 100, kWorldCamOverviewZoom));
+	CHECK(!CameraDue(200, 100, 100, 1000, 200, 100, 1000));
+	CHECK(CameraDue(250, 100, 100, 1000, 200, 100, 1000));
+	CHECK(CameraDue(3000, 100, 100, 1000, 100, 100, 1000));
 }
 
 int main()

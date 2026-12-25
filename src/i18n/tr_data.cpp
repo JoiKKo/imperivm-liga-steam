@@ -6,6 +6,18 @@ struct TrRow {
 };
 
 extern const TrRow kTrRows[] = {
+	{"Keep enabled", "Mantener activo", "Mantieni attiva"},
+	{"Diagnostics are on by default. After play, Liga Steam sends timing, errors and sync counters to Supabase, without names or chat. Reports are kept for 30 days and totals for 90. You can change this in Options > System. Later skips this session.", "El diagnóstico está activo por defecto. Tras la partida, Liga Steam envía tiempos, errores y datos de sincronización a Supabase, sin nombres ni chat. Los informes se guardan 30 días y los totales 90. Puedes cambiarlo en Opciones > Sistema. «Más tarde» omite esta sesión.", "La diagnostica è attiva per impostazione predefinita. A fine partita Liga Steam invia tempi, errori e dati di sincronia a Supabase, senza nomi né chat. I rapporti si conservano per 30 giorni e i totali per 90. Puoi cambiare la scelta in Opzioni > Sistema. «Più tardi» salta questa sessione."},
+	{"Could not save your diagnostics setting. It applies only to this session.", "No se pudo guardar la opción de diagnóstico. Solo se aplicará a esta sesión.", "Impossibile salvare la scelta sulla diagnostica. Vale solo per questa sessione."},
+	{"Optional diagnostics", "Diagnóstico opcional", "Diagnostica facoltativa"},
+	{"Local test only", "Prueba solo local", "Solo prova locale"},
+	{"Share technical reports", "Compartir informes técnicos", "Condividi rapporti tecnici"},
+	{"Queued reports", "Informes en cola", "Rapporti in coda"},
+	{"Clear", "Vaciar", "Svuota"},
+	{"Diagnostic queue cleared.", "Se ha solicitado el borrado de la cola de diagnóstico.", "È stata richiesta la cancellazione della coda di diagnostica."},
+	{"Local test only. Encrypted summaries expire after 7 days. Turning this off clears them.", "Solo en este equipo. Los resúmenes cifrados caducan a los 7 días. Se borran al desactivar la opción.", "Solo su questo PC. I riepiloghi cifrati scadono dopo 7 giorni. Disattiva per cancellarli."},
+	{"After play, send timing, errors and sync counters to Liga Steam on Supabase for 30 days. No names or chat. Turn off to clear pending reports.", "Al terminar, enviar tiempos, errores y datos de sincronización de Liga Steam a Supabase durante 30 días. Sin nombres ni chat. Desactiva para borrar la cola.", "A fine partita invia tempi, errori e dati di sincronia di Liga Steam a Supabase per 30 giorni. Senza nomi o chat. Disattiva per svuotare la coda."},
+	{"Remove pending diagnostics on this PC.", "Borra los diagnósticos pendientes de este equipo.", "Elimina i rapporti in attesa su questo PC."},
 	{"Players are numbered from 1. Technical seat numbers start at 0.", "Los jugadores se numeran desde el 1. Los puestos del registro técnico empiezan en 0.", "I giocatori sono numerati da 1. I posti nel registro tecnico partono da 0."},
 	{"Occurrences", "Repeticiones", "Ripetizioni"},
 	{"Coordinated turns stopped", "Cancelación de turnos coordinados", "Turni coordinati interrotti"},
@@ -1076,6 +1088,8 @@ extern const TrRow kTrRows[] = {
 	{"There are too many spectators.", "Hay demasiados espectadores.", "Ci sono troppi spettatori."},
 	{"This game cannot be broadcast.", "Esta partida no se puede retransmitir.", "Questa partita non può essere trasmessa."},
 	{"The game arrived incomplete.", "La partida llegó incompleta.", "La partita è arrivata incompleta."},
+	{"The broadcast is out of sync. Unit positions may be incorrect.", "El directo se ha desincronizado. Las unidades pueden aparecer en posiciones incorrectas.", "La diretta ha perso la sincronizzazione. Le unità potrebbero apparire in posizioni errate."},
+	{"Replay paused. Unit positions no longer match the recording. Rewind to an earlier point.", "Repetición en pausa. Las posiciones de las unidades han dejado de coincidir con la grabación. Retrocede a un punto anterior.", "Replay in pausa. Le posizioni delle unità non corrispondono più alla registrazione. Torna a un punto precedente."},
 	{"The received game could not be saved.", "No se pudo guardar la partida recibida.", "Non è stato possibile salvare la partita ricevuta."},
 	{"The game could not load the received game.", "El juego no pudo cargar la partida recibida.", "Il gioco non ha potuto caricare la partita ricevuta."},
 	{"The host has left the game: the broadcast ends", "El anfitrión ha salido de la partida: la retransmisión termina", "L'host ha lasciato la partita: la trasmissione termina"},

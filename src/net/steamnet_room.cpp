@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
+#include "core/telemetry.h"
 #include <windows.h>
 #pragma warning(push)
 #pragma warning(disable : 4996 4828)
@@ -527,6 +528,8 @@ void UpdateRoom()
 		}
 	}
 	VnetSetPeers(myK, peers);
+	const bool warming = myK > 0 && !heldPlaying && !room.info.spectate && !room.contentSync && !g_leave.active;
+	MaintainLobbyLinks(warming ? room.id : 0, peers, warming && GameRoomCountdownLeftMs() >= 0);
 	{
 		std::vector<uint64_t> ids;
 		for (const OnlineMember &m : room.members) ids.push_back(m.id);
@@ -838,10 +841,15 @@ void RoomOnMessage(uint64 peer, uint8_t type, const std::string &text)
 		const int lag = ping > 0 ? (std::min)(ping / 2, 1000) : 0;
 		ms = (std::max)(0, (std::min)(ms, 60000) - lag);
 		LogD("room", "countdown %u from the host: %d ms (ping %d)", seq, ms, ping);
+		char tag[33] = {};
+		sscanf_s(text.c_str(), "%*u %*d %32[0-9a-f]", tag, static_cast<unsigned>(sizeof(tag)));
+		telemetry::Countdown(seq, false, tag);
+		telemetry::Timing(0, 0, ping > 0 ? ping : 0, 0);
 		GameRoomCountdownReceived(seq, ms);
 		UiWakeGameThread();
 	}
 	else if (type == kRmCountdownCancel && sscanf_s(text.c_str(), "%u", &seq) == 1) {
+		telemetry::Cancel(seq);
 		GameRoomCountdownReceived(seq, -1);
 		UiWakeGameThread();
 	}
@@ -855,9 +863,16 @@ bool SteamSendRoomCountdown(unsigned seq, int ms)
 		std::lock_guard<std::mutex> lock(g_lock);
 		if (!g_room.id || !g_room.owner) return false;
 	}
-	char text[32];
-	if (ms >= 0) sprintf_s(text, "%u %d", seq, ms);
-	else sprintf_s(text, "%u", seq);
+	char text[64];
+	if (ms >= 0) {
+		char tag[33] = {};
+		telemetry::Countdown(seq, true, tag);
+		if (!telemetry::Connected()) tag[0] = 0;
+		sprintf_s(text, "%u %d%s%s", seq, ms, *tag ? " " : "", tag);
+	} else {
+		telemetry::Cancel(seq);
+		sprintf_s(text, "%u", seq);
+	}
 	const uint8_t type = ms >= 0 ? kRmCountdown : kRmCountdownCancel;
 	const std::string data = text;
 	Post([type, data] {

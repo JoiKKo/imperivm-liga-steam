@@ -79,6 +79,7 @@ The current API version is 7. `Mod_ApiVersion()` returns it, and a mod can requi
 | `Mod_LogInt(str texto, int valor)` | Writes `script: texto: valor`. |
 | `Mod_IsActive(str id)` : `bool` | Is the mod with that `id` (the one in its `mod.json`) active in the profile? |
 | `Mod_ApiVersion()` : `int` | The API version. |
+| `Mod_CaveRules()` : `int` | Cave entry rules for this match or replay. 1 sends the army first, 2 sends the hero first, and 3 uses the direct approach. Available in builds with replay cave rule support. |
 | `Mod_SetInt(str nombre, int valor)` | Stores a variable (API 2). |
 | `Mod_GetInt(str nombre)` : `int` | Reads a variable; 0 if it doesn't exist (API 2). |
 | `Mod_AddInt(str nombre, int suma)` : `int` | Adds to a variable and returns the new value (API 2). |
@@ -120,9 +121,10 @@ The game's own count of kills and losses can miss some deaths. If your scripts k
 | `EEE_deaths<n>` | Units player `n` lost. |
 
 - `n` is the player's number as `Mod_PlayerCiv` takes it: `EEE_kills1`, `EEE_deaths1` for the first player. The names are case-sensitive.
-- Set them with `Mod_SetInt` or `Mod_AddInt`. Only mod variables are read, not variables declared in a script.
-- Both must exist for a player, or the game's own count is used.
-- They're read once, when the local player wins or loses the game. A game that's quit before that keeps the game's count.
+- Set both with `Mod_SetInt` or `Mod_AddInt`. If either is missing, the game keeps its own count.
+- The local graphs sample them during play. The final summaries and MVP use the current pair. The profile records them when the local player wins or loses. Quitting earlier leaves the profile with the game's counts.
+- Competitive modes follow IRResumen 63. They read the player's `EEE_TotUnitsKilled` and `EEE_TotUnitsDeath` from the game script environment. If both are zero or unreadable, both native counts stand. If the mode is unknown, a nonzero Community Mod pair takes precedence over the mod variables.
+- League reports continue to use the native records.
 
 ## Multiplayer
 

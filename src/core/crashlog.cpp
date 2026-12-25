@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+#include "core/telemetry.h"
 #include <windows.h>
 
 #include <atomic>
@@ -98,6 +99,7 @@ LONG CALLBACK Handler(EXCEPTION_POINTERS *ep)
 	const CONTEXT *c = ep->ContextRecord;
 	char where[160] = "?";
 	DescribeAddress(c->Eip, where, sizeof(where));
+	telemetry::Crash(code, where);
 	const ULONG_PTR *info = ep->ExceptionRecord->ExceptionInformation;
 	LogF("crash", "CRASH %08lx at %08lx (%s)%s%08lx; thread %lu", code, static_cast<unsigned long>(c->Eip), where,
 		code == EXCEPTION_ACCESS_VIOLATION ? (info[0] == 1 ? ", writing to " : info[0] == 8 ? ", executing " : ", reading ") : ", data",
@@ -158,6 +160,7 @@ DWORD WINAPI Watchdog(void *)
 			char where[160] = "?";
 			DescribeAddress(c.Eip, where, sizeof(where));
 			g_crashLogQuiet++;
+			telemetry::Signal(telemetry::Hang);
 			LogE("crash", "HANG: the main thread has not responded for a few seconds; it is at %08lx (%s)", static_cast<unsigned long>(c.Eip), where);
 			LogContext("HANG", &c, kLogError, g_hangStack, words);
 			g_crashLogQuiet--;

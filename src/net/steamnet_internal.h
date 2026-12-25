@@ -158,6 +158,7 @@ NetPeerStat NetStatOf(uint64 peer);
 std::string RouteInfo(uint64 peer);
 void LogRouteChange(uint64 peer, const std::string &name, const std::string &route);
 void LogSilence(uint64 peer, const std::string &name, bool playing);
+void MaintainLobbyLinks(uint64 lobby, const std::vector<std::pair<uint64_t, int>> &peers, bool countdown);
 extern uint64 g_lobby;
 extern std::atomic<long long> g_startedAt;
 extern std::atomic<long long> g_startedAtMs;

@@ -14,6 +14,7 @@
 #include "game/specials.h"
 #include "game/gamehook.h"
 #include "hooks/armygate.h"
+#include "hooks/gamestate.h"
 
 #include <mutex>
 #include <set>
@@ -290,6 +291,12 @@ int __cdecl Mod_GateParts(int *pSP)
 	return 0;
 }
 
+int __cdecl Mod_CaveRules(int *pSP)
+{
+	PushInt(pSP, static_cast<int>(GameCaveRules()));
+	return 0;
+}
+
 struct Native {
 	NativeFn fn;
 	const char *name;
@@ -315,6 +322,7 @@ const Native kNatives[] = {
 	{Mod_CanExecCmd, "Mod_CanExecCmd", "bool, Obj obj, str command"},
 	{Mod_OffersCmd, "Mod_OffersCmd", "bool, Obj obj, str command"},
 	{Mod_GateParts, "Mod_GateParts", "bool, Obj unit, Obj hero"},
+	{Mod_CaveRules, "Mod_CaveRules", "int"},
 };
 
 int __cdecl RegisterModNatives(void *engine)

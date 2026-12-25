@@ -11,8 +11,51 @@
 
 using namespace transportstart;
 
+namespace {
+void StartupPause()
+{
+	StartupRejoin start;
+	constexpr uint64_t time = 0xfffffff0ull;
+	CHECK(!start.Active(time, 0, 0, true, false, 0));
+	start.started = time;
+	start.lobby = 71;
+	start.owner = 11;
+	start.membership = 4;
+	start.members = {{11, {}, 1}, {12, {}, 2}, {13, {}, 3}};
+	start.seats.number[1] = 3;
+	start.seats.number[2] = 2;
+	const auto waiting = [&](unsigned elapsed, unsigned tick) {
+		return start.Active(time + elapsed, 71, 4, true, false, tick) && start.Connected(12, 2, 2, 0, 6);
+	};
+	// Elapsed times of the three requests relative to transport construction in the startup report.
+	for (unsigned elapsed : {12242u, 15522u, 18082u}) CHECK(waiting(elapsed, 0));
+	CHECK(waiting(29999, 19));
+	CHECK(!waiting(30000, 0));
+	CHECK(!waiting(34000, 1));
+	CHECK(!waiting(2000, 20));
+	CHECK(!waiting(2000, 8069));
+	CHECK(!start.Active(time - 1, 71, 4, true, false, 1));
+	CHECK(!start.Active(time, 71, 4, false, false, 1));
+	CHECK(!start.Active(time, 71, 4, true, true, 1));
+	CHECK(!start.Active(time, 72, 4, true, false, 1));
+	CHECK(!start.Active(time, 71, 5, true, false, 1));
+	CHECK(!start.Connected(12, 2, 2, 0, 2));
+	CHECK(!start.Connected(12, 2, 2, 2, 6));
+	CHECK(!start.Connected(12, 2, 2, -1, 6));
+	CHECK(!start.Connected(12, 2, -1, 0, 6));
+	CHECK(!start.Connected(12, 2, 8, 0, 6));
+	CHECK(!start.Connected(12, 2, 1, 0, 6));
+	CHECK(!start.Connected(12, 3, 1, 0, 6));
+	CHECK(!start.Connected(11, 2, 2, 0, 6));
+	CHECK(!start.Connected(14, 2, 2, 0, 6));
+	start.members.push_back({14, {}, 2});
+	CHECK(!waiting(1000, 1));
+}
+}
+
 int main()
 {
+	StartupPause();
 	std::array<int32_t, 0x404 / 4> transport;
 	transport.fill(-1);
 	SetRequest(transport.data(), {});

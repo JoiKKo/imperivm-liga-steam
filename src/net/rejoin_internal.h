@@ -323,6 +323,7 @@ void ReloadTick();
 void ReloadCancel(const std::string &why, bool tellHost);
 void ReloadDrop();
 void HostCancel(const std::string &why);
+void StartRejoinWindow();
 void HostOnRequest(uint64_t peer, int number);
 void HostTick();
 void ApplyGo(int slot);
@@ -398,11 +399,10 @@ void __stdcall HookDesync(unsigned tick, unsigned hash, unsigned compared);
 // thread (the game's own desync box stops the game thread).
 bool InstallDesyncSnapshots();
 void DesyncSnapshotsReset();
-void SaveTurnDesync(int tick, const std::string &context, const std::string &compared);
+void SaveTurnDesync(int tick, const std::string &context, const std::string &compared, unsigned generation, bool isolated);
 void DesyncReport(unsigned tick, unsigned hash, unsigned compared);
 void DesyncOnPeerMessage(uint64_t peer, const std::string &data);
-// While a shared timer of a local object (handle 40000 or more) runs: its handle and class, for the checks of what it touches.
-bool LocalTimerRunning(uint16_t &handle, uint32_t &vtable);
+// Track shared state touched by timers with local or unassigned handles.
 void NoteLocalTimerTouch(const char *what, void *from);
 void __fastcall HookMsgExecute(void *cmd);
 typedef void(__fastcall *SetPosition_t)(void *self, void *edx, uint32_t *pt, int a, int b);

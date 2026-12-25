@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+#include "core/telemetry.h"
+#include "core/telemetry_target.h"
 #include "ui/optionsui_view.h"
 
 #include <algorithm>
@@ -192,6 +194,9 @@ const char *TipOf(const Row &r)
 	case kUpdates: return "What the mod does when a new version comes out.";
 	case kCheckUpdates: return "Looks right now for a newer version of the mod.";
 	case kLogLevel: return "How much the mod writes down of what happens. The detailed one helps to find a problem; the normal one is enough to play.";
+	case kTelemetry: return sizeof(telemetry::kProject) == 1 ? "Local test only. Encrypted summaries expire after 7 days. Turning this off clears them." :
+		"After play, send timing, errors and sync counters to Liga Steam on Supabase for 30 days. No names or chat. Turn off to clear pending reports.";
+	case kPurge: return "Remove pending diagnostics on this PC.";
 	case kOpenLogs: return "Opens the folder with the files where the mod writes down what happens.";
 	case kCreateReport: return "Read 00-summary.txt in the ZIP to find the last recorded incidents. Reports stay on your PC.";
 	default: return "";
@@ -600,6 +605,10 @@ Page SystemPage(const Values &v)
 	page.cards.push_back(updates);
 	page.cards.push_back({"If something fails", {Combo(v, "Log detail", kLogLevel), ActionRow("Logs folder", kOpenLogs, "Open folder"),
 		ActionRow("Problem report", kCreateReport, "Create")}});
+	Row purge = ActionRow("Queued reports", kPurge, "Clear");
+	const auto count = v.texts.find(kPurge);
+	if (count != v.texts.end()) purge.hint = count->second;
+	page.cards.push_back({"Optional diagnostics", {Toggle(v, sizeof(telemetry::kProject) == 1 ? "Local test only" : "Share technical reports", kTelemetry), purge}});
 	return page;
 }
 

@@ -5,14 +5,18 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <ctime>
 
+#include "addr/engine.h"
 #include "addr/state.h"
 #include "addr/world.h"
 #include "core/log.h"
 #include "game/allycolors.h"
+#include "game/combatstats.h"
+#include "game/enddetails.h"
 #include "game/endstats.h"
 #include "game/gamehook.h"
 #include "game/gamelayout.h"
@@ -295,8 +299,41 @@ bool ReadSample(const char *game, int index, uint32_t clock, RawPlayer &raw, Sta
 	return true;
 }
 
+bool ReadCommunityCombat(const char *game, int index, int &kills, int &deaths)
+{
+	using EnvGetInt = long(__fastcall *)(void *, void *, const char *);
+	__try {
+		void *env = *reinterpret_cast<void **>(addr::kScriptEnvironment);
+		if (!env) return false;
+		// CVXGame's namespace for absolute EnvReadInt keys.
+		const char *root = game + 0x60;
+		const unsigned size = layout::StringSize(root);
+		if (size > Field<unsigned>(root, layout::kStringCapacity)) return false;
+		const int id = Field<int>(layout::PlayerAt(game, index), layout::kPlayerId);
+		return combatstats::ReadPair(layout::StringChars(root), size, id, [env](const char *key) {
+			return static_cast<int>(reinterpret_cast<EnvGetInt>(addr::kEnvGetInt)(env, nullptr, key));
+		}, kills, deaths);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+bool ReadCombat(const char *game, int index, combatstats::Mode mode, int &kills, int &deaths)
+{
+	if (mode != combatstats::Mode::Other && ReadCommunityCombat(game, index, kills, deaths)) return true;
+	if (mode == combatstats::Mode::Competitive) return false;
+	// Other mods may explicitly publish their own pair through the SDK.
+	const std::string n = std::to_string(index + 1);
+	if (!ModVarsHas("EEE_kills" + n) || !ModVarsHas("EEE_deaths" + n)) return false;
+	kills = (std::max)(0, ModVarsGet("EEE_kills" + n));
+	deaths = (std::max)(0, ModVarsGet("EEE_deaths" + n));
+	return true;
+}
+
 void Sample(const char *game, uint32_t clock)
 {
+	const auto mode = combatstats::Classify(EndGameModeKey());
 	bool active[kStatMaxPlayers] = {};
 	for (int index = 0; index < kStatMaxPlayers; index++) {
 		RawPlayer raw;
@@ -304,6 +341,7 @@ void Sample(const char *game, uint32_t clock)
 		if (!ReadPlayer(game, index, raw) || !raw.active) continue;
 		active[index] = true;
 		if (!ReadSample(game, index, clock, raw, s)) continue;
+		if (raw.control != 3 && raw.control != 4) ReadCombat(game, index, mode, s.values[kStatKilled], s.values[kStatLost]);
 		// Victory ends play too, but the history must not record it as an elimination.
 		if (endstats::Outcome(raw.state) == endstats::Result::Victory) s.values[kStatInGame] = 1;
 		g_history.Add(index, s);
@@ -408,8 +446,7 @@ void WriteNote(const MatchNote &note)
 	fclose(f);
 }
 
-// The first time the local player has won or lost the game it played in: what the game will not keep in its record of it. The kills
-// and deaths a script counts are the mod variables EEE_kills<n> and EEE_deaths<n>, n being the player's number in the scripts.
+// The first time the local player has won or lost, keep what the game omits from the profile.
 void NoteEnd(const char *game)
 {
 	if (g_noted) return;
@@ -426,11 +463,10 @@ void NoteEnd(const char *game)
 	note.endSec = static_cast<int64_t>(time(nullptr));
 	note.startSec = g_startSec && g_startSec < note.endSec ? g_startSec : note.endSec;
 	note.goldSpent = goldSpent >= 0 ? goldSpent : -1;
-	const std::string n = std::to_string(index + 1);
-	if (ModVarsHas("EEE_kills" + n) && ModVarsHas("EEE_deaths" + n)) {
-		const int kills = ModVarsGet("EEE_kills" + n), deaths = ModVarsGet("EEE_deaths" + n);
-		note.scriptKills = kills > 0 ? kills : 0;
-		note.scriptDeaths = deaths > 0 ? deaths : 0;
+	int kills = 0, deaths = 0;
+	if (ReadCombat(game, index, combatstats::Classify(EndGameModeKey()), kills, deaths)) {
+		note.scriptKills = kills;
+		note.scriptDeaths = deaths;
 	}
 	WriteNote(note);
 	LogI("profile", "game noted for the profile (%s)", state == 3 ? "won" : "lost");
@@ -508,7 +544,7 @@ void GameStatsTick()
 	Sample(game, clock);
 }
 
-int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers], StatsHealth *health)
+static int ReadCurrentStats(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers], StatsHealth *health)
 {
 	int n = 0;
 	for (int index = 0; index < kStatMaxPlayers; index++) active[index] = false;
@@ -516,14 +552,28 @@ int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayer
 	if (!game || !*reinterpret_cast<void **>(addr::kMap)) return 0;
 	uint32_t clock = 0;
 	if (!ReadClock(game, clock)) return 0;
+	const auto mode = health ? combatstats::Classify(EndGameModeKey()) : combatstats::Mode::Unknown;
 	for (int index = 0; index < kStatMaxPlayers; index++) {
 		RawPlayer raw;
 		if (!ReadSample(game, index, clock, raw, out[index])) continue;
-		if (health) health[index] = raw.health;
+		if (health) {
+			health[index] = raw.health;
+			if (raw.control != 3 && raw.control != 4) ReadCombat(game, index, mode, out[index].values[kStatKilled], out[index].values[kStatLost]);
+		}
 		active[index] = true;
 		n++;
 	}
 	return n;
+}
+
+int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers])
+{
+	return ReadCurrentStats(out, active, nullptr);
+}
+
+int GameStatsReadSummary(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers], StatsHealth health[kStatMaxPlayers])
+{
+	return ReadCurrentStats(out, active, health);
 }
 
 void GameStatsSampleNow()

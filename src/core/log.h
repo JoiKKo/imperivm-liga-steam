@@ -6,6 +6,7 @@
 enum LogLevel { kLogTrace = 0, kLogDebug, kLogInfo, kLogWarn, kLogError, kLogFatal };
 
 void LogInit();
+bool LogPreviousUnclean();
 void LogShutdown();
 
 void Log(const char *fmt, ...);

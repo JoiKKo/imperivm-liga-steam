@@ -26,11 +26,12 @@ using povcapture::Rect;
 
 // The native view manager and CWindow both use inclusive rectangles. What the map view shows is the camera's while the continuous zoom draws
 // it, and the game's view otherwise.
-bool MapRects(Rect &pixels, Rect &map)
+bool MapRects(bool classic, Rect &pixels, Rect &map)
 {
 	__try {
-		const char *window = *reinterpret_cast<const char **>(addr::kMapView);
 		const char *visible = *reinterpret_cast<const char **>(addr::kVisibleMgr);
+		if (classic) return ClassicMapRects(*reinterpret_cast<const char **>(addr::kZoomMapDialog), visible, pixels, map);
+		const char *window = *reinterpret_cast<const char **>(addr::kMapView);
 		if (!window || !visible || !(Field<unsigned>(window, 0x28) & 2)) return false;
 		const short *r = reinterpret_cast<const short *>(window + 0x10);
 		pixels = {r[0], r[1], r[2], r[3]};
@@ -69,13 +70,13 @@ bool GameplayInput()
 	return BigMapShown() ? !GameDialogOpen() : ControlsMapHasFocus();
 }
 
-PovPoint CapturePoint(int x, int y)
+PovPoint CapturePoint(int x, int y, bool classic)
 {
 	if (x < 0 || x >= g.width || y < 0 || y >= g.height) return {};
 	int px = 0, py = 0;
 	Rect pixels, map;
-	if (BarRect(pixels) && Project(pixels, kFraction, x, y, px, py)) return {PovSpace::Bar, px, py, ControlsPovCommandAt(x, y)};
-	if (MapRects(pixels, map) && Project(pixels, map, x, y, px, py) && GameMapWindowAt(x, y)) return {PovSpace::Map, px, py};
+	if (!classic && BarRect(pixels) && Project(pixels, kFraction, x, y, px, py)) return {PovSpace::Bar, px, py, ControlsPovCommandAt(x, y)};
+	if (MapRects(classic, pixels, map) && Project(pixels, map, x, y, px, py) && (classic || GameMapWindowAt(x, y))) return {PovSpace::Map, px, py};
 	if (Project({0, 0, g.width - 1, g.height - 1}, kFraction, x, y, px, py)) return {PovSpace::Hud, px, py};
 	return {};
 }
@@ -162,8 +163,8 @@ void PlayerPovMouse(unsigned msg, int x, int y)
 	}
 	PlayerPovFrame frame;
 	if (!MatchClock(frame.clock)) return;
-	frame.cursor = CapturePoint(x, y);
 	frame.strategicMap = BigMapShown();
+	frame.cursor = CapturePoint(x, y, frame.strategicMap);
 	if (left) {
 		g.down = frame.cursor;
 		g.downX = x;
@@ -189,19 +190,19 @@ void PlayerPovCollect(uint32_t clock, int width, int height, std::vector<PlayerP
 	if (!GameplayInput()) {
 		PlayerPovHide();
 		g.allowMouse = true; // The cursor can already be over the game when it regains focus, without a mouse message.
-	} else if (g.allowMouse && DisplayGameCursor(x, y)) frame.cursor = CapturePoint(x, y);
+	} else if (g.allowMouse && DisplayGameCursor(x, y)) frame.cursor = CapturePoint(x, y, frame.strategicMap);
 	if (g.dragging && frame.cursor.space == PovSpace::Map) frame.dragStart = g.down;
 	uint16_t handles[kPovMaxSelection];
 	const unsigned n = ReadSelection(handles);
 	g.samples.Observe(std::move(frame), handles, n, out);
 }
 
-bool PlayerPovScreenPoint(const PovPoint &point, int width, int height, int &x, int &y)
+bool PlayerPovScreenPoint(const PovPoint &point, bool classic, int width, int height, int &x, int &y)
 {
 	Rect pixels, map;
 	switch (point.space) {
 	case PovSpace::Map:
-		if (!MapRects(pixels, map) || !Project(map, pixels, point.x, point.y, x, y) || !GameMapWindowAt(x, y)) return false;
+		if (!MapRects(classic, pixels, map) || !Project(map, pixels, point.x, point.y, x, y) || (!classic && !GameMapWindowAt(x, y))) return false;
 		break;
 	case PovSpace::Bar:
 		if (!BarRect(pixels) || !Project(kFraction, pixels, point.x, point.y, x, y)) return false;
@@ -223,5 +224,5 @@ bool PlayerPovScreenPoint(const PovPoint &point, int width, int height, int &x, 
 bool PlayerPovUnitScreen(int player, uint16_t handle, int width, int height, int &x, int &y)
 {
 	PovPoint point;
-	return handle != 0xffff && UnitPoint(player, handle, point) && PlayerPovScreenPoint(point, width, height, x, y);
+	return handle != 0xffff && UnitPoint(player, handle, point) && PlayerPovScreenPoint(point, false, width, height, x, y);
 }

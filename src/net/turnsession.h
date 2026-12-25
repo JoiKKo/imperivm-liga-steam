@@ -161,6 +161,7 @@ private:
 	std::array<unsigned, kSeats> sequences_{}, nextState_{};
 	std::deque<Frame> frames_;
 	std::map<unsigned, Check> checks_;
+	unsigned retiredBefore_ = 0;
 	DefeatVotes previousDefeats_;
 	unsigned desynced_ = 0, desyncTick_ = 0;
 	std::vector<std::string> output_;

@@ -1,0 +1,5 @@
+project_id = "imperivm-warclans"
+
+[functions.liga-telemetry]
+# Ingestion uses a revocable public ticket. The dashboard requires a separate private bearer.
+verify_jwt = false

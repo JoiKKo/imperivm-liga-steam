@@ -1269,7 +1269,7 @@ void RankedReportAnswered(const Json &report, const std::string &answer)
 	LeagueRecentRefresh(true);
 }
 
-void RankedGameStarted(int64_t matchId)
+void RankedGameStarted(int64_t matchId, uint64_t)
 {
 	if (matchId <= 0) return;
 	{

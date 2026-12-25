@@ -83,12 +83,18 @@ int PlayerRace(int index)
 
 }
 
+std::string EndGameModeKey()
+{
+	char script[256];
+	return ReadName(addr::kGameSettings, kSettingsMode, script) ? script : EndRoomSelection().mode;
+}
+
 std::string EndGameTitle()
 {
 	if (!*reinterpret_cast<const char *const *>(addr::kGame)) return {};
 	const EndRoomDetails &room = EndRoomSelection();
-	char script[256], map[MAX_PATH];
-	const std::string mode = LocalText(ModeName(ReadName(addr::kGameSettings, kSettingsMode, script) ? script : room.mode));
+	char map[MAX_PATH];
+	const std::string mode = LocalText(ModeName(EndGameModeKey()));
 	std::string id = room.mapId;
 	if (id.empty() && ReadName(addr::kGame, kGameMapName, map)) id = LeagueMapIdOfTemplate(map);
 	const char *name = LeagueMapName(id);

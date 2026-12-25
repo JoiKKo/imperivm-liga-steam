@@ -291,6 +291,11 @@ void Offer(int64_t now)
 	LogI("league", "Steam %s match %lld offered", q.view.queue.c_str(), q.view.matchId);
 }
 
+bool GameStarted()
+{
+	return g_lobby && g_lobby == q.view.room && (g_startedAt || Data(g_lobby, "playing") == "1");
+}
+
 void Answers(int64_t now)
 {
 	const bool host = q.owner == g_steam.me;
@@ -300,7 +305,8 @@ void Answers(int64_t now)
 		Fail(kCancelled);
 		return;
 	}
-	bool everyone = view.phase == Phase::Accepted, allReady = true, playing = false;
+	const bool here = view.room && g_lobby == view.room && SteamQueueRoomMatches(view.room);
+	bool everyone = view.phase == Phase::Accepted, allReady = true;
 	for (auto &card : view.players) {
 		const uint64_t id = Number(card.steamId);
 		if (!InLobby(q.lobby, id)) {
@@ -312,10 +318,9 @@ void Answers(int64_t now)
 			everyone &= card.accepted;
 		}
 		const auto seat = Member(id, "seat");
-		card.inRoom = seat == "in" || seat == "ready" || seat == "playing";
-		card.ready = seat == "ready" || seat == "playing";
+		card.inRoom = here && (seat == "in" || seat == "ready" || seat == "playing") && InLobby(view.room, id);
+		card.ready = card.inRoom && (seat == "ready" || seat == "playing") && (id != g_steam.me || q.ready);
 		allReady &= card.ready;
-		playing |= seat == "playing";
 	}
 	if (!ready) {
 		if (everyone) {
@@ -350,12 +355,12 @@ void Answers(int64_t now)
 		} else if (now >= view.readyAt + kSteamRoomMs + (host ? 0 : kDeliveryMs)) Fail(kCancelled);
 		return;
 	}
-	if (!allReady && !playing && now >= view.roomAt + kSteamReadyMs + (q.ready ? kDeliveryMs : 0) &&
-		!(g_lobby == view.room && (g_startedAt || Data(g_lobby, "playing") == "1"))) {
+	if (!allReady && now >= view.roomAt + kSteamReadyMs + (q.ready ? kDeliveryMs : 0) && !GameStarted()) {
+		LogW("league", "Steam match %lld cancelled: missing a ready player in the game room", view.matchId);
 		Fail(kCancelled);
 		return;
 	}
-	const std::string seat = g_lobby != view.room ? "out" : q.ready ? "ready" : "in";
+	const std::string seat = !here ? "out" : q.ready ? "ready" : "in";
 	if (seat != q.seat) {
 		Say("seat", seat);
 		q.seat = seat;
@@ -367,15 +372,29 @@ void Step(uint64_t tick)
 	const int64_t now = Now();
 	auto &view = q.view;
 	view.window = steamqueue::Window(q.glory, now - view.since);
+	if (g_lobby && g_lobby != view.room && (g_startedAt || Data(g_lobby, "playing") == "1")) {
+		LogW("league", "Steam queue cancelled: already playing in another room");
+		Fail(kCancelled);
+		return;
+	}
 	if (q.lobby) {
 		const int count = MemberCount(q.lobby);
 		const bool owner = q.owner == S.SteamAPI_ISteamMatchmaking_GetLobbyOwner(g_steam.mm, q.lobby);
 		const bool searching = view.phase == Phase::Searching;
-		if (!owner || !InLobby(q.lobby, g_steam.me) || (!searching && count != q.seats)) {
+		bool online = true;
+		if (view.room && S.SteamAPI_ISteamUser_BLoggedOn) {
+			auto *user = S.SteamAPI_SteamUser_v023();
+			online = user && S.SteamAPI_ISteamUser_BLoggedOn(user);
+		}
+		if (!online || !owner || !InLobby(q.lobby, g_steam.me) || (!searching && count != q.seats)) {
 			if (searching) Retry();
 			else if (!view.room) Fail(kCancelled);
-			else if (!q.lostSince) q.lostSince = tick;
-			else if (tick - q.lostSince > 5000 && !(g_lobby == view.room && Data(g_lobby, "playing") == "1")) Fail(kCancelled);
+			else {
+				// Keep the delivery grace period, but withdraw permission to start immediately.
+				for (auto &card : view.players) card.ready = false;
+				if (!q.lostSince) q.lostSince = tick;
+				else if (tick - q.lostSince > kDeliveryMs && !GameStarted()) Fail(kCancelled);
+			}
 			return;
 		}
 		q.lostSince = 0;
@@ -510,8 +529,8 @@ void SteamQueueReady(bool ready)
 bool SteamQueueRoomMatches(uint64_t lobby)
 {
 	if (!Data(lobby, "irq").empty() || !Data(lobby, kHubKey).empty()) return false;
-	if (q.view.phase != Phase::Ready || q.view.room != lobby) return true;
-	return Data(lobby, "irm") == LeagueRankedRoomTag(q.view.matchId) &&
+	if (q.view.phase != Phase::Ready) return true;
+	return q.view.room == lobby && Data(lobby, "irm") == LeagueRankedRoomTag(q.view.matchId) &&
 		S.SteamAPI_ISteamMatchmaking_GetLobbyOwner(g_steam.mm, lobby) == q.owner;
 }
 
@@ -532,7 +551,10 @@ bool SteamQueueOwnsLobby(uint64_t lobby)
 
 void SteamQueueDisconnected()
 {
-	if (q.view.phase != Phase::Idle && q.view.phase != Phase::Failed && !q.view.room) Fail(kOffline);
+	if (q.view.phase == Phase::Idle || q.view.phase == Phase::Failed) return;
+	if (!q.view.room) return Fail(kOffline);
+	for (auto &card : q.view.players) card.ready = false;
+	Publish();
 }
 
 bool SteamQueueDelayLobbySearch()

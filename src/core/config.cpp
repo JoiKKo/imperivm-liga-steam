@@ -14,6 +14,8 @@
 #include "core/legacy.h"
 #include "core/log.h"
 #include "core/logcore.h"
+#include "core/telemetry.h"
+#include "core/telemetry_target.h"
 #include "core/version.h"
 #include "core/winpath.h"
 
@@ -240,6 +242,7 @@ void LoadConfig()
 
 	g_config.modOverrides = ini.Flag("Mods", "Override", true);
 	if (!ParseLogLevel(ini.Text("Debug", "LogLevel", "info", kShortText), g_config.logLevel)) g_config.logLevel = kLogInfo;
+	g_config.telemetrySharing = telemetry::ReadSharing(ini.path, telemetry::kProject);
 	g_config.logFiles = ini.Flag("Debug", "LogFiles", false);
 	g_config.rejoinTrace = ini.Flag("Debug", "RejoinTrace", IsBetaVersion(ModVersionText()));
 	g_config.rejoinReload = _stricmp(ini.Text("Online", "RejoinMode", "reload", kShortText).c_str(), "hot") != 0;
@@ -381,6 +384,14 @@ void SaveConfig()
 	ini.WriteFlag("League", "MatchFoundSound", g_config.matchFoundSound);
 	ini.WriteFlag("League", "AlertFront", g_config.alertFront);
 	ini.Write("Debug", "LogLevel", LogLevelName(g_config.logLevel));
+}
+
+bool SetTelemetrySharing(bool share)
+{
+	const bool saved = telemetry::WriteSharing(IniPath(), telemetry::kProject, share);
+	g_config.telemetrySharing = share ? telemetry::Sharing::On : telemetry::Sharing::Off;
+	telemetry::ChangeSharing(share);
+	return saved;
 }
 
 void SaveLeagueAccount()

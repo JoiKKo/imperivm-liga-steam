@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include "check.h"
 #include "core/config.h"
+#include "game/combatstats.h"
 #include "game/endstats.h"
 #include "game/heropeaks.h"
 #include "game/unitproduction.h"
@@ -181,6 +182,43 @@ static endstats::Row ScoredPlayer(int damage, int kills, int killedHealth, int c
 	return r;
 }
 
+static void TestIRResumenCounters()
+{
+	using namespace combatstats;
+	using namespace endstats;
+	CHECK(Classify("2 [CM] COMPETITIVE CONQUEST.VS") == Mode::Competitive);
+	CHECK(Classify("3 [CM] competitive tempo") == Mode::Competitive);
+	CHECK(Classify("1 Elimination") == Mode::Other);
+	CHECK(Classify("") == Mode::Unknown && Classify("**Invalid**") == Mode::Unknown);
+	std::vector<Row> rows = {ScoredPlayer(100, 50, 100, 2, 1, 100), ScoredPlayer(100, 1, 100, 2, 50, 100)};
+	MarkMvp(rows);
+	CHECK(rows[0].mvp && !rows[1].mvp);
+	const auto lookup = [](const std::string &key) {
+		if (key == "/game/Player8/EEE_TotUnitsKilled") return 0;
+		if (key == "/game/Player8/EEE_TotUnitsDeath") return 15;
+		if (key == "/game/Player1/EEE_TotUnitsKilled") return 18;
+		if (key == "/game/Player1/EEE_TotUnitsDeath") return 0;
+		return -1;
+	};
+	auto &a = rows[0].sample.values;
+	auto &b = rows[1].sample.values;
+	CHECK(ReadPair("game", 4, 7, lookup, a[kStatKilled], a[kStatLost]));
+	CHECK(ReadPair("game", 4, 0, lookup, b[kStatKilled], b[kStatLost]));
+	CHECK(a[kStatKilled] == 0 && a[kStatLost] == 15 && b[kStatKilled] == 18 && b[kStatLost] == 0);
+	CHECK(Ratio(a[kStatKilled], a[kStatLost]) == "0.00" && Ratio(b[kStatKilled], b[kStatLost]) == "∞");
+	MarkMvp(rows);
+	CHECK(!rows[0].mvp && rows[1].mvp && rows[1].mvpHundredths == 10000);
+	int kills = 9, deaths = 5;
+	CHECK(!ReadPair("game", 4, 0, [](const char *) { return 0; }, kills, deaths));
+	CHECK(!ReadPair("game", 4, 0, [](const std::string &key) { return key.back() == 'd' ? 8 : -1; }, kills, deaths));
+	CHECK(!ReadPair("game", 4, -1, lookup, kills, deaths));
+	CHECK(!ReadPair("game", 4, 16, lookup, kills, deaths));
+	CHECK(!ReadPair(nullptr, 4, 0, lookup, kills, deaths));
+	CHECK(!ReadPair("game", 201, 0, lookup, kills, deaths));
+	CHECK(!ReadPair("ga\nm", 4, 0, lookup, kills, deaths));
+	CHECK(kills == 9 && deaths == 5);
+}
+
 static void TestMvp()
 {
 	using namespace endstats;
@@ -249,6 +287,7 @@ static void TestMvp()
 
 int main()
 {
+	TestIRResumenCounters();
 	TestMvp();
 	TestBoard();
 	TestSummary();
@@ -290,9 +329,11 @@ int main()
 	rows[0].settlements = 9;
 	rows[1].settlements = 21;
 	CHECK(Leads(rows, rows[1], Kills));
-	CHECK(Leads(rows, rows[0], Losses));
+	CHECK(!Leads(rows, rows[0], Losses));
 	CHECK(Leads(rows, rows[1], KillRatio));
 	CHECK(Leads(rows, rows[1], Captures));
+	CHECK(Leads(rows, rows[1], Losses));
+	rows[0].sample.values[kStatLost] = 62;
 	CHECK(!Leads(rows, rows[1], Losses));
 	CHECK(!Leads(rows, rows[2], Losses));
 	CHECK(!Leads(rows, rows[1], Gold));

@@ -18,6 +18,7 @@
 #include "core/tilesearch.h"
 #include "core/waymap.h"
 #include "core/workers.h"
+#include "game/tickparts.h"
 
 namespace {
 typedef WayMap::Tile Tile;
@@ -198,6 +199,76 @@ void Goals()
 	CHECK(!ways.Run({22, 22}, {120, 100}, {{150, 100}}, m.View(), inside, end));
 }
 
+// One catch-up batch spans two changes to the same map. A stale copy
+// directs the unit through a newly closed wall until the next search reset.
+void ReplayPaths()
+{
+	for (unsigned batch : {1u, 8u, 2000u}) {
+		Map map(200, 200);
+		WayMap ways;
+		unsigned tick = 0, prepared = 0;
+		const auto prepare = [&] { ways.Changed(); ++prepared; };
+		const auto step = [&](unsigned next) {
+			CHECK_EQ(next, tick + 1);
+			++tick;
+			if (tick == 6) map.Wall(100, 80, 40, 40);
+			if (tick == 12) map.Box(100, 98, 2, 4, false);
+			if (tick != 2 && tick != 7 && tick != 13) return;
+			const auto inside = [](int x, int y) { return x == 120 && y == 100 ? 1 : 0; };
+			WaySearch::End end;
+			CHECK(ways.Run({10, 100}, {120, 100}, {{120, 100}}, map.View(), inside, end));
+			CHECK((end == WaySearch::End::kFound) == (tick != 7));
+			CHECK(CostOf(map, ways.Path()) != 0xffffffffu);
+		};
+		while (tick < 2000) ReplayTicksUntil(tick, tick + batch, prepare, step);
+		CHECK_EQ(prepared, 2000u);
+		unsigned calls = 0;
+		ReplayTicksUntil(tick, tick, prepare, [&](unsigned next) { ++calls; CHECK_EQ(next, tick); });
+		CHECK_EQ(prepared, 2000u);
+		ReplayTicksUntil(tick, tick + 50, prepare, [&](unsigned) { ++calls; });
+		CHECK_EQ(calls, 2u);
+		CHECK_EQ(prepared, 2001u);
+	}
+}
+
+// The first wrong way in the replay that differed at 71201. Three tiles
+// beside a closed start disappeared between searches in one playback batch.
+void ReplayClosedStart()
+{
+	Map map(200, 256);
+	map.Box(0, 0, map.width, map.height, true);
+	const Tile start = {148, 220}, goal = {98, 188};
+	WayMap ways;
+	const auto search = [&](unsigned tick) {
+		ways.AtTick(tick);
+		WaySearch::End end;
+		return ways.Run(start, goal, {goal}, map.View(), [](int, int) { return 0; }, end);
+	};
+	map.Box(148, 217, 1, 3, false);
+	ways.Prepare(map.View());
+	CHECK(search(51097));
+	CHECK_EQ(ways.Path().size(), 4u);
+	map.Box(148, 217, 1, 3, true);
+	CHECK(!search(51160));
+	CHECK(ways.Path().empty());
+	CHECK(!search(55160));
+	CHECK(!search(71201));
+	CHECK_EQ(ways.Total().states, 2u);
+	// Rewind with the map at the same address. An explicit gate change
+	// inside a tick must also survive the next clock check.
+	map.Box(148, 217, 1, 3, false);
+	CHECK(search(51097));
+	CHECK_EQ(ways.Path().size(), 4u);
+	map.Set(148, 219, true);
+	ways.Changed();
+	CHECK(!search(51097));
+	CHECK(ways.Path().empty());
+	ways.Forget();
+	map.Set(148, 219, false);
+	CHECK(search(51097));
+	CHECK_EQ(ways.Path().size(), 4u);
+}
+
 // The first part of a way too long for the game.
 void Cut()
 {
@@ -371,6 +442,8 @@ int main()
 {
 	Ways();
 	Goals();
+	ReplayPaths();
+	ReplayClosedStart();
 	Cut();
 	Army();
 	Scattered();

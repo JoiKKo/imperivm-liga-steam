@@ -6,6 +6,7 @@
 #include "addr/state.h"
 #include "addr/world.h"
 #include "core/log.h"
+#include "game/bigmap.h"
 #include "game/gamehook.h"
 #include "game/gamelayout.h"
 #include "game/povfog.h"
@@ -30,6 +31,8 @@ UpdateFog g_update = nullptr;
 HidesObject g_hides = nullptr;
 MoveFog g_move = nullptr;
 UpdateZoom g_zoom = nullptr;
+const void *g_zoomGame = nullptr;
+void *g_zoomDialog = nullptr;
 
 char *Game() { return *reinterpret_cast<char **>(addr::kGame); }
 
@@ -57,6 +60,8 @@ int __fastcall MoveWorldFog(void *fog)
 
 void *__fastcall UpdateZoomMap(void *zoom)
 {
+	g_zoomGame = Game();
+	g_zoomDialog = zoom;
 	return WithPovFog([&] { return g_zoom(zoom); });
 }
 
@@ -68,13 +73,22 @@ void RefreshView(char *fog, void *manager)
 	}
 	reinterpret_cast<Refresh>(addr::kWorldFogRefreshObjects)(fog);
 	reinterpret_cast<Refresh>(addr::kVisibleMgrInvalidateMap)(manager);
+	// Switching players with the classic map open does not reopen its dialog.
+	// Only rebuild an instance the game has already drawn for this replay.
+	if (g_zoomGame == Game() && g_zoomDialog && g_zoomDialog == *reinterpret_cast<void **>(addr::kZoomMapDialog) && BigMapShown())
+		g_zoom(g_zoomDialog);
 }
+}
+
+bool PovFogFollowing(const void *game)
+{
+	return g_player >= 0 && game && game == g_game;
 }
 
 PovFogView BeginPovFog()
 {
 	char *game = Game();
-	if (g_player < 0 || !game || game != g_game) return {};
+	if (!PovFogFollowing(game)) return {};
 	char *fog = Field<char *>(game, kGameFog);
 	if (!fog) return {};
 	const PovFogView view = {game, fog, layout::LocalPlayer(game), Field<int>(fog, kFogVisible), Field<int>(fog, kExplorationVisible)};

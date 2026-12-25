@@ -6,6 +6,7 @@
 #include "net/turnsession.h"
 #include "net/turnvictory.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -32,7 +33,7 @@ struct Defeat {
 	uint64_t holdUntil = 0;
 };
 
-enum class Fault { None, History, State, Proof, NetCommands };
+enum class Fault { None, History, State, Proof, NetCommands, GuestState };
 
 Input Batch(unsigned seat, unsigned seq)
 {
@@ -80,6 +81,8 @@ struct Match {
 	unsigned slow;
 	std::vector<Peer> peers;
 	std::multimap<uint64_t, Delivery> transit;
+	std::vector<Delivery> held;
+	unsigned heldLink = 0, inputEvery = 1;
 	View current, previous;
 	uint64_t specLobby = 0;
 	int viewers = 0;
@@ -183,6 +186,8 @@ struct Match {
 		Packet changedPacket = packet;
 		if (fault == Fault::State && packet.kind == Kind::State) {
 			changedPacket.state.counters[0] ^= 1;
+		} else if (fault == Fault::GuestState && packet.kind == Kind::State && d.from == 5 && d.to == 0) {
+			changedPacket.state.counters[5] ^= 1;
 		} else if (fault == Fault::NetCommands && packet.kind == Kind::State && packet.state.tick == 21) {
 			changedPacket.state.counters[5] ^= 1;
 		} else if (fault == Fault::History && packet.kind == Kind::Resume) {
@@ -233,7 +238,7 @@ struct Match {
 				if (!s.PollTeamWait(now)) return Failed(i);
 				const unsigned before = peer.next;
 				if (!peer.Step(now, stop, loss)) return Failed(i);
-				if (!stop && before != peer.next && !s.Migrating() && !s.Removed() && !s.WaitMask() &&
+				if (!stop && before != peer.next && peer.next % inputEvery == 0 && !s.Migrating() && !s.Removed() && !s.WaitMask() &&
 					!s.Submit(Batch(i, ++peer.sent), now)) return Failed(i);
 				for (const auto &wire : s.TakeOutput()) {
 					Packet packet;
@@ -248,7 +253,8 @@ struct Match {
 						if (j == i || !Alive(j) || !(recipients & (1u << j))) continue;
 						Delivery d{i, j, wire};
 						if (fault != Fault::None) Alter(d, packet);
-						transit.emplace(now + Delay(i, j), d);
+						if (heldLink == ((1u << i) | (1u << j))) held.push_back(d);
+						else transit.emplace(now + Delay(i, j), d);
 					}
 				}
 				if (i == loss.seat && s.Removed()) {
@@ -340,7 +346,7 @@ struct Match {
 		}
 	}
 
-	void Drain()
+	void Drain(unsigned interrupted = 0)
 	{
 		unsigned stop = 0;
 		for (unsigned i = 0; i < peers.size(); ++i) {
@@ -353,7 +359,8 @@ struct Match {
 			if (!Alive(i)) continue;
 			const auto &peer = peers[i];
 			CHECK_EQ(peer.next, stop);
-			CHECK_EQ(peer.session.Checked(), stop - kFirst);
+			// A guest can expire old samples during a link interruption.
+			if (!(interrupted & (1u << i))) CHECK_EQ(peer.session.Checked(), stop - kFirst);
 			CHECK(peer.history == peers[current.owner].history);
 			for (unsigned j = 0; j < peers.size(); ++j) {
 				if (Alive(j)) CHECK_EQ(peer.applied[j], peers[j].sent);
@@ -1250,6 +1257,60 @@ void NetCommandsMismatch()
 	CHECK(match.error.find(", netcmds ") != std::string::npos);
 }
 
+void InterruptedGuestLink(unsigned inputEvery)
+{
+	Match match(3, 8);
+	match.inputEvery = inputEvery;
+	if (!match.Play(5000)) return;
+	match.Verify(0);
+	const unsigned link = (1u << 5) | (1u << 6);
+	match.heldLink = link;
+	const auto checked = match.peers[0].session.Checked();
+	if (!match.Play(40000)) return;
+	match.Verify(0);
+	CHECK(match.peers[0].session.Checked() > checked + 300);
+	CHECK(!match.held.empty());
+	const auto &history = match.peers[0].history;
+	for (const auto &peer : match.peers) {
+		const size_t common = (std::min)(history.size(), peer.history.size());
+		CHECK(common > 300);
+		CHECK(std::equal(history.begin(), history.begin() + common, peer.history.begin()));
+	}
+
+	// Both guests still reach the coordinator. A changed counter there must stop the match.
+	Match split = match;
+	split.fault = Fault::GuestState;
+	CHECK(!split.Run(1000));
+	CHECK(split.fault == Fault::None);
+	CHECK(split.peers[0].session.StateMismatch());
+	CHECK(split.error.find("in netcmds") != std::string::npos);
+
+	// Replay the delayed traffic in order, and separately try a conflicting direct copy.
+	auto conflict = match.peers[6].session;
+	bool altered = false;
+	for (const auto &d : match.held) {
+		match.transit.emplace(match.now, d);
+		if (altered || d.from != 5) continue;
+		Packet p;
+		CHECK(Decode(d.wire, p));
+		if (p.kind == Kind::Input) {
+			p.input.packet[0] ^= 1;
+			CHECK(!conflict.Receive(Id(5), Encode(p), match.now));
+			CHECK_EQ(conflict.Error(), std::string("conflicting late input"));
+			altered = true;
+		} else CHECK(conflict.Receive(Id(5), d.wire, match.now));
+	}
+	CHECK(altered);
+	match.heldLink = 0;
+	if (!match.Play(1000)) return;
+	const auto five = match.peers[5].session.Checked(), six = match.peers[6].session.Checked();
+	if (!match.Play(3000)) return;
+	CHECK(match.peers[5].session.Checked() > five + 15);
+	CHECK(match.peers[6].session.Checked() > six + 15);
+	match.Verify(0);
+	match.Drain(link);
+}
+
 // Optional timing sweep. Cut the departing player's last link to the
 // slow survivor or, if the slow player leaves, to the next active seat.
 void TimingMatrix()
@@ -1355,5 +1416,7 @@ int main(int argc, char **argv)
 	EightWithSpectators(7, 0, 0, 4, 4); // Owner and coordinator together.
 	EightWithSpectators(7, 0, 6, 0, 0); // Ordinary guest.
 	NetCommandsMismatch();
+	InterruptedGuestLink(1);
+	InterruptedGuestLink(10);
 	return test::Summary("turnmigration");
 }

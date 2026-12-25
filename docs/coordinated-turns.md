@@ -11,6 +11,16 @@ cmake -S . -B build/turns -G Ninja -DCMAKE_BUILD_TYPE=Release -DIMPERIVM_BUILD_T
 cmake --build build/turns --target winmm
 ```
 
+## Before turn 20
+
+The native game still starts the match. In a Steam player lobby each numbered peer sends a one-byte pulse when a route appears, about every 30 seconds in the room and about once per second during countdown. Failed sends can retry after one second. A pulse has no VNet port header. It never counts as a game packet, changes a state vote or resets the silence timer. The pulses stop when the lobby starts playing.
+
+The first multiplayer update skips optional unit graphics. Subsequent outer updates yield after four loads or 4 ms of work, whichever comes first. The engine can take longer inside a single load. The terrain uses its 6 ms background budget while the loading screen is up. Single-player games keep the full preload.
+
+During the initial pause, a returning human still marked connected in their original seat can receive the existing retry response for up to 30 seconds after the transport was created. This ends at turn 20 or earlier when coordination takes over. The host checks the original lobby, membership, player identity and seat. This does not resume a paused game or admit anyone automatically.
+
+To check the startup path, keep three players in the room for four minutes. Repeat with the broadcast enabled and disabled. Check for the first native packets, confirm that no interface exceptions appear during cursor capture, and verify turn 20 on every PC. Test the retry during the initial pause and after its deadline. Keep the game and build identical on all PCs.
+
 ## Testing on separate PCs
 
 1. Distribute one identical build of `winmm.dll` to the testers. Compare its SHA-256 on all PCs. Close the game, back up each existing DLL outside the game directory and copy the test DLL next to `gbr.exe`. Leave the Steam runtime, profiles and installed content in place.
@@ -46,6 +56,8 @@ Each participant sends each command batch directly to every other participant us
 
 After agreement the native wait mask is cleared for this game. Each participant checks the game clock, speed, turn duration and all eight native sync counters by tick across the active roster. This replaces the original peer barrier for that session. The game thread polls for frames without sleeping. A mismatched state, invalid packet, exhausted message buffer or failed migration can still stop the coordinated match. A unilateral return to native lockstep would risk divergent histories.
 
+If a direct link between guests stalls, both guests can keep playing while the coordinator receives their states and orders. Each guest keeps up to 16,384 pending signatures per sender and verifies late copies in order. The coordinator still checks every active seat and enforces the 128-turn deadline. A guest can discard an old comparison only after its own state and the coordinator's agree, the coordinator has advanced past that deadline and there is no unresolved split. Discarded samples do not increase the guest's confirmed count. Sequence gaps, conflicting late orders and mismatches still trigger the usual checks.
+
 ## Pauses, departures and cancellation reports
 
 After a confirmed departure, check for one chat line naming the player and a **(left)** label on that player's F4 row. If two players use the same name, the chat line includes the seat number. Check the same label in diplomacy, statistics and the private chat target. A player excluded for lag gets a separate explanation. A successful return clears only that player's label. Cancelling a return keeps it. The labels are for display only and never become part of the saved names.
@@ -60,7 +72,9 @@ A defeated participant can leave a coordinated match without cancelling it for e
 
 The isolated player sends the last state, records the local mismatch in `rejoin/desync.txt` and returns to the menu. The remaining players wait for the Steam departure and use the normal handoff, even if the departing player was the coordinator. Test a guest and the host with outstanding orders, a slow third peer and a single remaining player. A split between active players, an unconfirmed defeat or an ambiguous split still ends the match as a desync. The league preserves victories already declared by the game and skips inferring a winner from who stayed connected. A local defeat screen is insufficient evidence of a match victory.
 
-For these cancellations, check the match timestamp, reload generation and original tick before comparing files. The detecting peer keeps the two snapshots it compared in `rejoin/turns.txt` and `rejoin/desync.txt`. Every peer processing the cancellation saves its recent snapshots in `rejoin/desync.txt` and the retained movement and timer events from the preceding 40 ticks through the disputed tick in `rejoin/moves.txt`. A peer can receive the notice before reaching that tick or after its history has expired. The summary labels the native turn and player states as observations at cancellation time. The native game's own `game/desync.txt` can belong to an earlier game.
+For these cancellations, check the match timestamp, reload generation and original tick before comparing files. The detecting peer keeps all the snapshots already received for that turn in `rejoin/turns.txt` and `rejoin/desync.txt`. Every peer processing the cancellation saves its recent snapshots in `rejoin/desync.txt` and the retained movement and timer events from the preceding 40 ticks through the disputed tick in `rejoin/moves.txt`. A peer can receive the notice before reaching that tick or after its history has expired. The summary labels the native turn and player states as observations at cancellation time. The native game's own `game/desync.txt` can belong to an earlier game.
+
+Run `tools\compare-reports.ps1 -Path first.zip,second.zip -MoveTick 8069` with the disputed turn number. This compares the recorded sequence of movements, removals and timers for that turn. It shows the first differing retained event and the preceding one. An older trace without a match identifier provides counts only. Missing or truncated events can also explain a difference. The first recorded difference alone cannot establish cause.
 
 ## Local recovery and exclusion
 
@@ -77,6 +91,10 @@ To test, compare six identical installs with a 30 ms baseline. Temporarily slow 
 ## Spectators
 
 The player lobby can advertise a separate Steam lobby for the broadcast. Only members of the player lobby with native seats participate in elections, orders, state checks and handoffs. Opening, replacing or closing the broadcast leaves that roster intact. The original host feeds viewers from the game's replay. Viewing, seeking and delayed playback retain the existing spectator implementation. The broadcaster and players still share network capacity. If the broadcaster leaves, viewers may lose the stream even if play continues. A coordinator change alone does not move the broadcast.
+
+Playback checks for changes to passable tiles on every simulation step, including fast-forward and catch-up. The viewer reconstructs exploration from the replay for the selected player. Three consecutive position mismatches produce one viewer warning. The log still records the first mismatch and the totals for all eight counters.
+
+For a live check, have two human players scout separate areas, change a route through a gate, jump between armies and alternate the ground view and the full map. Join late on a third PC. Compare each POV at the same **game clock**, including a rewind and a change of playback speed. Repeat with shared sight on and off and with different map modes on the player and viewer. Check that the neutral view returns when following ends. Inspect the viewer log for `the replay no longer matches the game` and the final bucket counts.
 
 ## In-game handoff after an ordinary departure
 

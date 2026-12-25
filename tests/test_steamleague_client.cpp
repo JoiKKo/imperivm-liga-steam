@@ -142,11 +142,16 @@ LeagueReport Play(int64_t id)
 	queue.readyAt = NowMs();
 	v = Frame();
 	CHECK(v.phase == LeagueRankedPhase::Ready && v.host && !v.opponent.hidden && v.opponent.name == "Name1");
+	LeagueRankedReady(true);
+	CHECK(!queue.players[0].ready);
 	LeagueRankedRoomOpened(kRoom);
+	CHECK(Frame().roomRegistered);
 	LeagueRankedReady(true);
 	v = Frame();
 	CHECK(v.roomRegistered && v.me.ready && LeagueTicketLobby(v.ticket) == kRoom);
-	RankedGameStarted(id);
+	RankedGameStarted(id, kRoom + 1);
+	CHECK(Frame().phase == LeagueRankedPhase::Ready);
+	RankedGameStarted(id, kRoom);
 	v = Frame();
 	CHECK(started && v.phase == LeagueRankedPhase::Playing && v.startedHere && v.ticket.startedAt);
 	LeagueReport report;
@@ -216,7 +221,7 @@ void ExpiredAfterRestart(bool pairs, bool abrupt, int64_t elapsed)
 	CHECK(v.recent.size() == 1 && v.result.game.left && v.result.answer.ranked.delta == -16);
 	CHECK(boards[team].uploading && !boards[!team].uploading);
 	CHECK(v.result.game.durationMs <= 301000);
-	RankedGameStarted(31);
+	RankedGameStarted(31, kRoom);
 	RankedGameReported(game, OwnId(), {}, false);
 	LeagueQueueJoin();
 	CHECK(Frame().phase == LeagueRankedPhase::Idle && uploads == 1);
@@ -253,19 +258,19 @@ void CheckRecovery()
 	Drop(game);
 	content.clear();
 	CHECK(Restart(150000).matchId == 32);
-	RankedGameStarted(32);
+	RankedGameStarted(32, kRoom);
 	content = "another-profile";
 	CHECK(Restart(149000).matchId == 32);
-	RankedGameStarted(32);
+	RankedGameStarted(32, kRoom);
 	tick += 1000;
-	RankedGameStarted(32);
+	RankedGameStarted(32, kRoom);
 	CHECK(uploads == 1 && uploaded.score == 984 && uploaded.lastMatch == 32);
 
 	Fresh(true);
 	game = Play(33);
 	Drop(game);
 	CHECK(Restart(299999).matchId == 33);
-	RankedGameStarted(33);
+	RankedGameStarted(33, kRoom);
 	tick += 301000;
 	CHECK(Frame().matchId == 33 && uploads == 0);
 	RankedGameReported(game, OwnId(), {}, false);
@@ -578,6 +583,88 @@ void ContinuousPersonalHistory()
 	CHECK(!uploads);
 }
 
+void SearchFromConfirmedStanding(bool late)
+{
+	Fresh(false);
+	auto &b = boards[0];
+	b.awaitingOpponent = true;
+	b.me = {user, "Me", 1025, 3, 1, 4, 80, {user + 1, 0}, {true, false}};
+	b.me.prior = {{70, {user + 1, 0}, {true, true}}, {60, {user + 2, 0}, {true, true}}, {10, {user + 2, 0}, {true, true}}};
+	b.confirmed = {user, "Me", 1044, 3, 0, 4, 70, {user + 1, 0}, {true, true}};
+	b.confirmed.prior = {b.me.prior[1], b.me.prior[2]};
+	b.reports = std::make_shared<const std::vector<SteamLeagueRow>>(std::vector<SteamLeagueRow>{b.me});
+	b.top = {b.confirmed};
+	const auto v = Frame();
+	const auto me = LeagueMeShared()->me.ranked;
+	CHECK(v.awaitingOpponent && me.gloryKnown && me.glory == 1044 && me.position == 4);
+	CHECK(me.wins == 3 && !me.losses && v.top.me == 4 && v.top.rows.size() == 1);
+	CHECK(v.top.rows.front().matches.size() == 3);
+	for (const auto &match : v.top.rows.front().matches) CHECK(match.matchId != 80 && match.game.won);
+	auto report = Play(90);
+	const auto card = LeagueRankedState().me;
+	CHECK(card.glory == 1044 && card.wins == 3 && card.losses == 0);
+	b.loading = true;
+	RankedGameReported(report, OwnId(), {}, false);
+	CHECK(!uploads);
+	b.loading = false;
+	if (late) b.awaitingOpponent = false;
+	Frame();
+	CHECK(uploads == 1 && uploaded.wins == 4 && uploaded.losses == (late ? 1 : 0) && uploaded.score == (late ? 1041 : 1060));
+	CHECK(uploaded.lastMatch == 90 && b.me.lastMatch == 80);
+	b.me = uploaded;
+	b.me.rank = 3;
+	b.awaitingOpponent = false;
+	b.uploading = false;
+	b.uploadedMatch = 90;
+	const auto result = Frame().result;
+	CHECK(result.state == LeagueResultState::Ready && result.answer.ranked.gloryBefore == (late ? 1025 : 1044));
+	CHECK(result.answer.ranked.delta == 16 && result.answer.ranked.gloryAfter == b.me.score);
+	CHECK(uploads == 1 && LeagueMeShared()->me.ranked.wins == 4);
+}
+
+void SearchWhileWaitingForOpponent()
+{
+	Fresh(false);
+	auto report = Play(322);
+	report.endedBy = "surrender";
+	for (auto &p : report.players) p.result = p.steamId == OwnId() ? "loss" : "win";
+	RankedGameReported(report, OwnId(), {}, false);
+	auto v = Frame();
+	CHECK(v.result.answer.status == "pending_steam" && !v.result.game.won);
+	CHECK(!LeagueCanSearchAgain(v, true, user));
+	LeagueQueueJoin();
+	CHECK(Frame().phase == LeagueRankedPhase::Idle);
+	auto &b = boards[0];
+	b.me = uploaded;
+	b.uploadedMatch = 322;
+	b.uploading = false;
+	b.awaitingOpponent = true;
+	b.reports = std::make_shared<const std::vector<SteamLeagueRow>>(std::vector<SteamLeagueRow>{uploaded});
+	v = Frame();
+	CHECK(v.result.answer.status == "awaiting_opponent" && v.result.state == LeagueResultState::Awaiting);
+	CHECK(LeagueCanSearchAgain(v, true, user));
+	CHECK(!LeagueCanSearchAgain(v, true, user + 1) && !LeagueCanSearchAgain(v, true, 0));
+	b.failed = true;
+	CHECK(!LeagueCanSearchAgain(Frame(), true, user));
+	b.failed = false;
+	CHECK(LeagueCanSearchAgain(Frame(), true, user));
+	LeagueRankedResultSeen();
+	LeagueQueueJoin();
+	v = Frame();
+	CHECK(v.phase == LeagueRankedPhase::Searching && !LeagueCanSearchAgain(v, true, user));
+	CHECK(v.result.state == LeagueResultState::None && !v.recent.empty() && v.recent[0].result == LeagueGameResult::Pending);
+	SteamLeagueRow other{user + 1, "Other", 1016, 1, 0, 1, 322, {user, 0}};
+	other.lastGame.known = other.lastGame.won = true;
+	b.awaitingOpponent = false;
+	b.top = {b.me, other};
+	b.reports = std::make_shared<const std::vector<SteamLeagueRow>>(b.top);
+	v = Frame();
+	CHECK(v.phase == LeagueRankedPhase::Searching && v.result.state == LeagueResultState::None);
+	CHECK(!v.recent.empty() && v.recent[0].result == LeagueGameResult::Loss && v.recent[0].gloryDelta == -16);
+	CHECK(uploads == 1);
+	LeagueQueueLeave();
+}
+
 void OpponentConfirmsAfterUpload()
 {
 	Fresh(false);
@@ -666,6 +753,7 @@ void InvalidOwnDuelDoesNotHideTheBoard()
 	boards[0].top = {{user + 1, "Leader", 1048, 3, 0, 1, 999}};
 	const auto v = Frame();
 	CHECK(v.boardLoaded && !v.boardFailed && v.top.rows.size() == 1);
+	CHECK(!LeagueCanSearchAgain(v, true, user));
 	CHECK(!LeagueMeShared()->me.ranked.present);
 	LeagueQueueJoin();
 	CHECK(Frame().phase == LeagueRankedPhase::Idle && !uploads);
@@ -734,7 +822,7 @@ void CheckLeague()
 	Frame();
 	user--;
 	CHECK(Frame().matchId == 13);
-	RankedGameStarted(13);
+	RankedGameStarted(13, kRoom);
 	report.endedBy = "victory";
 	RankedGameReported(report, OwnId(), {}, false);
 	CHECK(uploads == 3 && uploaded.score == 1016 && uploaded.lastMatch == 13);
@@ -768,6 +856,9 @@ int main()
 	AllAvailableGames();
 	ContinuousPersonalHistory();
 	OpponentConfirmsAfterUpload();
+	SearchFromConfirmedStanding(false);
+	SearchFromConfirmedStanding(true);
+	SearchWhileWaitingForOpponent();
 	RememberTeamHistory();
 	for (auto id = kMe; id <= user + 1; ++id) {
 		const auto name = leagueclient_impl::SteamLeagueFile(std::to_string(id));

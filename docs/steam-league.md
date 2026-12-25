@@ -53,9 +53,11 @@ La versión 1.2.5 conserva los resultados válidos que ya figuraban en las tabla
 
 Para las partidas nuevas, el mod lee la tabla completa y comprueba que al menos un rival haya registrado el mismo identificador de partida, los mismos participantes y un resultado compatible. En 2 contra 2 se comprueba la composición de los dos equipos. Un jugador que abandone puede perder aunque su compañero gane.
 
-Si falta la confirmación de la última partida, la Gloria y el puesto quedan pendientes. Puedes volver a buscar partida. El resultado se comprueba de nuevo al actualizar la tabla. Quien tenga una puntuación imposible o una exclusión de 1 contra 1 puede consultar la tabla y seguir jugando en otras modalidades.
+Cuando Steam acepta tu envío, puedes pulsar **Buscar otra partida** aunque aún falte la confirmación del rival. Si la Liga puede comprobar el resultado anterior y su puntuación, conserva en la tabla tus victorias, derrotas y Gloria confirmadas. Tu puesto puede cambiar si otros jugadores suben o bajan. El resultado más reciente sigue pendiente en tu historial. Sin un resultado anterior verificable, el puesto queda pendiente.
 
-El filtro se aplica en el mod. Steam sigue guardando el total que envía cada cuenta. El cruce comprueba la última partida, no reconstruye todos los cambios históricos de Gloria ni impide que varias cuentas se pongan de acuerdo para enviar resultados falsos.
+La Liga vuelve a comprobar los informes al actualizar la tabla y antes de enviar el siguiente resultado desde una clasificación recuperada. Si el rival confirma a tiempo, se incorpora la partida anterior una sola vez. Si sigue pendiente, la nueva partida usa los totales confirmados. Si todavía queda un envío local, debes esperar a que Steam lo acepte para buscar en esa modalidad. Las puntuaciones imposibles y las exclusiones de 1 contra 1 siguen fuera de la clasificación.
+
+El filtro se aplica en el mod. Consultar la tabla conserva los datos originales de Steam. Los informes nuevos con historial guardan el cambio de Gloria junto con la duración. Las versiones anteriores pueden mostrar esa duración como desconocida. Para los duelos antiguos que carecen del cambio de Gloria, la Liga contrasta los encuentros anteriores y solo recupera la puntuación si el cálculo Elo da un valor único. Este cruce sigue dependiendo de los informes de los jugadores.
 
 Queda por verificar el envío de puntuaciones al terminar partidas reales con varias cuentas. Esta edición requiere que Steam acepte las escrituras desde el cliente. Si Steam rechaza la consulta o falta una tabla, la búsqueda de esa modalidad queda bloqueada. Si falla el envío del resultado, el mod lo guarda y lo reintenta. Los registros de `Logs/imperivm` permiten distinguir errores de Steam y tablas ausentes.
 
@@ -87,7 +89,9 @@ La paleta **Liga** te muestra en azul, a tus aliados en tonos verdes y a tus riv
 
 En **Opciones → Partida → Formato de estadísticas** puedes elegir qué ver al ganar o perder. **Tabla clásica (IRResumen)** viene seleccionada por defecto. **Equipos y MVP** agrupa a los jugadores por equipo y muestra al héroe de mayor nivel registrado del MVP. En ambos resúmenes puedes pulsar F4 para ver el mapa y el marcador y Esc para volver. **Juego original** conserva la pantalla del juego. La elección se guarda en tu equipo.
 
-Al terminar, la tabla muestra las civilizaciones y resalta en amarillo los máximos de cada columna. En la tabla clásica el retrato identifica la unidad más usada y el número muestra la puntuación MVP sobre 100, redondeada al entero más cercano. Pasa el ratón por encima para consultar las centésimas y, si está disponible, la cantidad de unidades de ese tipo. Pulsa el icono del gráfico para ver las estadísticas detalladas o la flecha para abrir el menú final.
+Al terminar, la tabla muestra las civilizaciones y resalta en amarillo los máximos de cada columna excepto en muertes, donde destaca el mínimo. En la tabla clásica el retrato identifica la unidad más usada y el número muestra la puntuación MVP sobre 100, redondeada al entero más cercano. Pasa el ratón por encima para consultar las centésimas y, si está disponible, la cantidad de unidades de ese tipo. Pulsa el icono del gráfico para ver las estadísticas detalladas o la flecha para abrir el menú final.
+
+En Conquista competitiva y Tempo competitivo, los dos resúmenes, el MVP, los gráficos y las nuevas partidas del perfil local consultan las bajas y muertes de Community Mod por jugador. Se usa la misma pareja de contadores que en IRResumen 63. Si ambas cifras son cero o la lectura falla, se conservan las del juego. Un cero en una sola columna sí cuenta. Cuando se desconoce el modo, se comprueban también esos contadores. Los informes que se envían a la liga mantienen los valores originales.
 
 Los dos resúmenes del mod aplican la puntuación de IRResumen 63. Las capturas valen hasta 30 puntos, el daño infligido 20, las bajas causadas 10 y la salud de las unidades eliminadas 10. Cada valor se compara con el mayor de la partida. Conservar unidades aporta hasta 20 puntos y minimizar la salud perdida hasta 10. Estas dos comparaciones usan el mínimo de la partida y suman 10 unidades o 4000 puntos de salud a ambos valores antes de dividir. Si solo algunos jugadores han ganado, sus cuatro métricas ofensivas se multiplican por 1,25 y las dos de pérdidas se dividen por 1,25 antes de la comparación.
 
@@ -112,6 +116,8 @@ Tras aceptar la actualización y reiniciar, al llegar al menú se comprueban los
 ## Tiempos de la Liga
 
 Hay 30 segundos para aceptar. Tras la aceptación, el anfitrión dispone de hasta 90 segundos para crear la sala. Cuando la sala está registrada, los jugadores tienen 60 segundos para elegir y pulsar **Listo**. Si todos están listos, comienza la cuenta atrás de 5 segundos del juego. El margen para recibir las confirmaciones de Steam solo se aplica a decisiones tomadas a tiempo.
+
+Durante la cuenta atrás, la Liga comprueba que las cuentas emparejadas estén en la sala de juego asignada y sigan listas. Si falta alguien, se interrumpe la cuenta atrás. Si se cancela el emparejamiento antes de empezar, nadie pierde puntos y se puede volver a buscar sin rendirse. Una caída tras el inicio sigue las reglas de reconexión de la partida.
 
 ## Turnos coordinados V1.4R en partidas normales
 

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
+#include "core/telemetry.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -20,6 +21,7 @@
 #include "hooks/hookcount.h"
 #include "hooks/gamestate.h"
 #include "hooks/audio.h"
+#include "game/chat.h"
 #include "game/civs.h"
 #include "game/controls.h"
 #include "game/tickparts.h"
@@ -33,6 +35,7 @@
 #include "core/warfiles.h"
 #include "core/buildid.h"
 #include "core/log.h"
+#include "core/syncdiag.h"
 #include "mods/savelib.h"
 #include "mods/modoptions.h"
 #include "net/sharemsg.h"
@@ -922,23 +925,23 @@ void SetStatus(const std::string &s)
 	g_status = s;
 }
 
-const char *const kHashNames[kBucketHashCount] = {"object positions", "checksums", "sync 3", "sync 4", "sync 5", "commands", "fire and smoke", "sync 8"};
-
-// Which of the game's sync hashes differ, and for how many buckets: a single hash that keeps differing while the
-// object positions match is a value the replay computes differently, not a game that went its own way.
+// Count all differences. A checksum can diverge long before the first wrong position.
 struct ReplayCheck {
 	unsigned matched = 0, differed = 0;
 	unsigned byHash[kBucketHashCount] = {};
+	SpectatorPositionWarning warning;
 	bool reported = false, positionsReported = false;
+	bool pauseNotice = false;
 };
 ReplayCheck g_check;
 
 void ReplayCheckSummary()
 {
 	if (!g_check.matched && !g_check.differed) return;
+	telemetry::End();
 	std::string by;
 	for (int i = 0; i < kBucketHashCount; i++) {
-		if (g_check.byHash[i]) by += (by.empty() ? "" : ", ") + std::string(kHashNames[i]) + " " + std::to_string(g_check.byHash[i]);
+		if (g_check.byHash[i]) by += (by.empty() ? "" : ", ") + std::string(SyncCounterName(i)) + " " + std::to_string(g_check.byHash[i]);
 	}
 	LogI("spectator", "the replay matched the game in %u buckets and differed in %u%s%s%s", g_check.matched, g_check.differed, by.empty() ? "" : " (",
 		by.c_str(), by.empty() ? "" : ")");
@@ -976,11 +979,12 @@ void ViewerFail(const std::string &why)
 // Those of the host's match. It only takes viewers of its own version (HostHello), so its units keep their route as this version's do.
 ReplayRules BroadcastRules()
 {
-	return {g_v.header.freeAttachment, true, true};
+	return {g_v.header.freeAttachment, true, true, CaveRules::Direct, true};
 }
 
 void RequestReplayLoad(const std::string &vfs, const ReplayRules &rules)
 {
+	ChatForgetMarks();
 	GameStageReplayRules(vfs, rules);
 	reinterpret_cast<Assign_t>(addr::kStringAssign)(reinterpret_cast<void *>(addr::kSaveName), nullptr, vfs.c_str(), static_cast<unsigned>(vfs.size()));
 	*reinterpret_cast<int *>(addr::kReplayRequest) = 1;
@@ -1214,6 +1218,7 @@ void ViewerReattach(uint8_t *game)
 	}
 	g_v.flow = kFlowWaiting;
 	At<uint32_t>(game, kReplayEnd) = g_v.ended ? g_v.endTick : 0x7fffffff;
+	g_check.warning.Observe(false);
 	while (!g_v.pending.empty()) {
 		const Msg m = g_v.pending.front();
 		g_v.pending.pop_front();
@@ -1410,6 +1415,8 @@ void SeekPoll(uint8_t *game, bool broadcast)
 		if (fresh) {
 			g_sk.reloading = false;
 			broadcast = g_sk.wasBroadcast;
+			// A rewind plays the same buckets again. Report each pass separately.
+			ReplayCheckSummary();
 			if (broadcast) {
 				ViewerReattach(game);
 				if (g_v.phase != kViewing) return;
@@ -1426,6 +1433,7 @@ void SeekPoll(uint8_t *game, bool broadcast)
 			if (GetTickCount() - g_sk.reloadAt > 30000) {
 				g_sk.reloading = false;
 				LogW("spectator", "the replay did not load again");
+				if (g_sk.wasBroadcast && game == g_v.game && g_v.phase == kViewing) ViewerReattach(game);
 			}
 			const int64_t again = g_seekReq.exchange(-1);
 			if (again >= 0) g_sk.reloadTarget = static_cast<unsigned>(std::min<int64_t>(again, 0x7ffffffe));
@@ -1458,7 +1466,8 @@ void SeekPoll(uint8_t *game, bool broadcast)
 bool SeekStep(void *timer, void *edx, unsigned target, uint8_t *game)
 {
 	SeekPoll(game, g_v.phase == kViewing && game == g_v.game);
-	if (g_sk.reloading) return true;
+	// A pending batch can fail while SeekPoll reattaches the broadcast.
+	if (g_sk.reloading || Game() != game || (g_v.phase == kFailed && g_v.quitAsked)) return true;
 	if (!g_sk.ffActive) return false;
 	if (g_ctl.paused != g_sk.ffPaused) {
 		g_sk.ffActive = false;
@@ -1470,12 +1479,14 @@ bool SeekStep(void *timer, void *edx, unsigned target, uint8_t *game)
 	unsigned &cur = At<unsigned>(game, kGameTick);
 	const unsigned limit = broadcast ? (g_v.ended ? g_v.endTick : g_v.limit) : At<unsigned>(game, kReplayEnd);
 	unsigned goal = g_sk.ffTarget;
-	if (goal > limit && limit) goal = limit;
+	if (broadcast || limit) goal = std::min(goal, limit);
 	LARGE_INTEGER f, a, b;
 	QueryPerformanceFrequency(&f);
 	QueryPerformanceCounter(&a);
 	while (cur < goal) {
-		g_origRunTicks(timer, edx, std::min(goal, cur + kCatchUpStep));
+		const unsigned before = cur;
+		RunReplayTicks(g_origRunTicks, timer, edx, std::min(goal, cur + kCatchUpStep));
+		if (!g_sk.ffActive || cur <= before) break;
 		QueryPerformanceCounter(&b);
 		if ((b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart > 80) break;
 	}
@@ -1568,8 +1579,9 @@ void __fastcall HookRunTicks(void *timer, void *edx, unsigned target)
 	if (g_v.phase != kViewing || !game || game != g_v.game || !IsDemo()) {
 		if (demo && (g_ctl.paused || g_ctl.speed > 1)) {
 			unsigned &now = At<unsigned>(game, kGameTick);
-			const unsigned before = now, delta = target > before ? target - before : 0;
-			g_origRunTicks(timer, edx, g_ctl.paused ? before : before + delta * static_cast<unsigned>(g_ctl.speed));
+			const unsigned end = At<unsigned>(game, kReplayEnd);
+			const unsigned speed = g_ctl.paused ? 0u : static_cast<unsigned>(g_ctl.speed);
+			RunReplayTicks(g_origRunTicks, timer, edx, ReplayTarget(now, target, speed, end));
 			const int back = static_cast<int>(now - target);
 			At<int>(timer, kWindowFrom) += back;
 			At<int>(timer, kWindowTo) += back;
@@ -1585,7 +1597,7 @@ void __fastcall HookRunTicks(void *timer, void *edx, unsigned target)
 			g_v.endShown = true;
 			UiNotice("The game has ended", "The players have left the game or it has finished. You can look back over it with the bar, or leave with Esc.");
 		}
-		g_origRunTicks(timer, edx, target);
+		RunReplayTicks(g_origRunTicks, timer, edx, target);
 		return;
 	}
 	const unsigned limit = g_v.ended ? g_v.endTick : g_v.limit;
@@ -1628,7 +1640,9 @@ void __fastcall HookRunTicks(void *timer, void *edx, unsigned target)
 		QueryPerformanceCounter(&a);
 		const unsigned goal = limit - std::min(limit, Buf());
 		while (cur < goal) {
-			g_origRunTicks(timer, edx, std::min(goal, cur + kCatchUpStep));
+			const unsigned before = cur;
+			RunReplayTicks(g_origRunTicks, timer, edx, std::min(goal, cur + kCatchUpStep));
+			if (cur <= before) break;
 			QueryPerformanceCounter(&b);
 			if ((b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart > kCatchUpBudget) break;
 		}
@@ -1640,19 +1654,15 @@ void __fastcall HookRunTicks(void *timer, void *edx, unsigned target)
 		}
 	}
 	else {
-		unsigned want = cur + delta * mult;
+		// A new host speed can increase the buffer while catching up.
+		if (g_v.flow == kFlowCatching) g_v.flow = kFlowLive;
+		unsigned want = SpectatorAdvance(cur, delta, mult, limit);
 		if (g_v.flow == kFlowWaiting) {
 			if (limit >= cur + Buf() || g_v.ended) g_v.flow = kFlowLive;
 			else want = cur;
 		}
-		if (g_v.flow == kFlowLive) {
-			if (want > limit) {
-				want = limit;
-				if (!g_v.ended) g_v.flow = kFlowWaiting;
-			}
-		}
-		if (want < cur) want = cur;
-		g_origRunTicks(timer, edx, want);
+		if (g_v.flow == kFlowLive && want >= limit && !g_v.ended) g_v.flow = kFlowWaiting;
+		RunReplayTicks(g_origRunTicks, timer, edx, want);
 	}
 	if (g_v.covering) {
 		const DWORD now = GetTickCount();
@@ -1788,7 +1798,8 @@ void FollowTick()
 	if (!spectatorpov::CameraAt(g_viewCams[g_follow.player], clock, x, y, zoom) || !GetCamera(cx, cy, &cz)) return;
 	// The spectator moved the camera: the follow waits until the button is pressed again.
 	const bool zoomed = cz && g_follow.lastZoom && std::abs(cz - g_follow.lastZoom) > g_follow.lastZoom / 50 + 1;
-	if (g_follow.placed && (zoomed || std::abs(cx - g_follow.lastX) > 48 || std::abs(cy - g_follow.lastY) > 48)) {
+	const bool sameCamera = (cz == 0) == (g_follow.lastZoom == 0);
+	if (g_follow.placed && sameCamera && (zoomed || std::abs(cx - g_follow.lastX) > 48 || std::abs(cy - g_follow.lastY) > 48)) {
 		g_follow.paused = true;
 		LogI("spectator", "following player %d's view: paused, the camera was moved", g_follow.player);
 		return;
@@ -1799,7 +1810,9 @@ void FollowTick()
 	}
 	g_follow.overview = zoom == kWorldCamOverviewZoom || (g_follow.hasPov && g_follow.pov.strategicMap);
 	if (g_follow.overview) zoom = kWorldCamOverviewZoom;
-	if (!WorldZoomFollowView(x, y, zoom) && (std::abs(x - cx) > 2 || std::abs(y - cy) > 2)) SetCamera(x, y);
+	else if (!zoom && g_follow.hasPov) zoom = 1000;
+	const bool newView = !g_follow.placed || !sameCamera || (!g_follow.overview && spectatorpov::CameraJump(cx, cy, cz, x, y, zoom));
+	if (!WorldZoomFollowView(x, y, zoom, newView) && (std::abs(x - cx) > 2 || std::abs(y - cy) > 2)) SetCamera(x, y);
 	GetCamera(g_follow.lastX, g_follow.lastY, &g_follow.lastZoom);
 	g_follow.placed = true;
 }
@@ -1810,6 +1823,7 @@ bool SpectatorFollowPov(PlayerPovView &out)
 	std::lock_guard<std::mutex> lock(g_followMx);
 	if (!g_follow.hasPov) return false;
 	out = g_follow.pov;
+	out.wholeMap = g_follow.overview;
 	return true;
 }
 
@@ -1933,6 +1947,7 @@ void SpectatorGameThreadTick()
 		g_ctl.speed = 1;
 		g_pauseShown = false;
 		if (!g_sk.reloading) {
+			ReplayCheckSummary();
 			g_sk.ffActive = false;
 			g_busy = false;
 			g_seekReq = -1;
@@ -1941,6 +1956,12 @@ void SpectatorGameThreadTick()
 	HostDrive(msgs);
 	for (const auto &msg : pov) AcceptPov(msg);
 	ViewerTick(msgs);
+	if (g_check.pauseNotice) {
+		g_check.pauseNotice = false;
+		UiToast(Tr("Replay paused. Unit positions no longer match the recording. Rewind to an earlier point."), true);
+	}
+	if (g_v.phase == kViewing && g_check.warning.Take(g_covering || g_sk.ffActive || g_sk.reloading))
+		UiToast(Tr("The broadcast is out of sync. Unit positions may be incorrect."), true);
 	FollowTick();
 	const bool nativeFollow = !WorldZoomCameraOn() && (g_follow.hasPov || g_follow.overview);
 	if (PovZoomFollow(Game(), nativeFollow ? g_follow.player : -1, g_follow.overview)) {
@@ -2166,7 +2187,9 @@ void __fastcall HookPlaybackTick(void *pump)
 	uint8_t *game = Game();
 	const unsigned before = game ? At<unsigned>(game, kReplayData) : 0;
 	g_origPlayback(pump);
-	if (!game || g_v.phase != kViewing || game != g_v.game) return;
+	if (!game || game != Game()) return;
+	const bool broadcast = g_v.phase == kViewing && game == g_v.game;
+	if (!broadcast && (g_v.phase != kIdle || !IsDemo() || !GameReplayRules().online)) return;
 	const unsigned after = At<unsigned>(game, kReplayData);
 	if (after != before + 1) return;
 	uint8_t *buckets = At<uint8_t *>(game, kBucketsBegin);
@@ -2175,10 +2198,26 @@ void __fastcall HookPlaybackTick(void *pump)
 	const uint32_t *now = reinterpret_cast<const uint32_t *>(addr::kSyncHashes);
 	unsigned mask = 0;
 	if (!DifferingHashes(recorded, now, mask)) return;
+	if (!before) {
+		ReplayCheckSummary();
+		telemetry::Begin(broadcast ? telemetry::Mode::Live : telemetry::Mode::Recording, telemetry::Role::Viewer);
+	}
+	if (mask && !g_check.differed) telemetry::ReplayError(BucketTickAt(game, before), mask, broadcast);
+	g_check.warning.Observe((mask & 1u) != 0);
+	// A saved replay can run into invalid orders if a long seek continues
+	// after the armies have diverged. Keep rewind available to the viewer.
+	if (!broadcast && g_check.warning.Take(false)) {
+		g_ctl.paused = true;
+		g_sk.ffActive = false;
+		g_sk.hasCam = false;
+		g_busy = false;
+		g_check.pauseNotice = true;
+		LogW("spectator", "saved replay paused after persistent position differences at tick %u", BucketTickAt(game, before));
+	}
 	std::string different;
 	for (int i = 0; i < kBucketHashCount; i++) {
 		if (!(mask & (1u << i))) continue;
-		different += (different.empty() ? "" : ", ") + std::string(kHashNames[i]);
+		different += (different.empty() ? "" : ", ") + std::string(SyncCounterName(i));
 		g_check.byHash[i]++;
 	}
 	if (different.empty()) {

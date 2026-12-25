@@ -8,6 +8,7 @@
 #define NOMINMAX
 #endif
 #include "check.h"
+#include "game/roomcountdown.h"
 #include "net/steamleague_queue.h"
 
 namespace {
@@ -50,6 +51,39 @@ void Matchmaking()
 	CHECK(BetterLobby(0, 12, 10, 50, 100));
 	CHECK(!BetterLobby(0, 12, 10, 100, 100));
 	CHECK(BetterLobby(0, 10, 12, 100, 100));
+}
+
+void LastFrameOfCountdown()
+{
+	SteamQueueView q;
+	q.queue = "1v1";
+	q.phase = SteamQueuePhase::Ready;
+	q.matchId = 42;
+	q.room = 9;
+	q.players = {Player(1, 1000), Player(2, 1000)};
+	q.players[0].host = true;
+	for (auto &card : q.players) card.accepted = card.ready = card.inRoom = true;
+	RoomCountdown clock;
+	RoomCountdownInput input;
+	input.allReady = true;
+	auto step = [&](uint32_t at, const std::vector<uint64_t> &members) {
+		input.blocked = !CanStart(q, 42, 9, 1, false, 2, members);
+		return clock.HostStep(input, at, true).event;
+	};
+	CHECK(step(0, {1, 2}) == CountdownEvent::Start);
+	CHECK(step(kRoomCountdownMs, {1}) == CountdownEvent::Cancel);
+	CHECK(step(6000, {1, 3}) == CountdownEvent::None);
+	CHECK(step(6100, {1, 1}) == CountdownEvent::None);
+	CHECK(step(6200, {1, 2, 3}) == CountdownEvent::None);
+	q.players[1].ready = false;
+	CHECK(step(6300, {1, 2}) == CountdownEvent::None);
+	q.players[1].ready = true;
+	CHECK(step(7000, {2, 1}) == CountdownEvent::Start);
+	q.players[1].inRoom = false;
+	CHECK(step(7000 + kRoomCountdownMs, {1, 2}) == CountdownEvent::Cancel);
+	q.players[1].inRoom = true;
+	CHECK(step(13000, {1, 2}) == CountdownEvent::Start);
+	CHECK(step(13000 + kRoomCountdownMs, {1, 2}) == CountdownEvent::Fire);
 }
 
 void SameRosterOnEveryPeer()
@@ -95,12 +129,12 @@ unsigned now = 1800000000;
 int64_t subsecond = 0;
 int seats = 2, refreshed = 0;
 uint32 app = 752580;
-std::vector<uint64> participants;
+std::vector<uint64> participants, inGameRoom;
 std::map<std::string, std::string> meta;
 std::map<uint64, std::map<std::string, std::string>> otherLobbies;
 std::vector<uint64> listed;
 std::map<uint64, std::map<std::string, std::string>> cards;
-bool held = false;
+bool held = false, online = true;
 std::string roomTag;
 }
 
@@ -123,7 +157,11 @@ std::string Data(uint64 id, const char *key)
 }
 std::string Name(uint64 id) { return std::to_string(id); }
 void RequestLobbySearch() { refreshed++; }
-bool InLobby(uint64 id, uint64 who) { return id == room && std::find(participants.begin(), participants.end(), who) != participants.end(); }
+bool InLobby(uint64 id, uint64 who)
+{
+	const auto &members = id == actual ? inGameRoom : participants;
+	return (id == room || id == actual) && std::find(members.begin(), members.end(), who) != members.end();
+}
 }
 
 namespace steamnet_impl {
@@ -152,6 +190,8 @@ void BindSteam()
 {
 	g_steam.mm = reinterpret_cast<MM *>(&g_steam);
 	S.SteamAPI_SteamUtils_v011 = []() { return reinterpret_cast<ISteamUtils *>(&g_steam); };
+	S.SteamAPI_SteamUser_v023 = []() { return reinterpret_cast<ISteamUser *>(&g_steam); };
+	S.SteamAPI_ISteamUser_BLoggedOn = [](ISteamUser *) { return online; };
 	S.SteamAPI_ISteamUtils_GetAppID = [](ISteamUtils *) { return app; };
 	S.SteamAPI_ISteamMatchmaking_GetLobbyOwner = [](MM *, uint64) { return me; };
 	S.SteamAPI_ISteamMatchmaking_GetLobbyMemberLimit = [](MM *, uint64) { return seats; };
@@ -225,6 +265,8 @@ void Return(uint64 call, const T &value)
 void ResetWorld()
 {
 	participants.clear();
+	inGameRoom.clear();
+	g_startedAt = 0;
 	meta.clear();
 	listed = {room};
 	otherLobbies.clear();
@@ -296,7 +338,9 @@ void FindMatch(std::vector<Client> &people, bool anotherPlaying = false)
 	}
 }
 
-void PlayOrExpire(int n, bool expire)
+enum class Scenario { Start, Expire, Missing, OtherGame, QueueDrop, Loading };
+
+void PlayOrExpire(int n, Scenario scenario)
 {
 	ResetWorld();
 	seats = n;
@@ -323,13 +367,14 @@ void PlayOrExpire(int n, bool expire)
 		CHECK(shown.room == actual);
 		CHECK(shown.roomAt == now * 1000LL);
 		CHECK(SteamQueueRoomMatches(actual));
+		CHECK(!SteamQueueRoomMatches(actual + 1));
 		auto tag = roomTag;
 		roomTag = "ranked:4";
 		CHECK(!SteamQueueRoomMatches(actual));
 		roomTag = tag;
 		p.Save();
 	}
-	if (expire) {
+	if (scenario == Scenario::Expire) {
 		now += 60;
 		people[0].Load();
 		g_lobby = actual;
@@ -339,12 +384,80 @@ void PlayOrExpire(int n, bool expire)
 		CHECK(shown.phase == Phase::Failed);
 		return;
 	}
+	inGameRoom = participants;
 	for (auto &p : people) {
 		p.Load();
 		g_lobby = actual;
 		SteamQueueReady(true);
 		SteamQueueTick();
 		p.Save();
+	}
+	people.front().Load();
+	g_lobby = actual;
+	SteamQueueTick();
+	const auto match = shown.matchId;
+	auto canStart = [&] { return CanStart(shown, match, actual, me, n == 4, n, inGameRoom); };
+	CHECK(canStart());
+	CHECK(!CanStart(shown, match + 1, actual, me, n == 4, n, inGameRoom));
+	CHECK(!CanStart(shown, match, actual + 1, me, n == 4, n, inGameRoom));
+	CHECK(!CanStart(shown, match, actual, me + 1, n == 4, n, inGameRoom));
+	CHECK(!CanStart(shown, match, actual, me, n == 4, n - 1, inGameRoom));
+	const auto guest = inGameRoom.back();
+	inGameRoom.back() = me + 100;
+	CHECK(!canStart());
+	inGameRoom.back() = me;
+	CHECK(!canStart());
+	inGameRoom.back() = guest;
+	if (scenario == Scenario::OtherGame) {
+		people.back().Load();
+		g_lobby = actual + 1;
+		otherLobbies[g_lobby]["playing"] = "1";
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Failed);
+		people.front().Load();
+		g_lobby = actual;
+		SteamQueueTick();
+		CHECK(!canStart());
+		q.lostSince = GetTickCount64() - 6000;
+		q.nextStep = 0;
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Failed);
+		return;
+	}
+	if (scenario == Scenario::Missing || scenario == Scenario::Loading) {
+		// Still in the invisible queue with a stale seat. The game room knows the player left.
+		inGameRoom.pop_back();
+		if (scenario == Scenario::Loading) g_startedAt = now;
+		q.nextStep = 0;
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Ready && !canStart());
+		CHECK(!CanStart(shown, match, actual, me, n == 4, n, participants));
+		cards[guest]["seat"] = "playing";
+		now += 66;
+		q.nextStep = 0;
+		SteamQueueTick();
+		CHECK(shown.phase == (scenario == Scenario::Loading ? Phase::Ready : Phase::Failed));
+		return;
+	}
+	if (scenario == Scenario::QueueDrop) {
+		online = false;
+		SteamQueueDisconnected();
+		CHECK(!canStart());
+		q.nextStep = 0;
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Ready && !canStart());
+		online = true;
+		q.nextStep = 0;
+		SteamQueueTick();
+		CHECK(canStart());
+		participants.pop_back();
+		q.nextStep = 0;
+		SteamQueueTick();
+		CHECK(shown.phase == Phase::Ready && !canStart());
+		participants.push_back(guest);
+		q.nextStep = 0;
+		SteamQueueTick();
+		CHECK(canStart());
 	}
 	now += 70;
 	for (auto &p : people) {
@@ -441,10 +554,10 @@ void QueueSimulation()
 	ParallelSearch(2);
 	ParallelSearch(4);
 	AsymmetricListing();
-	PlayOrExpire(2, false);
-	PlayOrExpire(4, false);
-	PlayOrExpire(2, true);
-	PlayOrExpire(4, true);
+	for (int n : {2, 4}) {
+		for (auto scenario : {Scenario::Start, Scenario::Expire, Scenario::Missing, Scenario::OtherGame, Scenario::QueueDrop, Scenario::Loading})
+			PlayOrExpire(n, scenario);
+	}
 	ResetWorld();
 	seats = 2;
 	std::vector<Client> duel(2);
@@ -531,6 +644,7 @@ int main()
 {
 	Metadata();
 	Matchmaking();
+	LastFrameOfCountdown();
 	SameRosterOnEveryPeer();
 #ifdef IMPERIVM_TEST_STEAM_QUEUE
 	QueueSimulation();

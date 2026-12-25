@@ -34,6 +34,7 @@
 #include "net/rejoin.h"
 #include "net/patrons.h"
 #include "net/steamleague.h"
+#include "net/steamleague_queue.h"
 #include "net/steamleague_hub.h"
 #include "net/steamnet.h"
 #include "ui/leaguemapthumb.h"
@@ -441,7 +442,8 @@ void RoomStep(const LeagueRankedView &v, DWORD now)
 	if (g_s.room.id && (g_s.room.info.leagueTag == tag || g_s.room.id == LeagueTicketLobby(v.ticket))) {
 		LeagueRankedInRoom();
 		// Ready or not, from the panel or the room's own screen: the server gives the room a minute to start.
-		if (GameRoomActive() && !g_s.game.busy) LeagueRankedReady(LocalReady(g_s.game));
+		if (GameRoomActive() && !g_s.game.busy && (!SteamLeagueEnabled() || g_s.room.id == LeagueTicketLobby(v.ticket)))
+			LeagueRankedReady(LocalReady(g_s.game));
 		if (TeamTicket(v.ticket) && now - g_auto.teamAt > 1000) {
 			g_auto.teamAt = now;
 			SetOwnTeam(v);
@@ -1052,6 +1054,7 @@ void RankedAction(int arg)
 		LeagueRankedResultSeen();
 		break;
 	case kRkAgain:
+		if (!LeagueCanSearchAgain(r.view, SteamLeagueEnabled(), SteamOwnId())) break;
 		r.resultOpen = false;
 		r.sub = kRankedHub;
 		LeagueRankedResultSeen();
@@ -1503,14 +1506,25 @@ int PaintRankedMark(Painter &p, const State &st, int x, int y, int h)
 
 StartBlock RankedStartBlocker(const State &st, const GameRoomSnapshot &g)
 {
-	if (!RankedRoomLocked(st)) return {};
 	const LeagueRankedView &v = st.ranked.view;
 	const bool steam = SteamLeagueEnabled();
+	const bool assigned = steam && st.room.id && v.ticketLoaded && st.room.id == LeagueTicketLobby(v.ticket);
+	if (!assigned && !RankedRoomLocked(st)) return {};
 	const bool team = st.room.info.mode == kLeagueTeamRoomMode || (steam && v.ticketLoaded && TeamTicket(v.ticket));
 	if (!LeagueRoomHeld(g, st.room.id, steam) || (steam && team && (!v.ticketLoaded || !RankedTeamMapHeld(g, v.ticket.map))))
 		return {Tr("Preparing the room..."), Tr("The league's options are being set in the room.")};
 	int humans = 0;
 	for (const GameRoomSlot &s : g.slots) humans += s.used && (s.type == 3 || (s.type == 1 && BotTicket(v))) ? 1 : 0;
+	if (steam && !(assigned && v.ticket.startedAt)) {
+		std::vector<uint64_t> members;
+		for (const auto &m : st.room.members) members.push_back(m.id);
+		if (!assigned || !st.room.owner || !v.host || v.phase != LeagueRankedPhase::Ready ||
+			st.room.info.leagueTag != LeagueRankedRoomTag(v.matchId) ||
+			!steamqueue::CanStart(SteamQueueState(), v.matchId, st.room.id, SteamOwnId(), team, humans, std::move(members))) {
+			if (team) return {Tr("Waiting for the four players..."), Tr("The game starts when the four players of the match are in the room.")};
+			return {Tr("Waiting for your opponent..."), Tr("The game starts when your opponent is in the room.")};
+		}
+	}
 	// Its players get ready by themselves under the panel: the host alone must not start the game.
 	if (!team && humans < 2) return {Tr("Waiting for your opponent..."), Tr("The game starts when your opponent is in the room.")};
 	if (!team) return {};

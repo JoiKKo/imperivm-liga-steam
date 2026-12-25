@@ -87,4 +87,5 @@ bool ChatAddGameNotice(const std::string &text, bool error);
 
 uint32_t ChatLogSerial();
 std::vector<ChatEntry> ChatLogLines();
+void ChatForgetMarks();
 void ChatGameTick();

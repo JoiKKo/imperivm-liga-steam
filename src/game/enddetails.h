@@ -7,6 +7,7 @@
 
 // Game thread. Empty when the game cannot confirm the information.
 std::string EndGameTitle();
+std::string EndGameModeKey();
 std::string EndPlayerCivilization(int index);
 
 struct EndRoomDetails {

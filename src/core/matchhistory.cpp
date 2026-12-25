@@ -20,9 +20,9 @@ MatchResult MatchResultOf(const MatchFacts &m)
 double MatchMetricValue(const MatchFacts &m, MatchMetric metric)
 {
 	switch (metric) {
-	case kMetricKills: return m.kills;
-	case kMetricLosses: return m.losses;
-	case kMetricKillsPerLoss: return static_cast<double>(m.kills) / std::max<uint32_t>(1, m.losses);
+	case kMetricKills: return MatchKillsOf(m);
+	case kMetricLosses: return MatchDeathsOf(m);
+	case kMetricKillsPerLoss: return MatchKillRatio(MatchKillsOf(m), MatchDeathsOf(m));
 	case kMetricArmy: return m.armyMax;
 	case kMetricGold: return m.gold;
 	case kMetricDuration: return m.durationMs / 60000.0;

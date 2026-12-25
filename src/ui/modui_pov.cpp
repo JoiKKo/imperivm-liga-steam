@@ -20,15 +20,18 @@ SpectatorPovPicture SpectatorPovPrepare(int width, int height)
 {
 	SpectatorPovPicture picture;
 	PlayerPovView view;
-	if (width <= 0 || height <= 0 || !SpectatorFollowPov(view) || view.strategicMap != BigMapShown()) return picture;
+	if (width <= 0 || height <= 0 || !SpectatorFollowPov(view)) return picture;
 	SpectatorState state;
 	if (!SpectatorControls(state) || state.follow != view.player || state.followPaused || state.busy) return picture;
+	const bool classic = BigMapShown(), overview = WorldCamAt(WorldCamNow()).overview;
+	if (view.wholeMap != (classic || overview)) return picture;
 	picture.width = width;
 	picture.height = height;
 	picture.rgb = state.followRgb;
-	auto project = [width, height](const PovPoint &point) {
+	auto project = [width, height, classic, &view](const PovPoint &point) {
 		SpectatorPovPicture::Point pixel;
-		if (!PlayerPovScreenPoint(point, width, height, pixel.x, pixel.y)) return SpectatorPovPicture::Point{};
+		if (!view.CanProject(point.space, classic) || !PlayerPovScreenPoint(point, classic, width, height, pixel.x, pixel.y))
+			return SpectatorPovPicture::Point{};
 		return pixel;
 	};
 	picture.cursor = project(view.cursor);
@@ -41,7 +44,7 @@ SpectatorPovPicture SpectatorPovPrepare(int width, int height)
 		if (at.x < 0 && command.empty()) continue;
 		picture.clicks.push_back({at, click.button, view.clock - click.clock, std::move(command)});
 	}
-	if (!view.selection.empty() && !view.strategicMap && !WorldCamAt(WorldCamNow()).overview) {
+	if (!view.selection.empty() && !view.wholeMap) {
 		picture.units.reserve(view.selection.size());
 		for (uint16_t handle : view.selection) {
 			SpectatorPovPicture::Point at;

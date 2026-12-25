@@ -35,6 +35,7 @@
 #include "game/worldhooks.h"
 #include "game/worldterrain.h"
 #include "hooks/displaymode.h"
+#include "hooks/gamestate.h"
 #include "hooks/selectionguard.h"
 
 namespace {
@@ -945,7 +946,8 @@ void WorldZoomButtonsLost()
 void WorldZoomMatchLoaded()
 {
 	Ours ours;
-	StepBackground(g_resume.viewAgain ? kLandStepMs : kLandLoadingMs);
+	// Keep the game thread available for the first native packets while terrain continues in WorldZoomGameTick.
+	StepBackground(g_resume.viewAgain || GameIsMultiplayer() ? kLandStepMs : kLandLoadingMs);
 }
 
 void WorldZoomViewAgain()
@@ -1132,7 +1134,7 @@ bool WorldZoomFootprint(int rect[4])
 	return rect[0] <= rect[2] && rect[1] <= rect[3];
 }
 
-bool WorldZoomFollowView(int x, int y, int zoom)
+bool WorldZoomFollowView(int x, int y, int zoom, bool newView)
 {
 	if (!g_cam.on || ViewLocked()) return false;
 	Ours ours;
@@ -1142,7 +1144,7 @@ bool WorldZoomFollowView(int x, int y, int zoom)
 	const bool changeMode = WorldCamWholeMap(current, g_cam.zMin) != WorldCamWholeMap(target, g_cam.zMin);
 	WorldCamRestore(static_cast<float>(x), static_cast<float>(y), target, WorldCamNow());
 	g_cam.external = false;
-	Capture(true, changeMode ? target : 0);
+	Capture(true, changeMode || newView ? target : 0);
 	return true;
 }
 

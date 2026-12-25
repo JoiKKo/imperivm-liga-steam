@@ -78,6 +78,16 @@ void Metrics()
 	CHECK(Near(MatchMetricValue(m, kMetricGold), 5000));
 	CHECK(Near(MatchMetricValue(m, kMetricDuration), 90));
 	CHECK(Near(MatchMetricValue(Game(10, false, false, 7, 0), kMetricKillsPerLoss), 7));
+	m.scriptKills = 18;
+	CHECK(Near(MatchMetricValue(m, kMetricKills), 30));
+	m.scriptDeaths = 0;
+	CHECK(Near(MatchMetricValue(m, kMetricKills), 18));
+	CHECK(Near(MatchMetricValue(m, kMetricLosses), 0));
+	CHECK(Near(MatchMetricValue(m, kMetricKillsPerLoss), 18));
+	CHECK(Near(MatchMetricAverage({m, Game(10, true, true, 6, 9)}, kMetricKills), 12));
+	m.scriptKills = 0;
+	m.scriptDeaths = 12;
+	CHECK(Near(MatchMetricValue(m, kMetricKillsPerLoss), 0));
 }
 
 void Select()

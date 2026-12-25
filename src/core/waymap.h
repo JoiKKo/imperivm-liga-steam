@@ -52,6 +52,13 @@ public:
 
 	// The closed tiles may be others since the last way; without it they are taken as they were.
 	void Changed() { changed_ = true; }
+	// The engine can run several ticks in one call, including during a rewind.
+	void AtTick(uint32_t tick)
+	{
+		if (!hasTick_ || tick != tick_) Changed();
+		tick_ = tick;
+		hasTick_ = true;
+	}
 	// Does part(i) for each i below `parts`, in any order and at once if it can; without it, one after another.
 	typedef std::function<void(int parts, const std::function<void(int i)> &part)> Share;
 	void SetShare(Share share) { share_ = std::move(share); }
@@ -154,4 +161,6 @@ private:
 	Made made_;
 	uint64_t now_ = 0;
 	bool changed_ = true;
+	bool hasTick_ = false;
+	uint32_t tick_ = 0;
 };

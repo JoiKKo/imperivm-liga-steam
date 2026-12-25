@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Imperivm Resurrected contributors
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+#include "core/telemetry.h"
 #include "net/rejoin_internal.h"
 #include "net/leagueclient.h"
 #include "net/netdrop.h"
 #include "net/steamnet.h"
+#include "net/transportstart.h"
 #include "net/turnduel.h"
 #include "net/turnpause.h"
 #include "net/turnrender.h"
@@ -30,7 +32,7 @@
 
 namespace rejoin_impl {
 namespace {
-constexpr unsigned kFirstTurn = 20;
+using transportstart::kFirstTurn;
 constexpr unsigned kMaxHeldBatches = 256;
 // Size the inbox for a full window of frames, their direct copies and
 // the extra outstanding inputs. Leave room for state and exclusion packets.
@@ -180,6 +182,7 @@ void ReportStop()
 	const uint64_t match = g.original.match ? g.original.match : g.room.match ? g.room.match : SteamGameStartedAtMs();
 	LogE("match", "session failure id=%llu local=%d tick=%u kind=turns generation=%u", match,
 		s.Started() ? static_cast<int>(g.room.local) : -1, tick, g.original.generation);
+	if (s.Error() == "turn timeout" || s.Error() == "team wait timeout") telemetry::Signal(telemetry::Timeout);
 	LogE("net", "coordinated turns stopped at tick %u after %u checked states: origin %s, original tick %u, sender %s, reason %s",
 		g.tick, s.Checked(), origin.c_str(), tick, sender.c_str(), s.Error().c_str());
 	std::string text = "Last coordinated turn cancellation\r\nMatch start (ms): " + std::to_string(match) +
@@ -206,7 +209,7 @@ void ReportStop()
 			text += "\r\n";
 		}
 		if (!s.ComparedStates().empty()) text += "Compared snapshots (columns in desync.txt):\r\n" + s.ComparedStates();
-		SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick), s.ComparedStates());
+		SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick), s.ComparedStates(), g.original.generation, false);
 	}
 	EnsureLogDir();
 	if (!WriteFileAll(DiskPath("logs/imperivm/rejoin/turns.txt"), text))
@@ -822,6 +825,7 @@ void TurnGameThreadTick()
 		} else FinishLastPlayer();
 	} else if (g.session.Removed()) {
 		if (g.session.Isolated()) SendAll();
+		else telemetry::Signal(telemetry::Lag);
 		g.exiting = true;
 		g.recovering = false;
 		g.held.clear();
@@ -833,7 +837,7 @@ void TurnGameThreadTick()
 			LeagueMatchIsolated();
 			const unsigned tick = g.session.DesyncTick();
 			LogW("net", "coordinated turns: local desync after defeat on tick %u, seat %u", tick, g.room.local);
-			SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick) + ", local exit after defeat", g.session.ComparedStates());
+			SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick) + ", local exit after defeat", g.session.ComparedStates(), g.original.generation, true);
 			UiToast(Tr("You went out of sync after defeat. Returning to the menu."), true);
 		} else UiToast(Tr("You fell too far behind to catch up. Returning to the menu."), true);
 		if (!RejoinExitToMenu(g.game)) {

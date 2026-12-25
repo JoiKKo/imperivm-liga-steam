@@ -11,6 +11,9 @@ namespace turns {
 namespace {
 constexpr unsigned kTimeoutMs = 12000;
 constexpr unsigned kActiveTimeoutMs = 2 * kWindow * kStepMs;
+// Signed orders may keep arriving through the coordinator while two guests
+// cannot reach each other. Keep at most 1 MiB of pending proofs per sender.
+constexpr unsigned kMaxAwaiting = 16384;
 
 std::string MismatchPrefix(unsigned tick)
 {
@@ -434,7 +437,7 @@ bool Session::ConfirmInputs(const Frame &frame) const
 	for (const Input &in : frame.inputs) {
 		if (in.seat >= kSeats) return false;
 		if (inputs_[in.seat].empty()) {
-			if (in.seat == room_.local || !Verify(in) || awaitingDirect_[in.seat].size() >= kWindow) return false;
+			if (in.seat == room_.local || !Verify(in) || awaitingDirect_[in.seat].size() >= kMaxAwaiting) return false;
 			continue;
 		}
 		const Input &direct = inputs_[in.seat].front();
@@ -531,9 +534,11 @@ bool Session::ResolveSplit(const Check &check, unsigned members, unsigned previo
 		}
 	}
 	if (isolated && seen != members) return true;
-	// Keep the evidence locally without changing the bounded abort message.
-	comparedStates_ = "Seat " + std::to_string(first) + ": " + SyncSnapshotLine(a) +
-		"\r\nSeat " + std::to_string(other) + ": " + SyncSnapshotLine(b) + "\r\n";
+	// Preserve every available sample, including matching seats, without waiting for missing votes or enlarging the abort.
+	comparedStates_.clear();
+	for (unsigned i = 0; i < kSeats; ++i) {
+		if (seen & (1u << i)) comparedStates_ += "Seat " + std::to_string(i) + ": " + SyncSnapshotLine(check.states[i]) + "\r\n";
+	}
 	if (isolated && !(isolated & (isolated - 1))) {
 		desynced_ |= isolated;
 		desyncTick_ = static_cast<unsigned>(a.tick);
@@ -556,7 +561,10 @@ bool Session::ReviewChecks(unsigned members)
 	members &= ~desynced_;
 	while (!checks_.empty() && members) {
 		const auto &check = checks_.begin()->second;
-		if (check.split && !ResolveSplit(check, members, previousDefeats_.Agreed(members))) return false;
+		// At the retirement boundary a missing guest may still owe its
+		// preceding vote. FIFO guarantees that every current voter has sent it.
+		const unsigned voters = checks_.begin()->first == retiredBefore_ ? members & check.seen : members;
+		if (check.split && !ResolveSplit(check, members, previousDefeats_.Agreed(voters))) return false;
 		if (Removed() || (check.seen & members) != members) break;
 		members &= ~desynced_;
 		previousDefeats_ = check.defeated;
@@ -570,9 +578,24 @@ bool Session::CheckState(unsigned seat, const SyncSnapshot &state, unsigned defe
 {
 	if (state.tick < 0 || static_cast<unsigned>(state.tick) != nextState_[seat]++) return Fail("state sequence");
 	if (desynced_ & (1u << seat)) return true;
-	auto &check = checks_[state.tick];
-	// Other senders can overtake the coordinator's roster notification.
-	if (checks_.size() > kWindow + kInputCredit) return Fail("unconfirmed states");
+	const unsigned tick = static_cast<unsigned>(state.tick);
+	if (tick < retiredBefore_) {
+		if (tick + 1 == retiredBefore_) previousDefeats_.masks[seat] = defeated;
+		return true;
+	}
+	if (checks_.size() >= kWindow + kInputCredit && !checks_.count(tick)) {
+		// Only the coordinator can advance past the exclusion window, and
+		// only after checking every remaining player. A guest can retire an
+		// older matching sample without counting it as fully confirmed.
+		const auto oldest = checks_.begin();
+		const unsigned required = (1u << room_.local) | (1u << Coordinator());
+		if (room_.local == Coordinator() || tick <= oldest->first || oldest->second.split || (oldest->second.seen & required) != required ||
+			nextState_[Coordinator()] - oldest->first <= kWindow) return Fail("unconfirmed states");
+		retiredBefore_ = oldest->first + 1;
+		previousDefeats_ = oldest->second.defeated;
+		checks_.erase(oldest);
+	}
+	auto &check = checks_[tick];
 	if (!check.seen) check.firstSeat = seat;
 	else if (!SyncSnapshotDiff(check.states[check.firstSeat], state).empty()) check.split = true;
 	check.states[seat] = state;
