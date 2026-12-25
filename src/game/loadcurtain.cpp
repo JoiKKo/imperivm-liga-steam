@@ -67,7 +67,12 @@ void *__fastcall HookCreateGame(void *ecx, void *edx)
 void *__cdecl HookLoadReplay(const char *path)
 {
 	Lower("a replay is loaded");
-	return GameLoadReplayWithRules(path, g_origLoadReplay);
+	void *error = GameLoadReplayWithRules(path, g_origLoadReplay);
+	if (error) {
+		LogW("saves", "the game rejected the replay during loading");
+		LoadCurtainLift("replay load failed");
+	}
+	return error;
 }
 
 bool __cdecl HookMainMenuLoop(void *settings, int *args)

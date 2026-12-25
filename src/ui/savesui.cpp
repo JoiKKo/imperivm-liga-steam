@@ -22,6 +22,7 @@
 #include "mods/mods_campaign.h"
 #include "mods/mods.h"
 #include "net/mpsave.h"
+#include "net/spectator.h"
 #include "ui/mpui.h"
 #include "mods/savelib.h"
 #include "ui/savesui.h"
@@ -560,8 +561,8 @@ void UpdatePlayers(State &st)
 {
 	st.info = MpSaveInfo();
 	const SaveRec *r = FindRec(st, st.selPath);
-	if (!r || r->kind != kSaveStrategy) return;
-	st.info = MpSaveReadInfo(r->vfsPath);
+	if (!r || (r->kind != kSaveStrategy && r->kind != kSaveReplay)) return;
+	if (r->kind == kSaveStrategy) st.info = MpSaveReadInfo(r->vfsPath);
 	// A replay is no save the game can read: its players are the ones the mod noted beside it when it was written.
 	if ((!st.info.valid || st.info.players.empty()) && !r->players.empty()) {
 		st.info = MpSaveInfo();
@@ -703,6 +704,34 @@ void SelectAll(State &st)
 }
 
 bool InGame() { return *reinterpret_cast<void **>(addr::kGame) != nullptr; }
+
+bool CheckReplay(const SaveRec &rec)
+{
+	if (InGame() && MpSaveInMultiplayer()) {
+		ModUiToast(Tr("You are in an online game: leave it to load another one."), true);
+		return false;
+	}
+	const auto status = SpectatorCheckReplay(rec.vfsPath, rec.diskPath);
+	if (status == replay::Status::Ready) return true;
+	LogW("saves", "replay header rejected: %s", status == replay::Status::Unavailable ? "unreadable file" :
+		status == replay::Status::Damaged ? "damaged file" : status == replay::Status::WrongVersion ? "engine version" : "not a replay");
+	switch (status) {
+	case replay::Status::Unavailable:
+		ModUiToast(Tr("Could not read the replay. Check that the file is still in the profile folder."), true);
+		break;
+	case replay::Status::Damaged:
+		ModUiToast(Tr("The replay is incomplete or damaged. Ask for another copy of the original .dmo file."), true);
+		break;
+	case replay::Status::WrongVersion:
+		ModUiToast(Tr("This replay requires another version of the game engine. Open it with the version used to record it."), true);
+		break;
+	case replay::Status::WrongType:
+		ModUiToast(Tr("This file is not a replay. Choose the original .dmo recording."), true);
+		break;
+	default: break;
+	}
+	return false;
+}
 
 void ExecuteLoad(const SaveRec &rec)
 {
@@ -951,6 +980,7 @@ void DoAction(State &st, int action, int arg)
 	case kLoad:
 		if (st.mode == 1) break;
 		if (sel && st.sel.size() == 1) {
+			if (sel->kind == kSaveReplay && !CheckReplay(*sel)) break;
 			const ModCheck mc = CheckFor(st, *sel);
 			// A campaign of Imperivm I or II is loaded with its own content, and anything else without it.
 			std::vector<std::string> ids;

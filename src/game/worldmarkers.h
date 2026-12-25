@@ -34,6 +34,11 @@ inline uint32_t WorldArmyColor(uint32_t owner, uint32_t selection)
 	return r * to / top | (g * to / top) << 8 | (b * to / top) << 16 | 0xff000000u;
 }
 
+inline uint32_t WorldMuleColor(uint32_t owner, bool owners, bool hidden, bool held)
+{
+	return owners && !hidden && !held ? WorldArmyColor(owner, 0) : 0;
+}
+
 struct WorldHungerMember {
 	uint16_t handle, leader;
 	int x, y, barY;

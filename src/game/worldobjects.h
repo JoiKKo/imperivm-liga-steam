@@ -128,6 +128,8 @@ struct WorldScene {
 	std::vector<WorldMarker> markers;
 	std::vector<WorldSprite> armies;
 	WorldArmyBounds armyBounds;
+	std::vector<WorldSprite> mules;
+	WorldArmyBounds muleBounds;
 	std::vector<WorldIcon> icons;
 	bool tracking = false;
 	uint64_t fogEpoch = 0;
