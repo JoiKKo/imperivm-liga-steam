@@ -213,6 +213,8 @@ struct LeagueRankedView {
 	// The first ten and the page around the player, for the hub.
 	bool boardLoaded = false;
 	bool awaitingOpponent = false;
+	// The account whose local score is ready for another search in this queue.
+	uint64_t steamSearchOwner = 0;
 	LeagueBoard top, around;
 	// The page the full leaderboard asked for, and what it asked.
 	bool pageLoading = false, pageLoaded = false;
@@ -283,6 +285,14 @@ struct LeagueRankedView {
 	std::string badgeError;
 };
 LeagueRankedView LeagueRankedState();
+inline bool LeagueCanSearchAgain(const LeagueRankedView &v, bool steam, uint64_t own)
+{
+	if (v.phase != LeagueRankedPhase::Idle) return false;
+	if (!steam) return true;
+	const auto &out = v.result;
+	return own && v.steamSearchOwner == own && out.state != LeagueResultState::Sending && out.answer.status != "pending_steam" &&
+		(out.state != LeagueResultState::Awaiting || out.answer.status == "awaiting_opponent");
+}
 // Picks the queue the hub shows and searches: its leaderboard and games are read again.
 void LeagueRankedSelectQueue(const std::string &queue);
 // GET /v1/league/season in the language of the game, at most every ten minutes unless forced.

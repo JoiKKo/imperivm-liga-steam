@@ -53,6 +53,36 @@ inline uint32_t SpectatorClockBefore(uint32_t clock, uint32_t nextTick)
 	return nextTick ? (std::min)(clock, nextTick - 1) : 0;
 }
 
+inline uint32_t SpectatorAdvance(uint32_t current, uint32_t delta, uint32_t speed, uint32_t limit)
+{
+	if (current >= limit) return current;
+	return current + static_cast<uint32_t>((std::min<uint64_t>)(limit - current, uint64_t(delta) * speed));
+}
+
+// Only accelerate the part before the recorded end. The game still needs its
+// normal update at the end of a saved replay to finish playback.
+inline uint32_t ReplayTarget(uint32_t current, uint32_t target, uint32_t speed, uint32_t end)
+{
+	if (!speed || target <= current) return current;
+	if (end && target >= end) return target;
+	return SpectatorAdvance(current, target - current, speed, end ? end : UINT32_MAX);
+}
+
+// Keep logging every mismatch. Warn the viewer once, after a persistent
+// position mismatch, when the catch-up screen has gone away.
+struct SpectatorPositionWarning {
+	unsigned consecutive = 0;
+	bool shown = false;
+
+	void Observe(bool different) { consecutive = different ? consecutive + 1 : 0; }
+	bool Take(bool covered)
+	{
+		if (shown || covered || consecutive < 3) return false;
+		shown = true;
+		return true;
+	}
+};
+
 inline SpectatorBatch PlanSpectatorBatch(const std::vector<SpectatorRecord> &records, size_t start, uint32_t visible, SpectatorBatchKind kind)
 {
 	size_t end = start, bytes = 0;

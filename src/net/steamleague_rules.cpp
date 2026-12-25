@@ -3,7 +3,6 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "net/steamleague_rules.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -147,12 +146,15 @@ LeagueRankedResult Score(const LeagueMatchTicket &t, const LeagueReport &r, cons
 		if (side == winner && p.result == "loss") return {};
 	}
 	const double diff = (rivals - allies) / (team ? 2.0 : 1.0);
-	const double expected = 1.0 / (1.0 + std::pow(10.0, std::clamp(diff / 400.0, -10.0, 10.0)));
-	const int change = static_cast<int>(std::lround(kSteamEloFactor * ((myResult > 0 ? 1.0 : 0.0) - expected)));
+	return RatingChange(me->glory, SteamGloryAfter(me->glory, diff, myResult > 0));
+}
+
+LeagueRankedResult RatingChange(int gloryBefore, int gloryAfter)
+{
 	LeagueRankedResult result;
 	result.present = true;
-	result.gloryBefore = me->glory;
-	result.gloryAfter = std::clamp(me->glory + change, 0, 1000000);
+	result.gloryBefore = gloryBefore;
+	result.gloryAfter = gloryAfter;
 	result.delta = result.gloryAfter - result.gloryBefore;
 	const int before = LeagueDivisionIndex(result.gloryBefore), after = LeagueDivisionIndex(result.gloryAfter);
 	result.tierBefore = LeagueIndexTier(before);

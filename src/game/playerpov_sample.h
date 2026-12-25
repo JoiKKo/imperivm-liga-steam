@@ -26,6 +26,16 @@ struct Rect {
 	int left = 0, top = 0, right = 0, bottom = 0;
 };
 
+// CVXZoomMap stretches the whole projected map (+0x628) to its bitmap's inclusive destination.
+// The ordinary view (+0x618) stays centred on the last region visited on the ground.
+inline bool ClassicMapRects(const char *dialog, const char *visible, Rect &pixels, Rect &map)
+{
+	if (!dialog || !visible) return false;
+	pixels = {Field<int>(dialog, 4), Field<int>(dialog, 8), Field<int>(dialog, 0xc), Field<int>(dialog, 0x10)};
+	map = {Field<int>(visible, 0x628), Field<int>(visible, 0x62c), Field<int>(visible, 0x630), Field<int>(visible, 0x634)};
+	return pixels.left < pixels.right && pixels.top < pixels.bottom && map.left < map.right && map.top < map.bottom;
+}
+
 inline bool Project(const Rect &from, const Rect &to, int sx, int sy, int &x, int &y)
 {
 	return RespawnProjectAxis(sx, from.left, from.right, to.left, to.right, x) &&

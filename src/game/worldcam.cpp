@@ -389,7 +389,10 @@ bool WorldCamView(int64_t now, int &x, int &y, int &zoom, WorldCamScale scale)
 	if (!s.on) return false;
 	x = static_cast<int>(std::lround(s.cx));
 	y = static_cast<int>(std::lround(s.cy));
-	zoom = scale == WorldCamScale::Follow && s.overview ? kWorldCamOverviewZoom : std::max(1, static_cast<int>(std::lround(g_glide.zTo * 1000)));
+	// Pair the centre with the scale visible at this instant, even during a wheel glide.
+	if (scale == WorldCamScale::Follow)
+		zoom = s.overview ? kWorldCamOverviewZoom : std::max(500, static_cast<int>(std::lround(s.z * 1000)));
+	else zoom = std::max(1, static_cast<int>(std::lround(g_glide.zTo * 1000)));
 	return true;
 }
 

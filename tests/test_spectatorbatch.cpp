@@ -16,6 +16,31 @@ int main()
 	CHECK_EQ(SpectatorBucketCount(512, 512 - kBucketSize), 0u);
 	CHECK_EQ(SpectatorBucketCount(512, 512 + kBucketSize - 1), 0u);
 	CHECK_EQ(SpectatorBucketCount(512, 512 + 2 * kBucketSize), 2u);
+	// A host speed change can leave catch-up with less than the new buffer.
+	// No playback rate can cross the last announced clock or rewind it.
+	CHECK_EQ(SpectatorAdvance(98000, 750, 4, 100000), 100000u);
+	CHECK_EQ(SpectatorAdvance(98000, 100, 4, 100000), 98400u);
+	CHECK_EQ(SpectatorAdvance(100010, 750, 4, 100000), 100010u);
+	CHECK_EQ(SpectatorAdvance(98000, 0x80000000u, 2, 100000), 100000u);
+	CHECK_EQ(ReplayTarget(49193, 49361, 8, 71201), 50537u);
+	CHECK_EQ(ReplayTarget(49361, 53000, 8, 71201), 71201u);
+	CHECK_EQ(ReplayTarget(71201, 71202, 8, 71201), 71202u);
+	CHECK_EQ(ReplayTarget(71201, 71202, 0, 71201), 71201u);
+	CHECK_EQ(ReplayTarget(71201, 49193, 8, 0), 71201u);
+	CHECK_EQ(ReplayTarget(0, 0x40000000u, 8, 0), UINT32_MAX);
+	SpectatorPositionWarning warning;
+	warning.Observe(true);
+	warning.Observe(true);
+	warning.Observe(false);
+	warning.Observe(true);
+	CHECK(!warning.Take(false));
+	warning.Observe(true);
+	CHECK(!warning.Take(false));
+	warning.Observe(true);
+	CHECK(!warning.Take(true));
+	CHECK(warning.Take(false));
+	warning.Observe(true);
+	CHECK(!warning.Take(false));
 
 	std::string bytes = "previous record";
 	unsigned writeCalls = 0;

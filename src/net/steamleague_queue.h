@@ -47,6 +47,23 @@ inline uint64_t Number(const std::string &s, uint64_t invalid = 0)
 	return result.ec == std::errc() && result.ptr == s.data() + s.size() ? n : invalid;
 }
 
+// The invisible queue lobby, the Steam game room and the engine's slots can change on different frames.
+inline bool CanStart(const SteamQueueView &q, int64_t match, uint64_t room, uint64_t host, bool team,
+	int humans, std::vector<uint64_t> members)
+{
+	const size_t seats = team ? 4 : 2;
+	if (!room || !host || match <= 0 || q.phase != SteamQueuePhase::Ready || q.matchId != match || q.room != room ||
+		q.queue != (team ? "2v2" : "1v1") || q.players.size() != seats || members.size() != seats || humans != static_cast<int>(seats)) return false;
+	if (std::count(members.begin(), members.end(), host) != 1) return false;
+	for (const auto &card : q.players) {
+		const auto id = Number(card.steamId);
+		const auto found = std::find(members.begin(), members.end(), id);
+		if (!id || card.host != (id == host) || !card.accepted || !card.inRoom || !card.ready || found == members.end()) return false;
+		members.erase(found);
+	}
+	return true;
+}
+
 inline LeagueSearchWindow Window(int glory, int64_t waited)
 {
 	if (waited >= 120000) return {true, -1, -1};

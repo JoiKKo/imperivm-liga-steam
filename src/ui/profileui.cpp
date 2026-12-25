@@ -123,6 +123,8 @@ Card BuildCard(const ProfileSlot &slot, const std::vector<RankStep> &ranks)
 	if (!c.summary.bestUnit.empty()) c.bestUnit = ProfileUnitName(c.summary.bestUnit);
 	const std::vector<MatchTag> tags = LeagueGameTags();
 	const std::vector<MatchNote> notes = GameStatsNotes();
+	// SummarizeProfile uses the original records to compute the game's rank. The visible total follows the rows.
+	c.summary.kills = 0;
 	for (const PlayedGame &g : RecentGames(ini, ini.played.size())) {
 		GameRow r;
 		r.day = g.day;
@@ -164,6 +166,7 @@ Card BuildCard(const ProfileSlot &slot, const std::vector<RankStep> &ranks)
 		r.food = g.food;
 		r.damageDealt = g.damageInflicted;
 		r.damageTaken = g.damageTaken;
+		c.summary.kills += MatchKillsOf(FactsOf(r));
 		c.games.push_back(r);
 	}
 	return c;

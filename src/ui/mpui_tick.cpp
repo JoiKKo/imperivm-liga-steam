@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+#include "core/telemetry.h"
 #include "ui/textedit.h"
 #include "MinHook.h"
 #include "core/json.h"
@@ -19,6 +20,7 @@
 #include "game/gamelayout.h"
 #include "game/playerpov_capture.h"
 #include "net/spectator.h"
+#include "net/spectatorcamera.h"
 #include "net/steamleague.h"
 #include "net/vnet.h"
 #include "net/warroom.h"
@@ -91,8 +93,14 @@ void MpUiGameThreadTick()
 		*reinterpret_cast<void **>(addr::kGame) == nullptr && GetTickCount() - g_flow.lastLobbyUpdate > 2000) {
 		GameRoomRestoreProfileName();
 	}
+	bool publishPov = false;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);
+		if (telemetry::enabled.load(std::memory_order_relaxed)) {
+			const bool busy = active || (!g_mainMenu && !g_s.open) || g_s.startingCover || g_s.inOnlineGame ||
+				*reinterpret_cast<void **>(addr::kGame) != nullptr;
+			if (telemetry::playing.load(std::memory_order_relaxed) != busy) telemetry::playing = busy;
+		}
 		// Out of the room to the main menu and back: the room's screen gives way to the menu, and comes back with the room.
 		const bool held = RoomHeld();
 		if (!held) g_s.roomReturnAt = 0;
@@ -438,6 +446,7 @@ void MpUiGameThreadTick()
 		// When the game gives up on starting a match it opens a menu instead: the lobby online, the main menu otherwise (CVXUIMultiplayerGame::StartGame).
 		const bool startRefused = g_s.startingCover && g_s.gameClosedAt && *reinterpret_cast<void **>(addr::kGame) == nullptr &&
 			(g_s.gameWasOnline ? static_cast<int>(g_flow.lastLobbyUpdate - g_s.gameClosedAt) > 0 : g_mainMenu != nullptr);
+		if (startRefused) telemetry::End(telemetry::StartFailed);
 		if (startRefused) LogW("lobby", "the room closed but the game did not start; back to the menu");
 		if (const std::string replaced = GameRoomTakeReplacedScenario(); !replaced.empty()) {
 			ModUiToast(TrFmt("The map \"%s\" is no longer installed: a random map was chosen instead.", {replaced}), true);
@@ -649,11 +658,11 @@ void MpUiGameThreadTick()
 			LogI("lobby", "in a room by invitation; opening the menu to join the game");
 			OpenMpMenu(false);
 		}
-		PublishPlayerPov(g_s.inOnlineGame && !g_s.lan && !SpectatorWatching());
-		// The camera goes out four times a second while it moves, for the spectators who follow this player, and every 3 s anyway.
-		if (g_s.inOnlineGame && !SpectatorWatching() && *reinterpret_cast<void **>(addr::kGame) != nullptr && GetTickCount() - g_s.camTick > 250) {
+		// Sample a jump or change of zoom at the cursor cadence. Panning stays at 4 Hz.
+		const DWORD cameraElapsed = GetTickCount() - g_s.camTick;
+		if (g_s.inOnlineGame && !SpectatorWatching() && *reinterpret_cast<void **>(addr::kGame) != nullptr && cameraElapsed >= 65) {
 			int player = 0, x = 0, y = 0, zoom = 0;
-			if (MpSaveLocalCamera(player, x, y, &zoom) && (x != g_s.camX || y != g_s.camY || zoom != g_s.camZoom || GetTickCount() - g_s.camTick > 3000)) {
+			if (MpSaveLocalCamera(player, x, y, &zoom) && spectatorpov::CameraDue(cameraElapsed, g_s.camX, g_s.camY, g_s.camZoom, x, y, zoom)) {
 				g_s.camTick = GetTickCount();
 				g_s.camX = x;
 				g_s.camY = y;
@@ -686,7 +695,10 @@ void MpUiGameThreadTick()
 			g_s.classicPending = false;
 			ModUiToast("Couldn't join the game. Try again in a moment.");
 		}
+		publishPov = g_s.inOnlineGame && !g_s.lan && !SpectatorWatching();
 	}
+	// WindowFromPoint can send WM_NCHITTEST back to MpUiHandleMessage, which takes g_lock.
+	PublishPlayerPov(publishPov);
 	if (!SteamLeagueEnabled()) TourneyGameThreadTick();
 	void *dlg = nullptr;
 	{

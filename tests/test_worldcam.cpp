@@ -673,6 +673,12 @@ void Watched()
 	Start(8000, 4000, now);
 	CHECK(WorldCamView(now, x, y, zoom) && x == 8000 && y == 4000 && zoom == 1000);
 	CHECK(WorldCamShown(now, shown) && shown[0] == 7200 && shown[1] == 3550 && shown[2] == 8799 && shown[3] == 4449);
+	WorldCamZoomAt(1000, 500, 2.0f, now);
+	const auto middle = WorldCamAt(now + Ms(25));
+	CHECK(WorldCamView(now + Ms(25), x, y, zoom, WorldCamScale::Follow));
+	CHECK(x == std::lround(middle.cx) && y == std::lround(middle.cy));
+	CHECK(zoom == std::lround(middle.z * 1000) && zoom > 1000 && zoom < 2000);
+	CHECK(WorldCamView(now + Ms(25), x, y, zoom) && zoom == 2000);
 	WorldCamRestore(8000, 4000, 0.5f, now);
 	CHECK(WorldCamView(now, x, y, zoom) && x == 8000 && y == 4000 && zoom == 500);
 	CHECK(WorldCamShown(now, shown) && shown[0] == 6400 && shown[1] == 3100 && shown[2] == 9599 && shown[3] == 4899);

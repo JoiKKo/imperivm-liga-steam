@@ -19,6 +19,7 @@
 #include "core/waymap.h"
 #include "core/workers.h"
 #include "game/gamehook.h"
+#include "game/gamelayout.h"
 #include "hooks/orderqueue.h"
 
 // CVXTilePathfinder::BuildTilePath 0041ba00 cleans every tile any of the last sixteen searches met (CSectorTable::ResetNodes), searches and
@@ -32,8 +33,6 @@
 namespace {
 const unsigned kFirstChecks = 300, kCheckEvery = 256;
 const DWORD kReportMs = 30000;
-
-template <class T> T &At(void *p, size_t offset) { return *reinterpret_cast<T *>(static_cast<char *>(p) + offset); }
 
 // A tile as the game's search leaves it.
 struct Node {
@@ -144,18 +143,20 @@ void WaysOf(const void *map)
 	if (map == g_waysMap) return;
 	g_ways.Forget();
 	g_waysMap = map;
-	g_ways.Changed();
 }
 
 // The way in g_way, as the units of an order share them. False when the start is out of the map.
 bool SearchShared(int x, int y, Ending &ending, bool &found)
 {
 	char *map = *reinterpret_cast<char **>(addr::kMap);
+	if (!map) return false;
 	uint32_t *bits = At<uint32_t *>(map, kMapClosed);
 	const WayMap::Closed closed = ClosedOf(map);
-	if (x < 0 || y < 0 || x >= closed.width || y >= closed.height) return false;
+	if (!bits || x < 0 || y < 0 || x >= closed.width || y >= closed.height) return false;
 	WaysOf(map);
-	if (!g_waysTold) g_ways.Changed();
+	const char *game = *reinterpret_cast<const char **>(addr::kGame);
+	if (g_waysTold && game) g_ways.AtTick(Field<uint32_t>(game, layout::kGameClock));
+	else g_ways.Changed();
 	const Goals &goals = *reinterpret_cast<const Goals *>(addr::kPathGoals);
 	g_way.assign(1, {x, y});
 	found = GoalAt(goals, x, y, ending) != 0;
@@ -196,13 +197,14 @@ bool SearchAsGame(int x, int y, Ending &ending, bool &found)
 {
 	char *map = *reinterpret_cast<char **>(addr::kMap);
 	void *finder = *reinterpret_cast<void **>(addr::kPathfinderNow);
-	const uint32_t *closed = At<const uint32_t *>(map, kMapClosed);
-	const int row = At<int>(map, kMapClosedRow);
+	if (!map || !finder) return false;
+	const WayMap::Closed closed = ClosedOf(map);
+	if (!closed.bits || x < 0 || y < 0 || x >= closed.width || y >= closed.height) return false;
 	const Goals &goals = *reinterpret_cast<const Goals *>(addr::kPathGoals);
 	const bool any = *reinterpret_cast<const int *>(addr::kPathGoalCount) != 0;
 	const int *goal = reinterpret_cast<const int *>(addr::kPathGoalPoint);
 	const auto end = g_search.Run({x, y}, {goal[0] >> 4, goal[1] >> 4}, At<int>(finder, kFinderSide),
-		[closed, row](int tx, int ty) { return (closed[ty * row + (tx >> 5)] >> (tx & 31) & 1) != 0; },
+		[&](int tx, int ty) { return closed.At(tx, ty); },
 		[&](int tx, int ty) {
 			if (GoalAt(goals, tx, ty, ending)) return 1;
 			if (any) return 0;
@@ -283,11 +285,11 @@ Node *__fastcall HookSearch(void *self, void *edx, int x, int y, int *found)
 
 int __fastcall HookFind(void *self, void *edx, unsigned *start, int near1, int near2, int unit, int path, int smooth)
 {
-	const char *map = *reinterpret_cast<char *const *>(addr::kMap);
+	char *map = *reinterpret_cast<char **>(addr::kMap);
 	g_startX = static_cast<int>(start[0] >> 4);
 	g_startY = static_cast<int>(start[1] >> 4);
-	const uint32_t *bits = *reinterpret_cast<const uint32_t *const *>(map + kMapClosed);
-	g_startClosed = (bits[static_cast<size_t>(g_startY) * *reinterpret_cast<const int *>(map + kMapClosedRow) + (g_startX >> 5)] >> (g_startX & 31) & 1) != 0;
+	const WayMap::Closed closed = map ? ClosedOf(map) : WayMap::Closed{};
+	g_startClosed = closed.bits && g_startX < closed.width && g_startY < closed.height && closed.At(g_startX, g_startY);
 	g_arrives = false;
 	const double at = Ms();
 	const int r = g_origFind(self, edx, start, near1, near2, unit, path, smooth);

@@ -168,9 +168,19 @@ inline int WorldInterpolateShade(int a, int b, int c, int d, int fx, int fy)
 // CVXFog::IsObjectHiddenByFog tests the shade at the interpolated position, including the fade at the sight radius.
 inline bool WorldSightBright(int shade) { return shade >= 0x3000; }
 
+// Shared sight can light an unexplored tile for as long as an ally sees it.
+template<class Sight>
+bool WorldFogDiscovered(bool known, bool vision, bool allies, const Sight &sight)
+{
+	return known || (vision && allies && sight());
+}
+
 struct WorldNativeFog {
 	const uint16_t *shades = nullptr;
 	int left = 0, top = 0, cols = 0, rows = 0;
+
+	// The native window can still contain the neutral replay or the previous player.
+	WorldNativeFog ForViewer(bool following) const { return following ? WorldNativeFog{} : *this; }
 
 	// Read just the four ground samples needed by a dot or sprite. Never expand the entire map to a 16-unit grid.
 	template <class IsKnown>

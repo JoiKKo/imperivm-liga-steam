@@ -59,7 +59,7 @@ bool KeepLocalOutOfPositionsHash(void *obj, uint32_t before)
 	static bool logged = false;
 	if (!logged) {
 		logged = true;
-		LogI("match", "positions fingerprint: a local object (handle %u, class vtable %08x) moved and was left out, as the game does with its own effects", handle,
+		LogI("match", "positions fingerprint: movement excluded (handle %u, class vtable %08x)", handle,
 			*reinterpret_cast<const uint32_t *>(o));
 	}
 	return true;
@@ -81,7 +81,7 @@ bool KeepLocalOutOfThreadsHash(void *owner, uint32_t *checksum, uint32_t before)
 	static bool logged = false;
 	if (!logged) {
 		logged = true;
-		LogI("match", "threads fingerprint: a local object (handle %u, class vtable %08x) used the shared timers and was left out, as the game does with its own effects",
+		LogI("match", "threads fingerprint: timer excluded (handle %u, class vtable %08x)",
 			handle, *reinterpret_cast<const uint32_t *>(o));
 	}
 	return true;

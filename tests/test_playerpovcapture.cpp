@@ -4,9 +4,54 @@
 #include "check.h"
 #include "game/playerpov_sample.h"
 
+static void CrossMapPov()
+{
+	using namespace povcapture;
+	alignas(int) char dialog[0x14] = {}, visible[0x638] = {};
+	At<int>(dialog, 4) = 80;
+	At<int>(dialog, 8) = 40;
+	At<int>(dialog, 0xc) = 880;
+	At<int>(dialog, 0x10) = 640;
+	At<int>(visible, 0x628) = -80;
+	At<int>(visible, 0x62c) = -40;
+	At<int>(visible, 0x630) = 15920;
+	At<int>(visible, 0x634) = 7960;
+	Rect classic, map;
+	CHECK(!ClassicMapRects(nullptr, visible, classic, map));
+	CHECK(!ClassicMapRects(dialog, nullptr, classic, map));
+	CHECK(ClassicMapRects(dialog, visible, classic, map));
+
+	// A click on a 4:3 classic bitmap seen from a 16:9 animated overview, then the reverse.
+	const Rect animated{0, 0, 1600, 900};
+	PlayerPovView view;
+	view.wholeMap = view.strategicMap = true;
+	CHECK(view.CanProject(PovSpace::Map, false));
+	CHECK(!view.CanProject(PovSpace::Hud, false));
+	CHECK(view.CanProject(PovSpace::Hud, true));
+	int px = 0, py = 0, x = 0, y = 0;
+	CHECK(Project(classic, map, 280, 490, px, py));
+	CHECK(px == 3920 && py == 5960);
+	CHECK(Project(map, animated, px, py, x, y));
+	CHECK(x == 400 && y == 675);
+	view.strategicMap = false;
+	CHECK(view.CanProject(PovSpace::Map, true));
+	CHECK(!view.CanProject(PovSpace::Hud, true));
+	CHECK(!view.CanProject(PovSpace::Bar, true));
+	CHECK(Project(animated, map, x, y, px, py));
+	CHECK(Project(map, classic, px, py, x, y));
+	CHECK(x == 280 && y == 490);
+	CHECK(Project(classic, map, 880, 640, px, py) && px == 15920 && py == 7960);
+	CHECK(Project(map, classic, -80, -40, x, y) && x == 80 && y == 40);
+	CHECK(!Project(classic, map, 79, 40, px, py));
+	CHECK(!Project(map, classic, 15921, 100, x, y));
+	At<int>(dialog, 0xc) = 80;
+	CHECK(!ClassicMapRects(dialog, visible, classic, map));
+}
+
 int main()
 {
 	using namespace povcapture;
+	CrossMapPov();
 	alignas(void *) char object[0x158] = {};
 	const char player = 1, opponent = 2;
 	At<const char *>(object, 0x70) = &player;

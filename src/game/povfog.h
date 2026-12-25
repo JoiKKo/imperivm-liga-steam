@@ -7,6 +7,7 @@ void InstallPovFog(bool knownExe);
 
 // Game thread. A negative player restores the spectator's full view.
 void PovFogFollow(const void *game, int player);
+bool PovFogFollowing(const void *game);
 
 struct PovFogView {
 	char *game = nullptr, *fog = nullptr, *player = nullptr;

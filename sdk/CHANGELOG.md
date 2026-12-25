@@ -4,6 +4,8 @@ The SDK version and which mods you can make with each one. The script API versio
 
 ## Next
 
+- `Mod_CaveRules()` returns the cave entry rules of the current match, including during replay playback.
+
 - **Conquests:** the conquest screen shows a larger picture of a conquest's map when `imperivm-liga-steam\conquest\<conquest file name>\map.png` (or `.jpg`) exists: framed like `global.bmp` (4:3, up to 4096x3072), with the territories where `territories.bmp` has them. The game's tint of each territory goes on it. Each territory also keeps the hardest difficulty it was won at, shown as a medal.
 - **Credits:** the credits screen lays out `currentlang\credits.txt` in sections, roles and columns. See [Credits](languages.md#credits) for the format a mod's own file should follow.
 - **Help:** the help screen (F1) builds its side bar, its grids of units and its unit cards from `currentlang\help.xml` and the classes the game loaded. See [Help](languages.md#help) for what a mod's own file should follow.

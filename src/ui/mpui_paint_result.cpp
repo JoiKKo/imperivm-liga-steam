@@ -279,8 +279,7 @@ void PaintStage(Painter &p, const State &st, const LeagueMeView &me, int x, int 
 
 	if (!rated || f.done) {
 		p.fonts[5] = BrandFont(BrandFace::Display, L.buttonFont, p.s);
-		const bool canSearch = st.ranked.view.phase == LeagueRankedPhase::Idle && (!SteamLeagueEnabled() ||
-			(verdict != Verdict::Sending && verdict != Verdict::Awaiting && st.ranked.view.boardLoaded && !st.ranked.view.boardFailed && SteamOwnId() != 0));
+		const bool canSearch = LeagueCanSearchAgain(st.ranked.view, SteamLeagueEnabled(), SteamOwnId());
 		p.Button(cx - 354, y + L.buttonsY, 440, L.buttonsH, "Search another match", kRankedAct, kRkAgain, mx, my, canSearch, true, 5);
 		ArrowGhost(p, cx + 102, y + L.buttonsY, 252, L.buttonsH, "See the leaderboard", kRkResultBoard, false, mx, my);
 	}
@@ -481,6 +480,7 @@ void PaintSummary(Painter &p, const State &st, const LeagueMeView &me, int x, in
 	const Verdict verdict = VerdictOf(v.result);
 	const bool confirmed = verdict == Verdict::Rated && v.result.answer.status == "confirmed";
 	const char *line = SteamLeagueEnabled() && confirmed ? "Steam score updated."
+		: SteamLeagueEnabled() && v.result.answer.status == "awaiting_opponent" ? "Waiting for a matching result from an opponent."
 		: SteamLeagueEnabled() && (verdict == Verdict::Sending || verdict == Verdict::Awaiting) ? "Waiting to upload your score to Steam."
 		: verdict == Verdict::Sending ? "Sending your report to the league..."
 		: verdict == Verdict::Awaiting && team	   ? "Pending: waiting for the other players' reports."

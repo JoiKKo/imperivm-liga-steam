@@ -548,7 +548,7 @@ bool PaintRankCard(Painter &p, const State &st, const HubLayout &h, const League
 	const bool matched = v.phase == LeagueRankedPhase::Found || v.phase == LeagueRankedPhase::Accepted || v.phase == LeagueRankedPhase::Ready ||
 		v.phase == LeagueRankedPhase::Playing;
 	const bool steam = SteamLeagueEnabled();
-	const bool pending = steam && v.boardLoaded && v.awaitingOpponent;
+	const bool pending = steam && v.boardLoaded && v.awaitingOpponent && !rk.gloryKnown;
 	const bool unranked = steam && v.boardLoaded && rk.present && !rk.gloryKnown && !pending;
 	const LeagueTier tier = rk.present && !pending && !unranked ? rk.tier : LeagueTier::None;
 	const int64_t now = EpochNow();
@@ -778,7 +778,7 @@ bool PaintRankCard(Painter &p, const State &st, const HubLayout &h, const League
 	const LeagueModsPrepView prep = LeagueModsPrepState("ranked");
 	const bool canSearch = v.linked && v.seasonLoaded && v.season.active && ban.until <= now && v.phase == LeagueRankedPhase::Idle && queueOpen &&
 		(role == LeagueDuoRole::Solo || role == LeagueDuoRole::Leader) && modsOk && !RoomAway(st) &&
-		(!steam || ((loaded || pending) && !failed && SteamOwnId() != 0));
+		(!steam || (v.steamSearchOwner && v.steamSearchOwner == SteamOwnId()));
 	// In 2v2 the duo has its own card on the right, searching or not: it never moves from one side to the other.
 	const int buttonY = y + cardH - 108, freeY = peakY + 30;
 	const bool duoHere = false;

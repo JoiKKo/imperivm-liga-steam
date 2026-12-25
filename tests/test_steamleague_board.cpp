@@ -14,6 +14,98 @@
 namespace {
 using namespace steamleague_board;
 
+// Two wins against one opponent, then a confirmed win and an unconfirmed loss against another.
+// The opponents played each other and a third player between those games.
+std::vector<SteamLeagueRow> PendingFourthDuel(uint64_t a)
+{
+	const uint64_t b = a + 1, c = a + 2, d = a + 3;
+	SteamLeagueRow player{a, "Player", 1025, 3, 1, 2, 80, {c, 0}, {true, false}};
+	player.lastGame.endedBy = "surrender";
+	player.prior = {{70, {c, 0}, {true, true}}, {60, {b, 0}, {true, true}}, {10, {b, 0}, {true, true}}};
+	SteamLeagueRow first{b, "First", 959, 1, 4, 4, 60, {a, 0}, {true, false}};
+	first.prior = {{50, {c, 0}, {true, true}}, {40, {d, 0}, {true, false}}, {30, {c, 0}, {true, false}}, {10, {a, 0}, {true, false}}};
+	SteamLeagueRow second{c, "Second", 982, 1, 2, 3, 70, {a, 0}, {true, false}};
+	second.prior = {{50, {b, 0}, {true, false}}, {30, {b, 0}, {true, true}}};
+	SteamLeagueRow third{d, "Third", 1039, 4, 2, 1, 40, {b, 0}, {true, true}};
+	return {third, player, second, first};
+}
+
+void RestoreOnlySupportedScores()
+{
+	const auto id = kIndividual | 23;
+	auto reports = PendingFourthDuel(id);
+	const auto ranked = Standings(reports, false, kSeasonOneBaseline);
+	CHECK(ranked.size() == 4 && ranked[0].id == id && ranked[0].score == 1044 && ranked[0].rank == 1);
+	CHECK(!ranked.empty() && ranked[0].wins == 3 && !ranked[0].losses && ranked[0].lastMatch == 70 && ranked[0].prior.size() == 2);
+	CHECK(reports[1].losses == 1 && reports[1].lastMatch == 80 && reports[1].score == 1025);
+	auto visible = [&](const std::vector<SteamLeagueRow> &rows) {
+		for (const auto &row : Standings(rows, false, kSeasonOneBaseline)) if (row.id == id) return true;
+		return false;
+	};
+	auto missing = reports;
+	missing.pop_back();
+	CHECK(!visible(missing));
+	missing = reports;
+	missing[2].lastGame.won = true;
+	CHECK(!visible(missing));
+	missing = reports;
+	missing[1].score = 1000000;
+	CHECK(!visible(missing));
+	missing = reports;
+	missing[1].lastGame.known = false;
+	CHECK(!visible(missing));
+	missing = reports;
+	missing[1].prior[1].matchId = 70;
+	CHECK(!visible(missing));
+	missing = reports;
+	missing[1].scoreBefore = 1058;
+	CHECK(!visible(missing));
+	const BaselineEntry altered[] = {{70, "different"}};
+	const auto checked = Standings(reports, false, altered);
+	for (const auto &row : checked) CHECK(row.id != id);
+	for (int pass = 0; pass < 2; ++pass) {
+		auto &peer = reports[2];
+		if (!pass) {
+			++peer.wins;
+			peer.prior.insert(peer.prior.begin(), Latest(peer));
+			peer.lastMatch = 80;
+			peer.lastGame.won = true;
+		}
+		const auto confirmed = Standings(reports, false, kSeasonOneBaseline);
+		CHECK(confirmed.size() == 4 && confirmed[1].id == id && confirmed[1].losses == 1 &&
+			confirmed[1].score == 1025 && confirmed[1].lastMatch == 80);
+	}
+}
+
+void PreviousScoreSurvivesSteamDetails()
+{
+	for (bool team : {false, true}) {
+		const auto own = kIndividual | 43;
+		const uint64_t partner = team ? own + 1 : 0, second = team ? own + 3 : 0;
+		SteamLeagueRow a{own, "A", 1000, 1, 1, 1, 50, {own + 4, team ? own + 5 : 0}, {true, false, 0, partner}};
+		a.prior = {{40, {own + 2, second}, {true, true, 0, partner}}};
+		SteamLeagueRow b{own + 2, "B", 984, 0, 1, 2, 40, {own, partner}, {true, false, 0, second}};
+		a.scoreBefore = 1016;
+		const auto rows = Standings({a, b}, team, kSeasonOneBaseline);
+		CHECK(rows.size() == 2 && rows[0].score == 1016 && !rows[0].losses && rows[0].lastMatch == 40);
+		for (int points = 0; points <= kSteamEloFactor; ++points) {
+			for (bool win : {false, true}) {
+				a.lastGame.won = win;
+				a.wins = win ? 2 : 1;
+				a.losses = win ? 0 : 1;
+				a.score = a.scoreBefore + (win ? points : -points);
+				for (uint32_t time : {0u, 674123u, static_cast<uint32_t>(kDayMs)}) {
+					a.lastGame.durationMs = time;
+					SteamLeagueRow decoded{a.id, a.name, a.score};
+					CHECK(Decode(decoded, Encode(a), DetailCount(a, team), team));
+					CHECK(decoded.scoreBefore == a.scoreBefore && decoded.lastGame.durationMs == time);
+					CHECK(decoded.prior.size() == 1 && decoded.prior[0].matchId == 40);
+				}
+			}
+		}
+	}
+}
+
 void OnlyUnchangedPreUpdateScoresKeepTheirRank()
 {
 	SteamLeagueRow old{kIndividual | 23, "Before", 1016, 1, 0, 3, 80};
@@ -480,6 +572,42 @@ SteamLeagueBoardView Page(int offset, int limit, bool friends = false, bool team
 	return view;
 }
 
+void PendingLossKeepsMyPlace()
+{
+	const int uploads = g_uploads;
+	g_entries = PendingFourthDuel(kMe);
+	SteamLeagueBoardRefresh(false, true);
+	SteamLeagueBoardTick();
+	Entries();
+	Entries();
+	const auto view = SteamLeagueBoardState(false);
+	CHECK(view.loaded && !view.failed && view.awaitingOpponent && view.HasConfirmed());
+	CHECK(view.me.lastMatch == 80 && view.me.losses == 1 && view.Standing().score == 1044);
+	for (const auto &list : {view.top, view.around, Page(0, 10).page, Page(0, 10, true).page}) {
+		CHECK(!list.empty() && list.front().id == kMe && list.front().rank == 1 && list.front().lastMatch == 70);
+		CHECK(!list.empty() && list.front().wins == 3 && !list.front().losses && list.front().prior.size() == 2);
+	}
+	CHECK(uploads == g_uploads);
+	SteamLeagueRow next{kMe, "Me", 1060, 4, 0, 0, 90, {kMe + 3, 0}, {true, true}};
+	CHECK(CompareUpload(view, view.me, next, false) == Update::Write);
+	auto changed = view.me;
+	changed.lastMatch++;
+	CHECK(CompareUpload(view, changed, next, false) == Update::Reject);
+	CHECK(CompareUpload(view, next, next, false) == Update::AlreadyApplied);
+	CHECK(SteamLeagueBoardUpload(false, next));
+	SteamLeagueBoardTick();
+	Entries();
+	CHECK(g_uploads == uploads + 1 && g_entries.size() == 1 && g_entries[0].scoreBefore == 1044);
+	CHECK(g_entries[0].prior.size() == 3 && g_entries[0].prior[0].matchId == 70 && !g_entries[0].losses);
+	LeaderboardScoreUploaded_t uploaded = {};
+	uploaded.m_hSteamLeaderboard = kBoard;
+	uploaded.m_nScore = next.score;
+	uploaded.m_bSuccess = 1;
+	Complete(uploaded);
+	Entries();
+	CHECK(SteamLeagueBoardState(false).uploadedMatch == 90);
+}
+
 void ImpossibleLeaderDoesNotTakeAPlace()
 {
 	const int uploads = g_uploads;
@@ -659,6 +787,8 @@ void TeamOpponentOnAnotherSteamPage()
 int main()
 {
 	TestSteamReceipts();
+	RestoreOnlySupportedScores();
+	PreviousScoreSurvivesSteamDetails();
 	OnlyUnchangedPreUpdateScoresKeepTheirRank();
 	DetailsKeepTheEntireMatchId();
 	RivalsDoNotChangeScoreCompatibility();
@@ -670,6 +800,7 @@ int main()
 	ReplayAndConflicts();
 #ifdef IMPERIVM_TEST_STEAM_BOARD
 	SimulateCallbacks();
+	PendingLossKeepsMyPlace();
 	ImpossibleLeaderDoesNotTakeAPlace();
 	GlobalRanksSpanSteamRequests();
 	UnconfirmedDuelDoesNotBlockTheAccount();

@@ -10,6 +10,7 @@
 #include <vector>
 
 void OptionsUiGameTick();
+bool OptionsUiOfferDiagnostics();
 bool OptionsUiNeedsDraw();
 void OptionsUiDraw(uint32_t *buf, int w, int h);
 bool OptionsUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp);

@@ -37,8 +37,10 @@ ReplayRules ReadReplayRules(const char *path)
 	if (!ReadJsonFile(winpath::GameDir() + "\\" + path + ".mods.json", side)) return rules;
 	rules.keepsRepeated = side.GetBool("keepsRepeatedOrders");
 	rules.shortQueue = side.GetBool("shortOrderQueue");
+	rules.caves = RecordedCaveRules(side.GetInt("caveRules"), rules.shortQueue);
+	rules.online = side.GetBool("online");
 	const Json *attach = side.Get("freeUnitAttachment");
-	if (side.GetBool("online") && attach && attach->type == Json::Bool) rules.freeAttach = attach->b;
+	if (rules.online && attach && attach->type == Json::Bool) rules.freeAttach = attach->b;
 	return rules;
 }
 }
@@ -55,6 +57,12 @@ ReplayRules GameReplayRules()
 	if (!reinterpret_cast<int(__cdecl *)()>(addr::kIsDemoPlayback)()) return {};
 	const bool previous = g_previousSettings && g_previousSettings == *reinterpret_cast<void **>(addr::kGameSettings);
 	return (previous ? g_previousRules : g_replayRules).value_or(ReplayRules());
+}
+
+CaveRules GameCaveRules()
+{
+	if (reinterpret_cast<int(__cdecl *)()>(addr::kIsDemoPlayback)()) return GameReplayRules().caves;
+	return CaveRules::Direct;
 }
 
 void GameStageReplayRules(const std::string &vfsPath, const ReplayRules &rules)

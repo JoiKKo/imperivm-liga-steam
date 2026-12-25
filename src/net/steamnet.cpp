@@ -2,12 +2,14 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
+#include "core/telemetry.h"
 #include <windows.h>
 #include <atomic>
 #pragma warning(push)
 #pragma warning(disable : 4996 4828)
 #pragma warning(pop)
 #include "core/guard.h"
+#include "net/lobbylinks.h"
 #include "net/rejoin.h"
 #include "net/spectator.h"
 #include "net/vnet.h"
@@ -90,11 +92,24 @@ std::string RouteInfo(uint64 peer)
 
 namespace steamnet_impl {
 namespace {
-void VnetSend(uint64_t peer, const void *data, int len)
+EResult SendDatagram(uint64_t peer, const void *data, int len)
 {
 	SteamNetworkingIdentity who = Identity(peer);
-	S.SteamAPI_ISteamNetworkingMessages_SendMessageToUser(g_steam.msgs, who, data, static_cast<uint32>(len),
+	return S.SteamAPI_ISteamNetworkingMessages_SendMessageToUser(g_steam.msgs, who, data, static_cast<uint32>(len),
 		k_nSteamNetworkingSend_UnreliableNoNagle | k_nSteamNetworkingSend_AutoRestartBrokenSession, kVnetChannel);
+}
+
+void VnetSend(uint64_t peer, const void *data, int len)
+{
+	const auto result = SendDatagram(peer, data, len);
+	if (result != k_EResultOK) {
+		static uint64_t nextWarning = 0;
+		const uint64_t now = GetTickCount64();
+		if (now >= nextWarning) {
+			nextWarning = now + 5000;
+			LogW("net", "virtual network: Steam rejected a datagram to %llu (result %d)", peer, static_cast<int>(result));
+		}
+	}
 }
 
 std::string SessionDetail(uint64 peer)
@@ -140,6 +155,15 @@ void LogRouteChange(uint64 peer, const std::string &name, const std::string &rou
 	}
 }
 
+void MaintainLobbyLinks(uint64 lobby, const std::vector<std::pair<uint64_t, int>> &peers, bool countdown)
+{
+	static lobbylinks::Schedule schedule;
+	schedule.Update(lobby, peers, countdown, GetTickCount64(), [](uint64_t peer) {
+		if (!VnetHasPeer(peer) || VoteRemoved(g_lobby, peer)) return false;
+		return SendDatagram(peer, &lobbylinks::kPulse, sizeof(lobbylinks::kPulse)) == k_EResultOK;
+	});
+}
+
 void LogSilence(uint64 peer, const std::string &name, bool playing)
 {
 	static std::map<uint64, DWORD> since;
@@ -152,6 +176,7 @@ void LogSilence(uint64 peer, const std::string &name, bool playing)
 		}
 	}
 	else if (it != since.end()) {
+		if (quiet >= 0) telemetry::Timing(0, GetTickCount() - it->second, 0, 0);
 		if (quiet >= 0) LogD("net", "virtual network: packets from %s are back after %.1f s without them", name.c_str(), (GetTickCount() - it->second) / 1000.0);
 		since.erase(it);
 	}

@@ -60,8 +60,20 @@ void RunGameQueue()
 	});
 }
 
+constexpr bool InterfaceMessage(UINT msg)
+{
+	// WindowFromPoint can send WM_NCHITTEST synchronously while a screen owns its lock.
+	return (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||
+		msg == WM_MOUSELEAVE || msg == WM_CANCELMODE || msg == WM_CAPTURECHANGED || msg == WM_KILLFOCUS ||
+		msg == WM_INPUTLANGCHANGE || msg == WM_COPY || msg == WM_CUT || msg == WM_PASTE;
+}
+
+static_assert(!InterfaceMessage(WM_NCHITTEST) && !InterfaceMessage(WM_SETCURSOR) && !InterfaceMessage(WM_GETTEXT));
+static_assert(InterfaceMessage(WM_KEYDOWN) && InterfaceMessage(WM_CHAR) && InterfaceMessage(WM_LBUTTONUP) && InterfaceMessage(WM_CAPTURECHANGED));
+
 bool InterfaceTakes(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+	if (!InterfaceMessage(msg)) return false;
 	bool uiHandled = false;
 	Guard("interface message", [&] {
 		uiHandled = LeagueSearchUiHandleMessage(msg, wp, lp) || ChatUiHandleMessage(msg, wp, lp) || UpdateUiHandleMessage(msg, wp, lp) || ControlsUiHandleMessage(msg, wp, lp) ||

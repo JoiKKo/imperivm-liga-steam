@@ -14,5 +14,5 @@ void PlayerPovReset();
 void PlayerPovCollect(uint32_t clock, int width, int height, std::vector<PlayerPovFrame> &out);
 
 // Resolve against the spectator's current simulation and camera on the game thread, before drawing the overlay.
-bool PlayerPovScreenPoint(const PovPoint &point, int width, int height, int &x, int &y);
+bool PlayerPovScreenPoint(const PovPoint &point, bool classic, int width, int height, int &x, int &y);
 bool PlayerPovUnitScreen(int player, uint16_t handle, int width, int height, int &x, int &y);

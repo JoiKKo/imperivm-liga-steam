@@ -51,6 +51,8 @@ bool WayMap::Cut(std::vector<Tile> &back, int most)
 
 void WayMap::Forget()
 {
+	hasTick_ = false;
+	changed_ = true;
 	states_.clear();
 	path_ = std::vector<Tile>();
 	search_ = WaySearch();

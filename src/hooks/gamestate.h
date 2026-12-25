@@ -7,6 +7,18 @@
 
 bool GameIsMultiplayer();
 
+// Stored in the replay sidecar. Before this field, Liga Steam introduced
+// the hero-first approach with the short order queue.
+enum class CaveRules { ArmyFirst = 1, HeroFirst = 2, Direct = 3 };
+constexpr CaveRules RecordedCaveRules(int saved, bool shortQueue)
+{
+	if (saved >= static_cast<int>(CaveRules::ArmyFirst) && saved <= static_cast<int>(CaveRules::Direct))
+		return static_cast<CaveRules>(saved);
+	return shortQueue ? CaveRules::HeroFirst : CaveRules::ArmyFirst;
+}
+
+CaveRules GameCaveRules();
+
 // The rules of the match a replay is of, which its simulation must repeat. Without freeAttach the setting of the match itself decides.
 struct ReplayRules {
 	std::optional<bool> freeAttach;
@@ -14,6 +26,8 @@ struct ReplayRules {
 	bool keepsRepeated = false;
 	// hooks/orderqueue.h's OrderQueueShort.
 	bool shortQueue = false;
+	CaveRules caves = CaveRules::ArmyFirst;
+	bool online = false;
 };
 // Those of the replay being played; none of its own when there is no replay.
 ReplayRules GameReplayRules();

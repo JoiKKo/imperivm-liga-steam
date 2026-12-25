@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+#include "core/telemetry.h"
 #include "ui/optionsui.h"
 #include "ui/chatui.h"
 
@@ -186,20 +187,33 @@ void SetDevices(Values &v, const std::string &wanted)
 
 void SetSystemExtras(Values &v, const Config &c)
 {
+	v.checks[kTelemetry] = c.telemetrySharing != telemetry::Sharing::Off;
+	v.texts[kPurge] = std::to_string(telemetry::Queued());
 	v.combos[kLogLevel] = c.logLevel <= kLogDebug ? 1 : 0;
 	v.items[kLogLevel] = {"Normal", "Detailed"};
 }
 
 void CopySystemExtras(Values &to, const Values &from)
 {
+	CopyId(to.checks, from.checks, kTelemetry);
+	CopyId(to.texts, from.texts, kPurge);
 	CopyId(to.combos, from.combos, kLogLevel);
 	CopyId(to.items, from.items, kLogLevel);
+}
+
+void OptionsSetTelemetrySharing(bool share)
+{
+	if (!SetTelemetrySharing(share)) ModUiToast(Tr("Could not save your diagnostics setting. It applies only to this session."), true);
 }
 
 // "Normal" and "Detailed" keep a level set by hand in the ini (trace, warn) until they are changed.
 void CommitSystemExtras(const Values &v)
 {
 	Config &c = MutableConfig();
+	const auto share = v.checks.find(kTelemetry);
+	if (share != v.checks.end() && share->second != (c.telemetrySharing != telemetry::Sharing::Off)) {
+		OptionsSetTelemetrySharing(share->second);
+	}
 	const auto level = v.combos.find(kLogLevel);
 	if (level == v.combos.end() || (level->second == 1) == (c.logLevel <= kLogDebug)) return;
 	c.logLevel = level->second == 1 ? kLogDebug : kLogInfo;
@@ -529,6 +543,10 @@ void Execute(const Command &cmd)
 	case kActRow:
 		if (cmd.arg == kOpenLogs) ReportOpenLogsFolder();
 		else if (cmd.arg == kCreateReport) ReportStart();
+		else if (cmd.arg == kPurge) {
+			telemetry::Clear();
+			ModUiToast(Tr("Diagnostic queue cleared."));
+		}
 		else if (cmd.arg == kResetChatPlace) {
 			ChatUiResetPosition();
 			Refresh();
@@ -714,6 +732,18 @@ bool Handle(UINT msg, WPARAM wp, LPARAM lp, Command &cmd)
 	}
 }
 
+}
+
+bool OptionsUiOfferDiagnostics()
+{
+	if (GetConfig().telemetrySharing != telemetry::Sharing::DefaultOn) return false;
+	// Later or Escape skips this session without saving a choice.
+	MutableConfig().telemetrySharing = telemetry::Sharing::Off;
+	ModUiChoose(Tr("Optional diagnostics"),
+		Tr("Diagnostics are on by default. After play, Liga Steam sends timing, errors and sync counters to Supabase, without names or chat. Reports are kept for 30 days and totals for 90. You can change this in Options > System. Later skips this session."),
+		Tr("Keep enabled"), [] { OptionsSetTelemetrySharing(true); },
+		Tr("Disable"), [] { OptionsSetTelemetrySharing(false); });
+	return true;
 }
 
 void OptionsUiGameTick()

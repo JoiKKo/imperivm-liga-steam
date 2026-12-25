@@ -1,0 +1,5 @@
+.temp/
+.env*
+tests/node_modules/
+*.local.sql
+*.local.html

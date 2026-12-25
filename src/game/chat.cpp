@@ -293,10 +293,12 @@ std::vector<Mark> g_marks;
 
 bool NodeAlive(const Mark &m)
 {
+	if (!m.group || !m.node) return false;
 	__try {
 		const char *head = *reinterpret_cast<char **>(m.group + kGroupList);
+		if (!head) return false;
 		int guard = 0;
-		for (const char *n = *reinterpret_cast<char **>(const_cast<char *>(head)); n && n != head && guard < 512; n = *reinterpret_cast<char *const *>(n), guard++) {
+		for (const char *n = *reinterpret_cast<char *const *>(head); n && n != head && guard < 512; n = *reinterpret_cast<char *const *>(n), guard++) {
 			if (n == m.node) return true;
 		}
 		return false;
@@ -907,23 +909,34 @@ std::vector<ChatEntry> ChatLogLines()
 	return std::vector<ChatEntry>(g_log.Lines().begin(), g_log.Lines().end());
 }
 
+void ChatForgetMarks()
+{
+	g_marks.clear();
+	std::lock_guard<std::mutex> lock(g_labelLock);
+	g_labels.clear();
+}
+
 void ChatGameTick()
 {
 	// A C++ exception thrown through Execute would leave the console silenced.
 	g_suppressConsole = 0;
-	ExpireMarks();
-	UpdateMarkLabels();
 	static char *lastGame = nullptr;
 	static uint32_t lastClock = 0;
 	char *game = Game();
 	uint32_t clock = 0;
 	if (game && !ReadClock(game, clock)) return;
 	// Another match, or a saved game loaded into this one: the lines of before do not belong to it.
-	const bool other = game != lastGame || clock + 5000 < lastClock;
+	const bool rewind = clock < lastClock;
+	const bool other = game != lastGame || (rewind && lastClock - clock > 5000);
 	lastGame = game;
 	lastClock = clock;
+	// A reload can reuse the game address and free its notification groups.
+	if (!game || other || rewind) ChatForgetMarks();
+	else {
+		ExpireMarks();
+		UpdateMarkLabels();
+	}
 	if (!other) return;
-	g_marks.clear();
 	std::lock_guard<std::mutex> lock(g_logLock);
 	// A rejoin reloads the game: its notices ("X is rejoining", "you have rejoined") come right around the reload and must stay.
 	std::vector<ChatEntry> recent;

@@ -611,7 +611,7 @@ int __fastcall HookGameUpdate(void *game)
 #else
 		const bool recovering = false;
 #endif
-		UnitArtPreload();
+		if (!g_updateDepth && !recovering) UnitArtPreload();
 		QuickIconsGameThreadTick();
 		HealthBarsGameTick();
 		NoteIconsGameTick();

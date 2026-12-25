@@ -252,18 +252,21 @@ void OnOwn(const std::vector<SteamLeagueRow> &rows)
 	else r.mine = rows[0];
 	if (r.task == Task::Refresh) return Start(Step::Top);
 
-	const Update action = Compare(r.mine, b.result, r.team);
+	const Update action = CompareUpload(v, r.mine, b.result, r.team);
 	if (action == Update::Write && r.step == Step::Own) {
+		const auto &base = v.HasConfirmed() ? v.confirmed : r.mine;
 		const auto local = std::move(b.result.prior);
 		b.result.prior.clear();
-		AppendPrior(b.result, Latest(r.mine), r.team);
-		for (const auto &entry : r.mine.prior) AppendPrior(b.result, entry, r.team);
+		b.result.scoreBefore = base.score;
+		AppendPrior(b.result, Latest(base), r.team);
+		for (const auto &entry : base.prior) AppendPrior(b.result, entry, r.team);
 		for (const auto &entry : local) AppendPrior(b.result, entry, r.team);
 		return Start(Step::Write);
 	}
 	if (action != Update::AlreadyApplied) return Fail("the score or match details do not agree");
 	v.uploading = false;
 	v.uploadedMatch = b.result.lastMatch;
+	if (!v.awaitingOpponent && v.me.rank) v.confirmed = v.me;
 	r.mine.rank = 0;
 	v.awaitingOpponent = true;
 	v.me = r.mine;
@@ -305,9 +308,15 @@ void OnStandings(std::vector<SteamLeagueRow> &rows, int received, int total)
 	v.reports = std::make_shared<const std::vector<SteamLeagueRow>>(std::move(r.top));
 	v.total = static_cast<int>(b.standings.size());
 	v.ownRejected = (!r.team && SteamDuelExcluded(g_steam.me)) || (r.ownRejected && !r.mine.rank);
+	v.confirmed = {};
 	r.mine.rank = 0;
-	for (const auto &row : b.standings) if (row.id == g_steam.me) r.mine.rank = row.rank;
-	v.awaitingOpponent = !v.ownRejected && r.mine.lastMatch && !r.mine.rank;
+	for (const auto &row : b.standings) {
+		if (row.id != g_steam.me) continue;
+		r.mine.rank = row.rank;
+		if (row.lastMatch != r.mine.lastMatch) v.confirmed = row;
+		break;
+	}
+	v.awaitingOpponent = !v.ownRejected && r.mine.lastMatch && (!r.mine.rank || v.confirmed.rank);
 	v.me = std::move(r.mine);
 	v.top.assign(b.standings.begin(), b.standings.begin() + std::min(kHubRows, v.total));
 	const int start = std::max(0, v.me.rank - 1 - kHubRows / 2);

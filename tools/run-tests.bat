@@ -20,6 +20,7 @@ node tools\check-layering.js || exit /b 1
 node tools\check-conventions.js || exit /b 1
 node tools\check-includes.js || exit /b 1
 node tools\check-logs.js || exit /b 1
+node tools\check-pov-lock.js || exit /b 1
 if exist sdk node tools\check-sdk.js || exit /b 1
 if exist sdk node tools\check-examples.js || exit /b 1
 node tools\imperivm1\selfcheck.js || exit /b 1

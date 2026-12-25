@@ -1,0 +1,79 @@
+// Runtime-neutral so the local harness exercises the production validator and auth path.
+const hex = (s, n) => typeof s === 'string' && s.length === n && /^[0-9a-f]+$/.test(s)
+const uint = (x, max = 4294967295) => Number.isInteger(x) && x >= 0 && x <= max
+const bounds = {
+  mode: 9, role: 3, flags: 8191, load: 600000, gap: 600000, ping: 60000,
+  fps: 2000, pauses: 255, tick: undefined, generation: undefined,
+  difference: 255, code: undefined, module: 2, offset: undefined
+}
+
+export function accepts(e) {
+  if (!e || e.schema !== 1 || !hex(e.id,32) || !hex(e.attempt,32) || !hex(e.build,12) ||
+      typeof e.version !== 'string' || !/^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/.test(e.version) ||
+      Object.keys(e).length !== Object.keys(bounds).length + 6) return false
+  for (const [k, max] of Object.entries(bounds)) if (!uint(e[k], max)) return false
+  if (!Array.isArray(e.trail) || e.trail.length > 64 || (e.trail.length && !(e.flags & 24))) return false
+  if (e.module === 0 && e.offset !== 0) return false
+  let last = -1
+  for (const snapshot of e.trail) {
+    if (!Array.isArray(snapshot) || snapshot.length !== 13 || !snapshot.every(n => uint(n)) ||
+        snapshot[0] <= last || snapshot[0] > e.tick) return false
+    last = snapshot[0]
+  }
+  return true
+}
+
+export async function digest(text) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  return Array.from(hash,b => b.toString(16).padStart(2,'0')).join('')
+}
+
+async function parse(request) {
+  if (request.headers.get('content-type')?.split(';')[0] !== 'application/json' ||
+      Number(request.headers.get('content-length')) > 16384) return null
+  const stream = request.body?.getReader()
+  if (!stream) return null
+  const buffer = new Uint8Array(16384)
+  let length = 0
+  for (;;) {
+    const {value, done} = await stream.read()
+    if (done) break
+    if (length + value.byteLength > buffer.length) {
+      await stream.cancel()
+      return null
+    }
+    buffer.set(value, length)
+    length += value.byteLength
+  }
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,length)))
+}
+
+export function makeHandler(rpc, salt) {
+  if (!salt) throw Error('Missing backend credentials')
+  return async request => {
+    const headers = { 'Cache-Control':'no-store', 'Content-Type':'application/json',
+      'Access-Control-Allow-Origin':'null', 'Access-Control-Allow-Methods':'POST, OPTIONS',
+      'Access-Control-Allow-Headers':'authorization, content-type', 'X-Content-Type-Options':'nosniff' }
+    const reply = (status, data = {}) => new Response(JSON.stringify(data), {status, headers})
+    if (request.method === 'OPTIONS') return reply(200)
+    if (request.method !== 'POST') return reply(405)
+    try {
+      const auth = request.headers.get('authorization') || ''
+      const admin = /^Bearer ([0-9a-f]{64})$/.exec(auth)
+      if (admin) {
+        const result = await rpc('liga_dashboard', {admin_hash:await digest(admin[1])})
+        return result ? reply(200,result) : reply(403)
+      }
+      const ticket = request.headers.get('x-liga-ticket')
+      if (!hex(ticket,64)) return reply(403)
+      const payload = await parse(request).catch(() => null)
+      if (!accepts(payload)) return reply(400)
+      const source = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() || 'unknown'
+      const origin_hash = await digest([salt, Math.floor(Date.now()/3600000), source].join('|'))
+      const status = await rpc('liga_receive', {ticket_hash:await digest(ticket), origin_hash, payload})
+      return reply([200,400,403,429].includes(status) ? status : 503)
+    } catch {
+      return reply(503)
+    }
+  }
+}

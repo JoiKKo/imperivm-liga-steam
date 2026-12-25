@@ -100,6 +100,8 @@ inline constexpr uintptr_t kHealthBarMode = 0x009edd20;
 inline constexpr uintptr_t kFlaggedLayersTranslucent = 0x009edd38;
 inline constexpr uintptr_t kLanguageSettings = 0x00a6a618;
 inline constexpr uintptr_t kUiLocalization = 0x00a77e94;
+// Global environment used by the game scripts' EnvReadInt.
+inline constexpr uintptr_t kScriptEnvironment = 0x00a7830c;
 inline constexpr uintptr_t kSoundManager = 0x00a78420;
 inline constexpr uintptr_t kUIRoot = 0x00a7abf0;
 inline constexpr uintptr_t kHelpDlg = 0x00a7ac1c;

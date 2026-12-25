@@ -8,12 +8,12 @@
 #include "hooks/movemark.h"
 
 // The marks of the earlier simulations of the movement patch: 1.0.3's, whose turn desynced, the one without any turn, the one that
-// turned a unit with each repeated order, and the one with the game's queue of orders.
+// turned a unit with each repeated order, the one with the game's queue of orders and the previous cave approach.
 struct OldMark {
 	unsigned hash;
 	const char *rules;
 };
-static const OldMark kOldMarks[] = {{0xc000, "/mfs1"}, {0xa000, "/mfs2"}, {0x6000, "/mfs3"}, {0xe000, "/mfs4"}};
+static const OldMark kOldMarks[] = {{0xc000, "/mfs1"}, {0xa000, "/mfs2"}, {0x6000, "/mfs3"}, {0xe000, "/mfs4"}, {0x2000, "/mfs5"}};
 
 static void Off()
 {

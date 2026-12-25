@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
+#include "core/telemetry.h"
 #include <windows.h>
 #include <cstdio>
 #include <set>
@@ -40,7 +41,7 @@ struct Seen {
 };
 Seen g_seen;
 std::mutex g_fileMx;
-unsigned g_localTouches = 0;
+std::set<std::pair<uint32_t, uintptr_t>> g_localTouches, g_unassignedTouches;
 
 // CVXSyncState::GetHash, called once from AdvanceTick after it read the others' data and before the tick's commands run: what it hashes
 // is what goes to the others with the next tick and what the desync check compares. The tick read now is the one a desync reports.
@@ -133,14 +134,16 @@ void DesyncSnapshotsReset()
 	g_ring.clear();
 	g_ringNext = 0;
 	g_seen = Seen();
-	g_localTouches = 0;
+	g_localTouches.clear();
+	g_unassignedTouches.clear();
 }
 
-void SaveTurnDesync(int tick, const std::string &context, const std::string &compared)
+void SaveTurnDesync(int tick, const std::string &context, const std::string &compared, unsigned generation, bool isolated)
 {
 	// This can be a local exit after defeat. Never send a native desync
 	// request or wait for replies from the other players.
 	const auto mine = Snapshots();
+	telemetry::Failure(tick, generation, mine, isolated);
 	std::string text = "[COORDINATED DESYNC]\n" + context + "\n";
 	if (!SyncFind(mine, tick)) text += "Local snapshot for the original tick is unavailable.\n";
 	if (!compared.empty()) text += "\n[COMPARED STATES]\n" + compared;
@@ -157,6 +160,7 @@ void SaveTurnDesync(int tick, const std::string &context, const std::string &com
 void DesyncReport(unsigned tick, unsigned hash, unsigned compared)
 {
 	const std::vector<SyncSnapshot> mine = Snapshots();
+	telemetry::Failure(tick, 0, mine, false);
 	const SyncSnapshot *at = SyncFind(mine, static_cast<int32_t>(tick));
 	const auto match = SteamGameStartedAtMs();
 	const auto transport = Transport();
@@ -238,7 +242,7 @@ void DesyncOnPeerMessage(uint64_t peer, const std::string &data)
 	if (!WriteDesyncFile(text, fresh)) LogW("match", "could not write peer desync for tick %d", tick);
 }
 
-bool LocalTimerRunning(uint16_t &handle, uint32_t &vtable)
+static bool TimerOwnerOutsideSharedRange(uint16_t &handle, uint32_t &vtable)
 {
 	char *mgr = ThreadManager(0);
 	if (!mgr) return false;
@@ -259,11 +263,19 @@ void NoteLocalTimerTouch(const char *what, void *from)
 {
 	uint16_t handle = 0;
 	uint32_t vtable = 0;
-	if (!LocalTimerRunning(handle, vtable) || !InOnlineGame()) return;
-	static std::set<std::pair<uint32_t, uintptr_t>> seen;
-	if (!seen.insert({vtable, reinterpret_cast<uintptr_t>(from)}).second) return;
-	if (++g_localTouches > 20) return;
+	if (!TimerOwnerOutsideSharedRange(handle, vtable) || !InOnlineGame()) return;
+	// AI and squads can own a timer without a handle. Keep those observations separate from confirmed local handles.
+	const bool unassigned = handle == UINT16_MAX;
+	{
+		std::lock_guard<std::mutex> lock(g_syncMx);
+		auto &seen = unassigned ? g_unassignedTouches : g_localTouches;
+		if (seen.size() >= 20 || !seen.insert({vtable, reinterpret_cast<uintptr_t>(from)}).second) return;
+	}
 	char *t = Transport();
+	if (unassigned) {
+		LogW("match", "timer owner without a handle (class vtable %08x) %s at tick %d (caller %p)", vtable, what, t ? *reinterpret_cast<int *>(t + 0x54) : -1, from);
+		return;
+	}
 	LogW("match", "desync risk: a shared timer of a local object (handle %u, class vtable %08x) %s at tick %d (caller %p): a local object exists on "
 		"this computer only", handle, vtable, what, t ? *reinterpret_cast<int *>(t + 0x54) : -1, from);
 }
@@ -277,6 +289,7 @@ bool RejoinDesyncReported()
 
 void RejoinNetworkStarted()
 {
+	StartRejoinWindow();
 #if IMPERIVM_COORDINATED_TURNS
 	TurnReset();
 #endif

@@ -367,6 +367,23 @@ static void CheckOverviewSight()
 
 	const uint16_t native[] = {0x2000, 0x3000, 0x2fff, 0x3e00};
 	const WorldNativeFog inside{native, 16, 16, 2, 2};
+	// A neutral replay frame is fully lit. Switching POV must discard it even
+	// if the new player's camera occupies exactly the same rectangle.
+	const uint16_t full[] = {0x3e00, 0x3e00, 0x3e00, 0x3e00};
+	const WorldNativeFog neutral{full, 16, 16, 2, 2};
+	const auto followed = neutral.ForViewer(true);
+	CHECK(!followed.shades);
+	CHECK_EQ(followed.Shade(24, 24, eyes, known), 0x3e00);
+	CHECK_EQ(followed.Shade(24, 24, {}, known), 0x2000);
+	CHECK_EQ(followed.Shade(24, 24, eyes, unknown), 0);
+	bool sharing = true;
+	const auto shared = [&](int, int) { return WorldFogDiscovered(false, true, true, [&] { return sharing; }); };
+	CHECK_EQ(followed.Shade(24, 24, eyes, shared), 0x3e00);
+	sharing = false;
+	CHECK_EQ(followed.Shade(24, 24, eyes, shared), 0);
+	CHECK(!WorldFogDiscovered(false, true, false, [] { return true; }));
+	CHECK(!WorldFogDiscovered(false, false, true, [] { return true; }));
+	CHECK_EQ(neutral.ForViewer(false).Shade(24, 24, {}, unknown), 0x3e00);
 	// A bright source cannot override the engine's own fade, and the threshold is inclusive.
 	CHECK(!WorldSightBright(inside.Shade(16, 16, eyes, known)));
 	CHECK(!WorldSightBright(inside.Shade(16, 32, eyes, known)));

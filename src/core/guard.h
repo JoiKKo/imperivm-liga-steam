@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
+#include "core/telemetry.h"
 #include <atomic>
 #include <exception>
 #include <thread>
@@ -11,6 +12,7 @@
 
 inline void GuardReport(const char *where, const char *what)
 {
+	if (telemetry::enabled.load(std::memory_order_relaxed)) ++telemetry::exceptions;
 	static std::atomic<int> reported{0};
 	if (reported.fetch_add(1) < 60) LogE("crash", "EXCEPTION in %s: %s", where, what);
 }

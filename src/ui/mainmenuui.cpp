@@ -469,7 +469,7 @@ void MainMenuUiGameTick()
 		return;
 	}
 	Sync(dlg, false);
-	if (!OtherScreenOnTop()) Resume();
+	if (!OtherScreenOnTop() && !OptionsUiOfferDiagnostics()) Resume();
 }
 
 void MainMenuUiShown(void *dlg)

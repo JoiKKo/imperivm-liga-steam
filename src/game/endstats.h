@@ -214,7 +214,7 @@ inline bool Leads(const std::vector<Row> &rows, const Row &row, Column col)
 	for (const Row &other : rows) {
 		const double rival = Value(other, col);
 		if (rival < 0 || rival == value) continue;
-		if (rival > value) return false;
+		if (col == Losses ? rival < value : rival > value) return false;
 		better = true;
 	}
 	return better;

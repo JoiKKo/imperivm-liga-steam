@@ -30,14 +30,14 @@ struct Viewer {
 	const void *game = nullptr;
 	void *map = nullptr, *exploration = nullptr;
 	unsigned index = 0, mask = 0;
-	bool shaded = false, vision = false, allies = false;
+	bool shaded = false, vision = false, allies = false, following = false;
 	int world[4] = {};
 	alignas(16) unsigned char player[0x40] = {};
 
 	bool SameView(const Viewer &v) const
 	{
 		return game == v.game && map == v.map && exploration == v.exploration && index == v.index && mask == v.mask &&
-			shaded == v.shaded && vision == v.vision && memcmp(world, v.world, sizeof(world)) == 0;
+			shaded == v.shaded && vision == v.vision && following == v.following && memcmp(world, v.world, sizeof(world)) == 0;
 	}
 };
 
@@ -101,6 +101,7 @@ bool ReadViewer(Viewer &v)
 		const char *player = layout::LocalPlayer(game);
 		if (!fog || !player) return false;
 		v.game = game;
+		v.following = PovFogFollowing(game);
 		v.map = map;
 		v.exploration = Field<void *>(map, kMapExploration);
 		v.index = static_cast<unsigned>((player - layout::PlayerAt(game, 0)) / static_cast<ptrdiff_t>(layout::kPlayerSize));
@@ -172,10 +173,24 @@ WorldNativeFog NativeFog(const Viewer &v)
 	const int x0 = Field<int>(fog, 0xb8), y0 = Field<int>(fog, 0xbc);
 	const int cols = Field<int>(fog, 0xc0), bytes = Field<int>(fog, 0xc4);
 	if (!native || cols <= 1 || cols > 8192 || bytes <= 0 || bytes % (2 * cols) || (x0 & 15) || (y0 & 15)) return {};
-	return {native, x0, y0, cols, bytes / (2 * cols)};
+	return WorldNativeFog{native, x0, y0, cols, bytes / (2 * cols)}.ForViewer(v.following);
 }
 
-bool ReadGround(const Viewer &v, bool &extend)
+bool CurrentSight(Viewer &v, int x, int y)
+{
+	alignas(16) unsigned char query[32] = {};
+	int point[2] = {x, y};
+	return reinterpret_cast<VisionRun_t>(addr::kVisionRun)(query, nullptr, point, v.player) != 0;
+}
+
+bool GroundKnown(Viewer &v, int x, int y)
+{
+	x = std::clamp(x, v.world[0], v.world[2]);
+	y = std::clamp(y, v.world[1], v.world[3]);
+	return WorldFogDiscovered(Known(v, x, y), v.vision, v.following && v.allies, [&] { return CurrentSight(v, x, y); });
+}
+
+bool ReadGround(Viewer &v, bool &extend)
 {
 	__try {
 		const WorldNativeFog native = NativeFog(v);
@@ -190,7 +205,7 @@ bool ReadGround(const Viewer &v, bool &extend)
 				const auto explored = [&] { return WorldFogHasExploration(wx, wy, known); };
 				if (a.window.Copy(x, y, native.shades, a.shades, i, explored)) continue;
 				extend = true;
-				a.shades[i] = Known(v, wx, wy) ? (v.vision ? 0x2000 : 0x3c00) : 0;
+				a.shades[i] = GroundKnown(v, wx, wy) ? (v.vision ? 0x2000 : 0x3c00) : 0;
 			}
 		}
 		return true;
@@ -208,7 +223,7 @@ void PublishMasks()
 	g.dirty = false;
 }
 
-bool SampleGround(const Viewer &v, const std::vector<WorldSight> &eyes)
+bool SampleGround(Viewer &v, const std::vector<WorldSight> &eyes)
 {
 	Ground &land = g.land;
 	land.shades.resize(static_cast<size_t>(land.cols) * land.rows);
@@ -231,17 +246,10 @@ bool SampleGround(const Viewer &v, const std::vector<WorldSight> &eyes)
 	return true;
 }
 
-bool CurrentSight(Viewer &v, int x, int y)
-{
-	alignas(16) unsigned char query[32] = {};
-	int point[2] = {x, y};
-	return reinterpret_cast<VisionRun_t>(addr::kVisionRun)(query, nullptr, point, v.player) != 0;
-}
-
 bool OverviewSight(Viewer &v, int x, int y, const std::vector<WorldSight> &eyes)
 {
 	if (!CurrentSight(v, x, y)) return false;
-	return WorldSightBright(NativeFog(v).Shade(x, y, eyes, [&](int wx, int wy) { return Known(v, wx, wy); }));
+	return WorldSightBright(NativeFog(v).Shade(x, y, eyes, [&](int wx, int wy) { return GroundKnown(v, wx, wy); }));
 }
 
 void OverviewAt(Viewer &v, int x, int y, uint8_t &explored, uint8_t &seen)

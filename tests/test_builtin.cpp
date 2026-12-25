@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "hooks/builtin_data.h"
+#include "hooks/gamestate.h"
 #include "mods/patchxml.h"
 
 namespace {
@@ -102,38 +103,85 @@ void HeroWaitsInsideForItsOwnArmy()
 	CHECK(fix && fix->gameFileSha256);
 	if (!fix || !fix->gameFileSha256) return;
 	CHECK_EQ(std::string(fix->gameFileSha256), "824a22ae4b47eb123d96eacd287dd78c36a412b4d0c03a8086f5c64fa7f5b61a");
+	CHECK(RecordedCaveRules(0, false) == CaveRules::ArmyFirst);
+	CHECK(RecordedCaveRules(0, true) == CaveRules::HeroFirst);
+	CHECK(RecordedCaveRules(1, true) == CaveRules::ArmyFirst);
+	CHECK(RecordedCaveRules(2, false) == CaveRules::HeroFirst);
+	CHECK(RecordedCaveRules(3, false) == CaveRules::Direct);
+	CHECK(RecordedCaveRules(3, true) == CaveRules::Direct);
 
 	const std::string approach = "while(!.GotoEnter(pt, 0, 1000, false, 2500));\r\n";
 	const std::string solo = "// solo\r\n" + approach + "ptGoto.SetLen(len);\r\nptGoto.Rot(angle);\r\n";
-	std::string data = "Hero this;\r\nptGoto.SetLen(len);\r\n.army().SetCommand(\"enter\", tel); //the army enters\r\n" + approach +
-		"tel.settlement.AddUnit(this);\r\nbReady = true;\r\n//if (.army()[i].command == \"enter\")\r\n"
+	std::string data = "Hero this;\r\nptGoto.SetLen(len);\r\n.FormSetupAndMoveTo(pt, 100, 0, false);\r\nwhile (.HasPath)\r\n{\r\n"
+		"if (.FormPathLeft  < .FormRadius  + 150)\r\nbreak;\r\nif (.DistTo(tel) < .FormRadius)\r\nbreak;\r\n.FormKeepMoving (500);\r\n}\r\n"
+		".army().SetCommand(\"enter\", tel); //the army enters\r\n" + approach +
+		"tel.settlement.AddUnit(this);\r\nbReady = true;\r\nfor (i = 0; i < .army().count; i += 1)\r\n{\r\n//if (.army()[i].command == \"enter\")\r\n"
 		"if (!.army()[i].AsUnit.InHolder)\r\n{\r\nbReady = false;\r\n.army().SetCommand(\"enter\", tel);\r\nbreak;\r\n}\r\n"
-		"Sleep(500);\r\ntel.destination.settlement.AddUnit(this);\r\n"
+		"}\r\nSleep(500);\r\ntel.destination.settlement.AddUnit(this);\r\n"
 		"for(i = 0; i < .army().count; i += 1)\r\ntel.destination.settlement.AddUnit(.army()[i].AsUnit);\r\n" + solo;
 	std::vector<std::string> errors;
+	std::string incomplete = data;
+	incomplete.erase(incomplete.find(".FormKeepMoving"), 1);
+	// Removing only the dot still leaves the other anchors. Reject the entire built-in.
+	const std::string original = incomplete;
+	CHECK(!PatchScriptText(incomplete, fix->text, errors, true));
+	CHECK(!errors.empty() && incomplete == original);
+	errors.clear();
 	CHECK(PatchScriptText(data, fix->text, errors, true));
 	CHECK(errors.empty());
 	const size_t approachArmy = data.find("while (!.GotoEnter(pt, 0, 1000, false, 2500)) {");
+	const size_t distance = data.find("if (.DistTo(pt) > .FormRadius * 2 + 300) {");
+	const size_t rules = data.find("caveRules = Mod_CaveRules();");
+	const size_t oldFormation = data.find(".FormSetupAndMoveTo(");
+	const size_t oldLimit = data.find("if (.FormPathLeft < .FormRadius + 150)");
+	CHECK(rules < oldFormation && oldFormation < oldLimit && oldLimit < distance);
+	const size_t formation = data.find(".FormSetupAndMoveTo(", distance);
+	const size_t leave = data.find("if (.FormPathLeft <= .FormRadius * 2 + 300)");
+	const size_t mouth = data.find("if (.DistTo(pt) <= .FormRadius * 2 + 300)");
+	const size_t advance = data.find("soldier.SetCommand(\"moveenter\", pt);");
+	CHECK(distance < formation && formation < leave && leave < mouth && mouth < advance && advance < approachArmy);
+	CHECK(data.find("soldier.hero != this || soldier.InHolder", mouth) < advance);
+	CHECK(data.find(".FormKeepMoving(200);", mouth) < advance);
 	CHECK(data.find("ptGoto.SetLen(len);\r\n\tptGoto.Rot(angle);") < approachArmy);
 	CHECK(data.find(".army().SetCommand(\"enter\"") == std::string::npos);
-	CHECK(data.find(".army.SetCommand(\"enter\"") == std::string::npos);
-	const size_t enter = data.find("tel.settlement.AddUnit(this)");
-	const size_t entrance = data.find("atEntrance = tel.settlement.Units()");
+	const size_t armyFirst = data.find("if (caveRules == 1)");
+	const size_t order = data.find(".army.SetCommand(\"enter\"");
+	const size_t waitArmy = data.find("if (!bReady) Sleep(500);");
+	const size_t waitHero = data.find("heroAtEntrance = .GotoEnter(");
+	const size_t joined = data.find("convoy.AddList(.army());");
+	const size_t oldEnter = data.find("tel.settlement.AddUnit(this)");
+	CHECK(mouth < armyFirst && armyFirst < order && order < waitArmy && waitArmy < waitHero);
+	CHECK(waitHero < joined && joined < oldEnter && oldEnter < data.find("if (caveRules == 3)") && oldEnter < advance);
+	CHECK(data.find(".army.SetCommand(\"enter\"", order + 1) == std::string::npos);
+	const size_t enter = data.find("tel.settlement.AddUnit(this)", approachArmy);
+	const size_t entrance = data.find("atEntrance = tel.settlement.Units()", enter);
 	const size_t snapshot = data.find("convoy.Clear()");
-	const size_t alive = data.find("!soldier.IsAlive || soldier.hero != this");
+	const size_t alive = data.find("!soldier.IsAlive || soldier.hero != this", snapshot);
 	const size_t arrived = data.find("if (atEntrance.Contains(soldier))");
 	const size_t copy = data.find("convoy.Add(soldier)");
-	const size_t command = data.find("soldier.SetCommand(\"enter\", tel)");
+	const size_t command = data.find("soldier.SetCommand(\"enter\", tel)", copy);
 	const size_t blocked = data.find("if (stalled >= 8)");
-	CHECK(approachArmy < blocked && blocked < data.find("return;", blocked) && data.find("return;", blocked) < enter);
+	const size_t cancel = data.find("if (soldier.command == \"moveenter\")", blocked);
+	const size_t reset = data.find("soldier.SetEntering(false);", cancel);
+	CHECK(blocked < cancel && cancel < reset && reset < data.find("soldier.SetCommand(\"idle\");", reset));
+	const size_t accepted = data.find("if (stalled < 8)");
+	const size_t rejected = data.find("if (caveRules == 3 && (stalled >= 8 || !tel.settlement.Units().Contains(this)))");
+	CHECK(approachArmy < blocked && blocked < accepted && accepted < enter && enter < rejected && rejected < cancel);
+	CHECK(data.find("soldier.SetCommand(\"idle\");", reset) < data.find("return;", reset) && data.find("return;", reset) < entrance);
 	CHECK(enter < entrance && entrance < snapshot);
-	CHECK(entrance < data.find("!atEntrance.Contains(this)") && data.find("!atEntrance.Contains(this)") < snapshot);
+	CHECK(snapshot < data.find("!atEntrance.Contains(this)", snapshot) && data.find("!atEntrance.Contains(this)", snapshot) < alive);
 	CHECK(snapshot < alive && alive < arrived && arrived < copy && copy < command);
 	CHECK(data.find("soldier.command != \"enter\" || stalled == 20") < command);
 	const size_t timeout = data.find("if (stalled >= 40)\r\nbreak;");
-	const size_t regroup = data.find(".AddCommand(true, \"move\", tel.GetExitPoint(this, pt))", command);
+	const size_t release = data.find("soldier.SetEntering(false);", timeout);
+	const size_t regroup = data.find(".AddCommand(true, \"move\", tel.GetExitPoint(this, pt))", release);
+	CHECK(timeout < release && release < data.find("soldier.SetCommand(\"idle\");", release));
+	CHECK(data.find("soldier.SetCommand(\"idle\");", release) < regroup);
+	const size_t heroFirst = data.find("if (caveRules == 2)", timeout);
+	const size_t stopArmy = data.find(".army.SetCommand(\"idle\")");
+	CHECK(timeout < heroFirst && heroFirst < stopArmy && stopArmy < data.find("return;", stopArmy) && data.find("return;", stopArmy) < release);
 	const size_t progress = data.find("pending != previousPending || remaining < bestDistance");
-	const size_t wait = data.find("Sleep(500);");
+	const size_t wait = data.find("Sleep(500);", progress);
 	CHECK(command < timeout && timeout < regroup && regroup < progress && progress < wait);
 	CHECK(data.find("return;", regroup) < progress && data.find("stalled = 0;", progress) < wait);
 	const size_t exit = data.find("tel.destination.settlement.AddUnit(this)");

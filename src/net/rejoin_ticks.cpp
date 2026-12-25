@@ -13,6 +13,7 @@
 #include "net/netdrop.h"
 #include "net/nettune.h"
 #include "game/cheats.h"
+#include "game/gamelayout.h"
 #include "net/steamnet.h"
 #include "net/turntiming.h"
 #include "net/transportstart.h"
@@ -211,9 +212,11 @@ void __stdcall HookDesync(unsigned tick, unsigned hash, unsigned compared)
 	// Before the game's own report: it shows a box that holds the game thread until the player closes it.
 	DesyncReport(tick, hash, compared);
 	LeagueMatchDesync();
-	if (WriteMoves(static_cast<int>(tick) - kMovesTicksWritten)) {
+	const auto context = "Match " + std::to_string(SteamGameStartedAtMs()) + ", native desync at tick " + std::to_string(tick);
+	if (WriteMoves(static_cast<int>(tick) - kMovesTicksWritten, -1, context)) {
 		LogI("match", "object moves of the last %d ticks in %s (send the problem report of every player)", kMovesTicksWritten, kMovesFile);
 	}
+	else LogW("match", "could not save the movement trace for native tick %u", tick);
 	if (GetConfig().rejoinTrace) {
 		if (g_trace.active && WriteTrace(static_cast<int>(tick) - kTraceTicksWritten)) {
 			LogI("rejoin", "trace of the last %d ticks in %s", kTraceTicksWritten, kTraceFile);
@@ -318,7 +321,11 @@ void __cdecl HookSmoothPath(int path, void *out, int flag)
 	}
 	__except (GetExceptionCode() == kSmoothAbort ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
 		static int cuts = 0;
-		if (cuts++ < 5) LogW("game", "paths: smoothing of a path stopped after %u tile lines (the game would have hung)", kSmoothBudget);
+		if (cuts++ < 5) {
+			const void *game = Game();
+			LogW("game", "paths: smoothing stopped after %u tile lines at game clock %u (mode %d)", kSmoothBudget,
+				game ? Field<uint32_t>(game, layout::kGameClock) : 0, flag);
+		}
 	}
 	g_smoothDepth--;
 }

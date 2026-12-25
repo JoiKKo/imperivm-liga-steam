@@ -28,7 +28,9 @@ struct StatsHealth {
 
 // Every player's values now, without keeping them: what the league reports, read at the same tick of the game on every computer. The
 // number of players read; `active` marks them. 0 outside a game.
-int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers], StatsHealth *health = nullptr);
+int GameStatsReadAll(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers]);
+// Local summary and MVP use the same combat counters as the local history.
+int GameStatsReadSummary(StatSample out[kStatMaxPlayers], bool active[kStatMaxPlayers], StatsHealth health[kStatMaxPlayers]);
 std::shared_ptr<const StatsSnapshot> GameStatsSnapshot();
 
 struct StatsLivePlayer {

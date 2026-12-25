@@ -2,11 +2,13 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
+#include "core/telemetry.h"
 #include <windows.h>
 #include <set>
 #include "MinHook.h"
 #include "game/autosave.h"
 #include "game/gamelayout.h"
+#include "game/roomseat.h"
 #include "core/config.h"
 #include "core/log.h"
 #include "mods/modvars.h"
@@ -14,6 +16,7 @@
 #include "net/mpsave.h"
 #include "net/netdrop.h"
 #include "net/steamnet.h"
+#include "net/transportstart.h"
 #include "i18n/tr.h"
 #include "addr/engine.h"
 #include "addr/state.h"
@@ -58,6 +61,8 @@ void LogDumpDiff(const std::string &host, const std::string &mine)
 
 namespace rejoin_impl {
 namespace {
+transportstart::StartupRejoin g_start;
+
 void HostDeny(uint64_t peer, const std::string &why)
 {
 	LogI("rejoin", "rejecting %llu (%s)", static_cast<unsigned long long>(peer), why.c_str());
@@ -67,6 +72,21 @@ void HostDeny(uint64_t peer, const std::string &why)
 }
 
 namespace rejoin_impl {
+void StartRejoinWindow()
+{
+	g_start = {};
+	if (g_reload.phase != kRNone || g_session.role != kNoRole || !SteamOnlineReady() ||
+		*reinterpret_cast<const int *>(addr::kLoadingSavedGame)) return;
+	g_start.started = GetTickCount64();
+	g_start.membership = SteamMembership();
+	const auto room = SteamCurrentRoom();
+	if (!room.id || !room.owner || room.info.spectate) return;
+	g_start.lobby = room.id;
+	g_start.owner = SteamOwnId();
+	for (const auto &m : room.members) g_start.members.push_back({m.id, {}, m.number});
+	for (int i = 0; i < 8; ++i) g_start.seats.number[i] = SeatNumberAt(i);
+}
+
 void HostCancel(const std::string &why)
 {
 	LogW("rejoin", "cancelled (%s)", why.c_str());
@@ -127,9 +147,6 @@ void HostOnRequest(uint64_t peer, int number)
 		return HostDeny(peer, std::string(kDenyOut) + "the host is no longer in that game");
 	}
 	void *game = Game();
-	if (!pausedReturn && reinterpret_cast<IntThis_t>(Vt(game)[kSlotIsPaused])(game)) {
-		return HostDeny(peer, "the game is paused; ask them to resume it and try again");
-	}
 	char *t = Transport();
 	const int slot = SlotOfNumber(number);
 	const int hostIndex = *reinterpret_cast<int *>(t + 0x4c);
@@ -137,6 +154,20 @@ void HostOnRequest(uint64_t peer, int number)
 	if (slot < 0 || slot == hostIndex || !gate) return HostDeny(peer, "your spot in the game could not be found");
 	bool coordinated = false;
 	unsigned connected = *reinterpret_cast<uint8_t *>(gate + 0x108);
+	const bool paused = !pausedReturn && reinterpret_cast<IntThis_t>(Vt(game)[kSlotIsPaused])(game);
+	if (paused) {
+		bool managed = false;
+#if IMPERIVM_COORDINATED_TURNS
+		managed = TurnControlsTransport() || TurnRestarting();
+#endif
+		const auto tick = Field<unsigned>(t, 0x54);
+		if (!g_start.Active(GetTickCount64(), room.id, SteamMembership(), room.info.playing, managed, tick) ||
+			!g_start.Connected(peer, number, slot, hostIndex, connected) || RejoinDesyncReported() ||
+			Field<void *>(layout::PlayerAt(static_cast<const char *>(game), slot), layout::kPlayerAi)) {
+			telemetry::Signal(telemetry::PausedRejoin);
+			return HostDeny(peer, "the game is paused; ask them to resume it and try again");
+		}
+	}
 #if IMPERIVM_COORDINATED_TURNS
 	if (TurnRestarting()) return SteamRejoinSend(peer, kRjWait, "");
 	if (TurnControlsTransport()) {
@@ -170,6 +201,10 @@ void HostOnRequest(uint64_t peer, int number)
 	}
 	if (connected & (1u << slot)) {
 		SteamRejoinSend(peer, kRjWait, "");
+		if (paused) {
+			LogI("rejoin", "initial pause at tick %u: seat %d is still connected, retrying later", Field<unsigned>(t, 0x54), slot);
+			return;
+		}
 		static DWORD lastLog = 0;
 		if (GetTickCount() - lastLog > 10000) {
 			lastLog = GetTickCount();

@@ -8,6 +8,7 @@
 
 #include "core/endformat.h"
 #include "core/log.h"
+#include "core/telemetry_prefs.h"
 #ifdef IMPERIVM_STEAM_LEAGUE
 #include "core/leaguepalette.h"
 constexpr int kAllyPaletteMax = leaguepalette::kChoice;
@@ -101,6 +102,7 @@ struct Config {
 	bool modOverrides = true;
 
 	LogLevel logLevel = kLogInfo;
+	telemetry::Sharing telemetrySharing = telemetry::Sharing::Off;
 	bool logFiles = false;
 	bool rejoinTrace = false;
 	bool rejoinReload = true;
@@ -134,6 +136,7 @@ SavedSize ConfigSavedSize(const Config &c, bool windowed);
 void ConfigSetSavedSize(Config &c, bool windowed, const SavedSize &s);
 Config &MutableConfig();
 void SaveConfig();
+bool SetTelemetrySharing(bool share);
 void SaveWindowClient(int width, int height);
 void LoadConfig();
 // Writes only the league account ([League] Token, SteamId and Name), or removes it when the token is empty.

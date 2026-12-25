@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
+#include "core/telemetry.h"
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -905,6 +906,7 @@ DWORD WINAPI RenderThread(LPVOID)
 			bool overlayTick = false;
 			if (now - secondStart >= 1000) {
 				fps = framesThisSecond;
+				telemetry::Timing(0, 0, 0, fps);
 				framesThisSecond = 0;
 				secondStart = now;
 				overlayTick = true;

@@ -42,6 +42,7 @@ std::set<std::string> g_toasted;
 
 constexpr char kHeroTeleport[] = "data/subai/hero_teleport.vs";
 constexpr char kUnitEnter[] = "data/subai/unit_enter.vs";
+constexpr char kUnitMoveEnter[] = "data/subai/unit_move_enter.vs";
 constexpr char kTeleportForceExit[] = "data/subai/teleport_force_exit.vs";
 
 // The cave fix (the army kept together, in hero_teleport.vs) counts on the soldiers' own cave scripts: the game's, or Community Mod 12's,
@@ -49,6 +50,9 @@ constexpr char kTeleportForceExit[] = "data/subai/teleport_force_exit.vs";
 bool CaveScriptsMatch()
 {
 	std::string script;
+	if (!VfsReadUnpatched(kUnitMoveEnter, script)) return false;
+	const std::string approach = HashString(script);
+	if (approach != "5e1768ea1af33cdd992e39c14bf536d0cff85e4941530c789fb23b941114d33f" && approach != "974b15ba5bc7ac394a68d083fd4aec437d7e9e714270503a419ce8dfd38e624f") return false;
 	if (!VfsReadUnpatched(kUnitEnter, script)) return false;
 	const std::string enter = HashString(script);
 	if (enter != "000706c8f427712e399fa64c68605e2fc5f32486c8a945f26991701c6746fee7" && enter != "3ac3dfac6ad3a7f20a8f7291ef04490a5b57d289d34808754969913dbe01152a") return false;
@@ -147,7 +151,7 @@ void PatchRebuild()
 		Walk(*it + "\\patches\\", "", folder, found);
 	}
 	Walk(GameDir() + "\\imperivm-liga-steam\\patches\\", "", "", found);
-	const bool patchCaves = !found.count(kHeroTeleport) && !found.count(kUnitEnter) && !found.count(kTeleportForceExit);
+	const bool patchCaves = !found.count(kHeroTeleport) && !found.count(kUnitEnter) && !found.count(kUnitMoveEnter) && !found.count(kTeleportForceExit);
 	for (const BuiltinPatch &b : UsableBuiltinPatches(true)) {
 		if (b.path == kHeroTeleport && !patchCaves) continue;
 		found[b.path].insert(found[b.path].begin(), {"Imperivm Liga Steam", "", b.text, b.gameFileSha256});

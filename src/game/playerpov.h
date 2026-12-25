@@ -37,7 +37,13 @@ struct PlayerPovView {
 	int player = -1;
 	uint32_t clock = 0;
 	PovPoint cursor, dragStart;
-	bool strategicMap = false;
+	// The native dialog and the animated overview both show the whole map.
+	bool strategicMap = false, wholeMap = false;
 	std::vector<PlayerPovClick> clicks;
 	std::vector<uint16_t> selection;
+
+	bool CanProject(PovSpace space, bool classic) const
+	{
+		return space == PovSpace::Map || (space != PovSpace::Hidden && strategicMap == classic);
+	}
 };

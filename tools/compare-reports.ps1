@@ -4,10 +4,15 @@
 Compare local Liga Steam report ZIPs by match and original turn.
 .EXAMPLE
 .\tools\compare-reports.ps1 -Path first.zip,second.zip
+.EXAMPLE
+.\tools\compare-reports.ps1 -Path first.zip,second.zip -MoveTick 8069
 .PARAMETER Path
 Up to 64 local ZIP files, in report order. Each archive can contain up to 256
 entries and occupy up to 384 MiB. Only diagnosis.json (256 KiB) or the legacy
-rejoin/turns.txt (16 KiB) is read. No files are extracted or sent anywhere.
+rejoin/turns.txt (16 KiB) is read by default. No files are extracted or sent anywhere.
+.PARAMETER MoveTick
+Read only rejoin/moves.txt (up to 16 MiB per archive). Summarize the retained
+events at this tick and compare each matching trace to the first report.
 .DESCRIPTION
 Report numbers follow the input order. Seats start at zero. The origin observed
 the problem and the sender relayed it. Neither identifies who caused it.
@@ -15,7 +20,8 @@ Legacy summaries only describe the last cancellation and may be from an earlier
 session. Other reasons are numbered by exact text without displaying private data.
 #>
 [CmdletBinding()]
-param([Parameter(Mandatory, Position=0)][ValidateCount(1,64)][string[]] $Path)
+param([Parameter(Mandatory, Position=0)][ValidateCount(1,64)][string[]] $Path,
+      [ValidateRange(0,2147483647)][int] $MoveTick)
 
 Set-StrictMode -Version 1
 $ErrorActionPreference = 'Stop'
@@ -40,6 +46,35 @@ function Read-ReportText($Zip, $Name, $Limit) {
     } finally { $stream.Dispose() }
 }
 
+function Read-MovementTick($Zip, $Tick) {
+    $text = Read-ReportText $Zip 'rejoin/moves.txt' 16MB
+    if (!$text) { return }
+    $key = ''
+    $first = ($text -split '\r?\n',2)[0]
+    if ($first -cmatch '^# Match ([1-9][0-9]{0,18}), generation ([0-9]{1,10}), original tick ([0-9]{1,10}), local seat [0-7](?:, local exit after defeat)?$') {
+        $key = "turns/$($Matches[1])/$($Matches[2])/$($Matches[3])"
+    } elseif ($first -cmatch '^# Match ([1-9][0-9]{0,18}), native desync at tick ([0-9]{1,10})$') {
+        $key = "native/$($Matches[1])/$($Matches[2])"
+    }
+    $rows = [Collections.Generic.List[string]]::new()
+    $counts = @{ M=0; R=0 }
+    $reader = [IO.StringReader]::new($text)
+    try {
+        while ($null -ne ($line = $reader.ReadLine())) {
+            if (!$line.StartsWith("$Tick ", [StringComparison]::Ordinal)) { continue }
+            if ($line -cnotmatch '^[0-9]{1,10} ([MRSCPTD]) [0-9]{1,5} [0-9a-f]{8} [0-9]{1,10} [0-9]{1,10} [0-9a-f]{8} [0-9a-f]{8}$') {
+                throw 'Invalid movement record'
+            }
+            $kind = $Matches[1]
+            if ($counts.ContainsKey($kind)) { ++$counts[$kind] }
+            if ($rows.Count -ge 131072) { throw 'Too many events' }
+            $rows.Add($line)
+        }
+    } finally { $reader.Dispose() }
+    [pscustomobject]@{ Key=$key; Rows=$rows; Moves=$counts.M; Removed=$counts.R }
+}
+
+$movement = $PSBoundParameters.ContainsKey('MoveTick')
 function Read-ReportIncidents($File) {
     $stream = [IO.File]::OpenRead((Get-Item -LiteralPath $File).FullName)
     try {
@@ -47,6 +82,7 @@ function Read-ReportIncidents($File) {
         $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read)
         try {
             if ($zip.Entries.Count -gt 256) { throw 'Too many entries' }
+            if ($movement) { return Read-MovementTick $zip $MoveTick }
             $json = Read-ReportText $zip 'diagnosis.json' 256KB
             if ($null -ne $json) {
                 $doc = ConvertFrom-Json -InputObject $json
@@ -75,6 +111,32 @@ function Read-ReportIncidents($File) {
             [pscustomobject]$old
         } finally { $zip.Dispose() }
     } finally { $stream.Dispose() }
+}
+
+if ($movement) {
+    $baseline = $null
+    for ($i = 0; $i -lt $Path.Count; ++$i) {
+        $id = $i + 1
+        try { $trace = Read-ReportIncidents $Path[$i] }
+        catch { Write-Warning "Report $id has an invalid or oversized trace."; continue }
+        if (!$trace -or !$trace.Rows.Count) { "Report $id has no retained events at tick $MoveTick."; continue }
+        $timers = $trace.Rows.Count - $trace.Moves - $trace.Removed
+        "Report $id  tick $MoveTick  moves $($trace.Moves)  removals $($trace.Removed)  timers $timers"
+        if (!$trace.Key) { '  No match identifier in trace. Skipping comparison.'; continue }
+        if (!$baseline) { $baseline = $trace; $baseId = $id; continue }
+        if ($trace.Key -cne $baseline.Key) { '  Different match, reload or failure tick. Skipping comparison.'; continue }
+        $n = [Math]::Min($baseline.Rows.Count, $trace.Rows.Count)
+        $j = 0
+        while ($j -lt $n -and $baseline.Rows[$j] -ceq $trace.Rows[$j]) { ++$j }
+        if ($j -eq $n -and $baseline.Rows.Count -eq $trace.Rows.Count) { "  Same retained events as report $baseId."; continue }
+        "  First different retained event $($j + 1) (tick, kind, handle, class, x/id, y/time, caller, fingerprint)"
+        if ($j) { "  Previous  $($baseline.Rows[$j - 1])" }
+        $a = if ($j -lt $baseline.Rows.Count) { $baseline.Rows[$j] } else { 'end of trace for this tick' }
+        $b = if ($j -lt $trace.Rows.Count) { $trace.Rows[$j] } else { 'end of trace for this tick' }
+        "  Report $baseId  $a"
+        "  Report $id  $b"
+    }
+    return
 }
 
 # Only return allowlisted scalars. Never echo log text, file paths or parser errors.

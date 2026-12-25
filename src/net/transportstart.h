@@ -11,6 +11,31 @@
 
 namespace transportstart {
 
+constexpr unsigned kFirstTurn = 20;
+
+// Steam keeps room numbers reserved for returning players even after they leave the room.
+struct StartupRejoin {
+	uint64_t started = 0, lobby = 0, owner = 0;
+	uint32_t membership = 0;
+	MatchSeatNumbers seats;
+	std::vector<SeatMember> members;
+
+	bool Active(uint64_t now, uint64_t room, uint32_t generation, bool playing, bool coordinated, unsigned tick) const
+	{
+		return lobby && lobby == room && membership == generation && playing && !coordinated && tick < kFirstTurn &&
+			now >= started && now - started < 30000;
+	}
+
+	bool Connected(uint64_t peer, int number, int slot, int host, unsigned connected) const
+	{
+		if (!peer || peer == owner || number <= 0 || slot < 0 || slot >= 8 || slot == host || host < 0 || host >= 8 ||
+			seats.number[slot] != number || !(connected & (1u << slot))) return false;
+		auto original = seats;
+		original.local = host;
+		return MatchSeatSteamIds(original, members, owner).For(slot) == peer;
+	}
+};
+
 // CNetTransport's constructor initializes the previous ticks but leaves the local request and its notice flag untouched.
 struct PauseRequest {
 	int32_t toggle;

@@ -19,6 +19,7 @@ struct SteamLeagueRow {
 	std::array<uint64_t, 2> lastOpponents{};
 	LeagueLastMatch lastGame;
 	std::vector<LeagueMatchEntry> prior;
+	int scoreBefore = -1;
 };
 
 struct SteamLeagueBoardView {
@@ -26,6 +27,10 @@ struct SteamLeagueBoardView {
 	bool ownRejected = false, awaitingOpponent = false;
 	std::shared_ptr<const std::vector<SteamLeagueRow>> reports;
 	SteamLeagueRow me;
+	// Keep the raw upload for verification while showing the last confirmed result.
+	SteamLeagueRow confirmed;
+	bool HasConfirmed() const { return awaitingOpponent && confirmed.id == me.id && confirmed.rank > 0; }
+	const SteamLeagueRow &Standing() const { return HasConfirmed() ? confirmed : me; }
 	int total = 0;
 	std::vector<SteamLeagueRow> top, around, page;
 	bool pageLoading = false, pageLoaded = false, pageFailed = false;
@@ -79,6 +84,9 @@ constexpr int kPartnerId = kDuelCount, kPartnerCiv = kPartnerId + 1, kSecondCiv 
 constexpr int kTeamCount = kSecondCiv + kCivWords;
 static_assert(kTeamCount <= static_cast<int>(Details{}.size()));
 constexpr int kDayMs = 24 * 60 * 60 * 1000;
+// Older readers treat an out-of-range time as unknown. Keep all 64 words and the original match IDs.
+constexpr uint32_t kScoreTimeBase = 0x40000000u;
+constexpr uint32_t kTimeValues = kDayMs + 1;
 constexpr std::array<const char *, 5> kMaps = {"", "continent", "coastal", "mountain_passes", "tournament"};
 constexpr std::array<const char *, 4> kEndings = {"", "victory", "surrender", "opponent_left"};
 
@@ -227,6 +235,11 @@ inline Details Encode(const SteamLeagueRow &row)
 	d[7] = kSummaryVersion;
 	d[8] = g.won ? 1 : 0;
 	d[9] = g.durationMs <= kDayMs ? static_cast<int32_t>(g.durationMs) : 0;
+	if (row.scoreBefore >= 0 && row.scoreBefore <= 1000000 && !row.prior.empty()) {
+		const int points = g.won ? row.score - row.scoreBefore : row.scoreBefore - row.score;
+		if (points >= 0 && points <= kSteamEloFactor)
+			d[9] = static_cast<int32_t>(kScoreTimeBase + points * kTimeValues + d[9]);
+	}
 	d[10] = Token(kMaps, g.map);
 	d[11] = Token(kEndings, g.endedBy);
 	PutCiv(d, kMyCiv, g.myCiv);
@@ -248,7 +261,13 @@ inline void ReadSummary(SteamLeagueRow &row, const Details &d, bool team)
 	auto &g = row.lastGame;
 	g.known = true;
 	g.won = d[8] == 1;
-	if (d[9] > 0 && d[9] <= kDayMs) g.durationMs = static_cast<uint32_t>(d[9]);
+	const uint32_t time = static_cast<uint32_t>(d[9]);
+	if (time <= kDayMs) g.durationMs = time;
+	else if (time >= kScoreTimeBase && time - kScoreTimeBase < (kSteamEloFactor + 1) * kTimeValues) {
+		const int points = static_cast<int>((time - kScoreTimeBase) / kTimeValues);
+		row.scoreBefore = row.score + (g.won ? -points : points);
+		g.durationMs = (time - kScoreTimeBase) % kTimeValues;
+	}
 	if (d[10] > 0 && d[10] < static_cast<int>(kMaps.size())) g.map = kMaps[d[10]];
 	if (d[11] > 0 && d[11] < static_cast<int>(kEndings.size())) g.endedBy = kEndings[d[11]];
 	g.myCiv = GetCiv(d, kMyCiv);
@@ -282,6 +301,7 @@ inline bool Decode(SteamLeagueRow &row, const Details &details, int count, bool 
 	row.lastOpponents = {};
 	row.lastGame = {};
 	row.prior.clear();
+	row.scoreBefore = -1;
 	const int summary = team ? kTeamCount : kDuelCount;
 	if (count == (team ? 7 : 6) || (count > 7 && (team || !details[6]))) {
 		row.lastOpponents[0] = kIndividual | static_cast<uint32_t>(details[5]);
@@ -309,5 +329,14 @@ inline Update Compare(const SteamLeagueRow &current, const SteamLeagueRow &next,
 	const bool won = next.wins == current.wins + 1 && next.losses == current.losses && next.score >= current.score;
 	const bool lost = next.losses == current.losses + 1 && next.wins == current.wins && next.score <= current.score;
 	return won || lost ? Update::Write : Update::Reject;
+}
+
+// A new match can replace a pending report only while Steam still holds exactly the row we checked.
+inline Update CompareUpload(const SteamLeagueBoardView &board, const SteamLeagueRow &current, const SteamLeagueRow &next, bool team)
+{
+	if (next.lastMatch == current.lastMatch || !board.HasConfirmed()) return Compare(current, next, team);
+	if (board.ownRejected || current.id != board.me.id || current.score != board.me.score || Encode(current) != Encode(board.me) ||
+		next.lastMatch == board.confirmed.lastMatch) return Update::Reject;
+	return Compare(board.confirmed, next, team);
 }
 }

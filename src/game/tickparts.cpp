@@ -58,6 +58,11 @@ void Report()
 }
 }
 
+void RunReplayTicks(void(__fastcall *run)(void *timer, void *edx, unsigned target), void *timer, void *edx, unsigned target)
+{
+	ReplayTicksUntil(At(timer, kTick), target, PathTick, [&](unsigned next) { run(timer, edx, next); });
+}
+
 void RunTicksInParts(void(__fastcall *run)(void *timer, void *edx, unsigned target), void *timer, unsigned target)
 {
 	unsigned &tick = At(timer, kTick);
@@ -67,7 +72,8 @@ void RunTicksInParts(void(__fastcall *run)(void *timer, void *edx, unsigned targ
 		const unsigned searches = PathSearches();
 		const double searchMs = PathSearchMs(), wholeMs = PathWholeMs();
 		PathTick();
-		run(timer, nullptr, tick + 1);
+		const unsigned before = tick;
+		run(timer, nullptr, before + 1);
 		const double now = Ms();
 		g_times.ticks++;
 		g_times.worstTick = std::max(g_times.worstTick, now - last);
@@ -75,13 +81,14 @@ void RunTicksInParts(void(__fastcall *run)(void *timer, void *edx, unsigned targ
 		if (now - last > kLongMs) LogD("game", "ticks: %u took %.1f ms; %u paths in it, %.1f ms searching and %.1f ms in all", tick, now - last, PathSearches() - searches, PathSearchMs() - searchMs,
 			PathWholeMs() - wholeMs);
 		last = now;
+		if (tick <= before) break;
 		if (now - start < kPartMs || tick >= target) continue;
 		// Once the turn is over its orders are taken, after all its ticks. Alone, the turn waits for them; with others it must not.
 		unsigned &turn = At(timer, kTurnNow);
 		const unsigned end = At(timer, kTurnEnd);
 		if (turn >= end) {
 			if (*reinterpret_cast<void *const *>(addr::kTransport)) continue;
-			turn = end - 1;
+			turn = end ? end - 1 : 0;
 			g_times.held++;
 		}
 		g_times.left++;

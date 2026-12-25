@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
+#include "core/telemetry.h"
 #include <windows.h>
 
 #include <cstdint>
@@ -226,6 +227,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 		LogI("boot", "launched from Steam: %s (SteamAppId=%s)", steamApp[0] ? "yes" : "no", steamApp[0] ? steamApp : "-");
 		LogOverlayStatus("at startup");
 		LoadConfig();
+		telemetry::Configure(GetConfig().telemetrySharing == telemetry::Sharing::On, LogPreviousUnclean());
 		MakeDpiAware();
 		if (MH_Initialize() != MH_OK) {
 			LogE("boot", "minhook: could not initialize");
@@ -327,6 +329,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 	else if (reason == DLL_PROCESS_DETACH) {
 		DisplayRestoreMonitor();
 		ShutdownRender();
+		telemetry::Stop();
 		LogShutdown();
 	}
 	return TRUE;
