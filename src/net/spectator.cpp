@@ -56,7 +56,7 @@
 #include "game/worldzoom.h"
 
 namespace {
-const unsigned kMagic = 0x76787367;
+constexpr unsigned kMagic = replay::kMagic;
 
 const size_t kBucketHashes = 0xc8;
 const int kBucketHashCount = 8;
@@ -263,14 +263,15 @@ bool ReplayBlocks(FILE *file)
 	return fread(prefix.data(), 1, prefix.size(), file) == prefix.size() && WarReplayHeaderValid(prefix, size);
 }
 
-// Only read back the stream just created by this game. Ordinary saves also use LZIS, but have a different inner header.
-bool NativeReplayHeader(const char *vfs)
+// A regular save also uses LZIS. Check the inner type before giving it to the replay loader.
+replay::Status NativeReplayHeader(const char *vfs)
 {
 	void *stream = nullptr;
-	bool ok = false;
+	auto status = replay::Status::Damaged;
 	const unsigned oldVersion = *reinterpret_cast<unsigned *>(addr::kPersistVersion);
 	__try {
 		stream = reinterpret_cast<OperatorNew_t>(addr::kOperatorNew)(0x40);
+		if (!stream) __leave;
 		reinterpret_cast<Ctor1_t>(addr::kStreamLoadCtor)(stream, nullptr, 1);
 		reinterpret_cast<StreamOpen_t>(Vt(stream)[0x8 / 4])(stream, nullptr, vfs);
 		unsigned magic = 0, build = 0, type = 0;
@@ -278,21 +279,21 @@ bool NativeReplayHeader(const char *vfs)
 		reinterpret_cast<StreamInt_t>(Vt(stream)[0x44 / 4])(stream, nullptr, &build, "build");
 		reinterpret_cast<StreamInt_t>(Vt(stream)[0x4c / 4])(stream, nullptr, &type, "gametype");
 		reinterpret_cast<ThisOnly_t>(Vt(stream)[0xc / 4])(stream);
-		ok = magic == kMagic && build == *reinterpret_cast<const unsigned *>(addr::kNetProtocol) && type == 4;
+		status = replay::Header(magic, build, type, *reinterpret_cast<const unsigned *>(addr::kNetProtocol));
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER) {
-		ok = false;
+		status = replay::Status::Damaged;
 	}
 	if (stream) {
 		__try {
 			reinterpret_cast<ThisInt_t>(Vt(stream)[0])(stream, nullptr, 1);
 		}
 		__except (EXCEPTION_EXECUTE_HANDLER) {
-			ok = false;
+			status = replay::Status::Damaged;
 		}
 	}
 	*reinterpret_cast<unsigned *>(addr::kPersistVersion) = oldVersion;
-	return ok;
+	return status;
 }
 
 bool WarReplayReady(const std::string &vfs, const std::string &path)
@@ -301,7 +302,7 @@ bool WarReplayReady(const std::string &vfs, const std::string &path)
 	if (fopen_s(&file, path.c_str(), "rb") != 0 || !file) return false;
 	const bool valid = ReplayBlocks(file);
 	fclose(file);
-	return valid && NativeReplayHeader(vfs.c_str());
+	return valid && NativeReplayHeader(vfs.c_str()) == replay::Status::Ready;
 }
 
 int StreamAppend(const char *path, uint8_t *game, uint32_t *ticks, int maxTicks)
@@ -1885,6 +1886,19 @@ void SpectatorNoteCamera(int player, int x, int y, int zoom, uint32_t clock)
 	s.y = y;
 	s.zoom = zoom > 0 && static_cast<uint32_t>(zoom) <= kMostZoom ? static_cast<uint32_t>(zoom) : 0;
 	g_h.cams.push_back(s);
+}
+
+replay::Status SpectatorCheckReplay(const std::string &vfs, const std::string &diskPath)
+{
+	FILE *file = nullptr;
+	if (fopen_s(&file, diskPath.c_str(), "rb") != 0 || !file) return replay::Status::Unavailable;
+	const long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+	std::string prefix(size > 0 ? std::min<size_t>(size, replay::kMaxDirectory) : 0, '\0');
+	const bool read = size >= 0 && fseek(file, 0, SEEK_SET) == 0 && fread(prefix.data(), 1, prefix.size(), file) == prefix.size();
+	fclose(file);
+	if (!read) return replay::Status::Unavailable;
+	if (!replay::Container(prefix, size)) return replay::Status::Damaged;
+	return NativeReplayHeader(vfs.c_str());
 }
 
 bool SpectatorSaveWarReplay(uint64_t lobby, int64_t startedAtMs, std::string &diskPath)

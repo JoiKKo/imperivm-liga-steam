@@ -178,6 +178,12 @@ static void CheckWildlifeFog()
 
 static void CheckArmyColors()
 {
+	CHECK(WorldMuleColor(0xff008000u, true, false, false) == 0xff00ab00u);
+	CHECK(WorldMuleColor(0xff0000ffu, true, false, false) == 0xff0000ffu);
+	CHECK(WorldMuleColor(0, true, false, false) == 0);
+	CHECK(WorldMuleColor(0xff0000ffu, false, false, false) == 0);
+	CHECK(WorldMuleColor(0xff0000ffu, true, true, false) == 0);
+	CHECK(WorldMuleColor(0xff0000ffu, true, false, true) == 0);
 	CHECK(WorldArmyColor(0, 0) == 0);
 	CHECK(WorldArmyColor(0xff008000u, 0) == 0xff00ab00u);
 	CHECK(WorldArmyColor(0xff804020u, 0) == 0xffab552au);

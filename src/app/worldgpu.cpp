@@ -446,6 +446,7 @@ float4 PS(float4 pos : SV_Position) : SV_Target {
 		seen = smoothstep(0, 1, explored.SampleLevel(smp, fogUv, 0));
 	}
 	float3 color = sum.rgb / max(sum.a, 0.001);
+	if (more.z > 0) return float4(color * opts.z, 1) * (saturate((by - here.a) * 1.5) * seen * opts.y);
 	float4 c = 0;
 	Over(c, 0, 0.3 * saturate(beyond * 1.5) * (1 - by));
 	Over(c, color, saturate(by * 1.5) * (1 - here.a));
@@ -622,6 +623,8 @@ struct Resources {
 	float contourScaleX = 0, contourScaleY = 0;
 	ID3D11Buffer *armies = nullptr;
 	UINT armyRoom = 0, armyCount = 0;
+	ID3D11Buffer *mules = nullptr;
+	UINT muleRoom = 0, muleCount = 0;
 	ID3D11ShaderResourceView *shapesSrv = nullptr;
 	ID3D11RenderTargetView *shapesRtv = nullptr;
 	int shapesW = 0, shapesH = 0;
@@ -738,6 +741,8 @@ void ReleaseMatch()
 	ReleaseContours();
 	SafeRelease(g.armies);
 	g.armyRoom = g.armyCount = 0;
+	SafeRelease(g.mules);
+	g.muleRoom = g.muleCount = 0;
 	SafeRelease(g.nearSrv);
 	SafeRelease(g.nearLand);
 	g.nearCoverage = {};
@@ -1423,7 +1428,7 @@ void PrepareFrame(ID3D11DeviceContext *ctx, const WorldFrame &frame, const World
 		g.nearCoverage.SetFrame(g.landLayout.id, frame.land, g.landCount);
 	}
 	if (!scene) {
-		g.spriteCount = g.armyCount = 0;
+		g.spriteCount = g.armyCount = g.muleCount = 0;
 		g.sceneSerial = 0;
 		return;
 	}
@@ -1432,6 +1437,7 @@ void PrepareFrame(ID3D11DeviceContext *ctx, const WorldFrame &frame, const World
 	if (!FillInstances(ctx, g.sprites, g.spriteRoom, scene->sprites.data(), scene->sprites.size(), sizeof(WorldSprite), g.spriteCount))
 		g.spriteCount = 0;
 	if (!FillInstances(ctx, g.armies, g.armyRoom, scene->armies.data(), scene->armies.size(), sizeof(WorldSprite), g.armyCount)) g.armyCount = 0;
+	if (!FillInstances(ctx, g.mules, g.muleRoom, scene->mules.data(), scene->mules.size(), sizeof(WorldSprite), g.muleCount)) g.muleCount = 0;
 }
 
 // Projected pixels to the back buffer's: scale and offset. Past one back-buffer pixel a projected pixel the offset is whole, so every
@@ -1597,16 +1603,17 @@ float ArmiesShown(const WorldCamSample &cam)
 	return WorldCamWholeMap(cam.z, OverviewScale(cam)) ? 1.0f : ShownAt(cam.z, kWorldArmiesFromZ, kWorldArmiesWholeZ);
 }
 
-// The soldiers' shapes, into their texture, with the viewport and the scissor already set. False when there is nothing to show.
-bool DrawShapes(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCamSample &cam, bool crisp, float back)
+// Armies and mules reuse one mask, each with its own stroke.
+bool DrawShapes(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCamSample &cam, bool crisp, float back,
+	ID3D11Buffer *sprites, UINT count)
 {
-	if (!g.armyCount || ArmiesShown(cam) <= 0 || !MakeShapes(t.bbW, t.bbH)) return false;
+	if (!count || ArmiesShown(cam) <= 0 || !MakeShapes(t.bbW, t.bbH)) return false;
 	const float clear[4] = {0, 0, 0, 0};
 	ID3D11ShaderResourceView *none[2] = {};
 	ctx->PSSetShaderResources(0, 2, none);
 	ctx->ClearRenderTargetView(g.shapesRtv, clear);
 	ctx->OMSetRenderTargets(1, &g.shapesRtv, nullptr);
-	DrawInstances(ctx, t, cam, crisp, g.armies, g.armyCount, true, back, true);
+	DrawInstances(ctx, t, cam, crisp, sprites, count, true, back, true);
 	return true;
 }
 
@@ -1699,10 +1706,15 @@ void DrawMarkers(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldC
 }
 
 void DrawArmies(ID3D11DeviceContext *ctx, const WorldGpuTarget &t, const WorldCamSample &cam, bool crisp, bool fogged,
-	const WorldArmyBounds &bounds, const D3D11_RECT &scissor)
+	const WorldArmyBounds &bounds, const D3D11_RECT &scissor, bool thin)
 {
 	const float shown = ArmiesShown(cam);
-	const OwnedConstants c = OwnedAt(t, cam, crisp, fogged, shown);
+	OwnedConstants c = OwnedAt(t, cam, crisp, fogged, shown);
+	if (thin) {
+		c.opts[0] = std::clamp(0.85f * t.scale, 0.75f, 1.0f);
+		c.opts[1] *= 0.78f;
+		c.more[2] = 1;
+	}
 	const auto area = bounds.OnScreen(c.cam, c.opts[0]);
 	const D3D11_RECT box = {area.left, area.top, area.right, area.bottom};
 	D3D11_RECT clip;
@@ -2083,7 +2095,7 @@ bool WorldGpuDraw(ID3D11Device *dev, ID3D11DeviceContext *ctx, const WorldGpuTar
 	D3D11_RECT scissor = {};
 	IntersectRect(&scissor, &view, &terrain);
 	ctx->RSSetScissorRects(1, &scissor);
-	const bool shapes = scene && scene->epoch == g.epoch && DrawShapes(ctx, t, cam, crisp, back);
+	const bool shapes = scene && scene->epoch == g.epoch && DrawShapes(ctx, t, cam, crisp, back, g.armies, g.armyCount);
 	ctx->OMSetRenderTargets(1, &t.rtv, nullptr);
 
 	const bool useNear = cam.z >= kWorldNearFromZ;
@@ -2113,7 +2125,11 @@ bool WorldGpuDraw(ID3D11Device *dev, ID3D11DeviceContext *ctx, const WorldGpuTar
 		// A scene of a match gone points at pictures that are no more.
 		if (scene && scene->epoch == g.epoch) DrawInstances(ctx, t, cam, crisp, g.sprites, g.spriteCount, true, back, false, nullptr, tracking);
 		if (frame.fogShaded) DrawFog(ctx);
-		if (shapes) DrawArmies(ctx, t, cam, crisp, frame.fogShaded, scene->armyBounds, scissor);
+		if (shapes) DrawArmies(ctx, t, cam, crisp, frame.fogShaded, scene->armyBounds, scissor, false);
+		if (scene && scene->epoch == g.epoch && DrawShapes(ctx, t, cam, crisp, back, g.mules, g.muleCount)) {
+			ctx->OMSetRenderTargets(1, &t.rtv, nullptr);
+			DrawArmies(ctx, t, cam, crisp, frame.fogShaded, scene->muleBounds, scissor, true);
+		}
 		DrawRoutes(ctx, t, cam, frame.routes);
 		if (scene && scene->epoch == g.epoch) DrawMarkers(ctx, t, cam, crisp, frame.fogShaded, scene->markers);
 		DrawTimers(ctx, t, cam, frame.timers);

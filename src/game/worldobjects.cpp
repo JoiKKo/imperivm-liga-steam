@@ -531,7 +531,7 @@ struct ClassKind {
 	Wildlife wildlife = Wildlife::None;
 	// Whose it is shows from afar: what fights, the priests (BaseMage, which the game has among the peaceful) and the beasts a player
 	// summons. Not the sentries on the walls: they are the settlement's, which has its own outline.
-	bool army = false;
+	bool army = false, mule = false;
 };
 std::unordered_map<const char *, ClassKind> g_classKinds;
 
@@ -628,6 +628,7 @@ bool AskClass(const char *cls, ClassKind &k)
 		const auto isA = [&](const char *name) { return is(const_cast<char *>(cls), nullptr, name) != 0; };
 		const bool beast = isA("BaseAnimal");
 		k.army = (k.military && !isA("Sentry")) || isA("BaseMage") || beast;
+		k.mule = isA("Wagon");
 		if (beast) {
 			k.wildlife = WorldWildlifeKind(isA);
 			k.animal.wild = WorldMapAnimal(k.wildlife, isA);
@@ -2483,17 +2484,24 @@ std::shared_ptr<const WorldScene> WorldObjectsCapture(const float view[4], float
 				g_items[i].backY = static_cast<int16_t>(backY);
 			}
 		}
-		if (overview && o.ownerColor && first < shapes && (ClassOf(o.cls).army || (o.flags & kFlagHero))) {
-			uint32_t color = selection.Color(static_cast<uint16_t>(o.flags), o.leader);
-			if (!color && (o.flags & kFlagSelected)) color = SelectionColor(o.ptr);
-			if (owners || color) {
-				const uint32_t tint = WorldArmyColor(o.ownerColor, color);
+		if (overview && o.ownerColor && first < shapes) {
+			const auto &kind = ClassOf(o.cls);
+			uint32_t tint = 0;
+			if (kind.mule) tint = WorldMuleColor(o.ownerColor, owners, fogOnly, o.held);
+			else if (kind.army || (o.flags & kFlagHero)) {
+				uint32_t color = selection.Color(static_cast<uint16_t>(o.flags), o.leader);
+				if (!color && (o.flags & kFlagSelected)) color = SelectionColor(o.ptr);
+				if (owners || color) tint = WorldArmyColor(o.ownerColor, color);
+			}
+			if (tint) {
+				auto &bounds = kind.mule ? scene->muleBounds : scene->armyBounds;
+				auto &sprites = kind.mule ? scene->mules : scene->armies;
 				for (size_t i = first; i < shapes; i++) {
 					if (g_items[i].kind != kSpriteIndexed) continue;
 					WorldSprite s = g_items[i];
 					s.color = tint;
-					scene->armyBounds.Include(s);
-					scene->armies.push_back(s);
+					bounds.Include(s);
+					sprites.push_back(s);
 				}
 			}
 		}

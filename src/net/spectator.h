@@ -4,8 +4,11 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include "core/replayfile.h"
 #include "game/playerpov.h"
 
+// Game thread only. Inspect the selected file before dismissing the load dialog.
+replay::Status SpectatorCheckReplay(const std::string &vfs, const std::string &diskPath);
 void InstallSpectator(bool knownExe);
 void SpectatorGameThreadTick();
 // On the game thread, before the finished game's command stream is destroyed. Returns a local file in the active profile.
