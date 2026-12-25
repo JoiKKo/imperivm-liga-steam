@@ -2,6 +2,7 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
+#include "game/playerpov_sample.h"
 #include "net/spectatorcamera.h"
 #include "net/spectatorpov.h"
 #include "net/sharemsg.h"
@@ -63,8 +64,46 @@ static void CameraPlayback()
 	CHECK(CameraDue(3000, 100, 100, 1000, 100, 100, 1000));
 }
 
+static void FollowSelection()
+{
+	povcapture::Samples senders[2];
+	Timeline feeds[2];
+	auto send = [&](int player, uint32_t clock, bool overview, std::vector<uint16_t> selected) {
+		PlayerPovFrame frame;
+		frame.clock = clock;
+		frame.strategicMap = overview;
+		std::vector<PlayerPovFrame> outgoing;
+		uint16_t empty = 0;
+		senders[player].Observe(frame, selected.empty() ? &empty : selected.data(), static_cast<unsigned>(selected.size()), outgoing);
+		for (const auto &f : outgoing) {
+			std::string wire;
+			WriteFrame(wire, f);
+			PlayerPovFrame decoded;
+			CHECK(Decode(wire, decoded));
+			feeds[player].Add(decoded);
+		}
+	};
+	send(0, 100, false, {29});
+	send(1, 100, false, {18441, 18441});
+	send(0, 150, true, {29});
+	send(1, 150, true, {18441});
+	send(0, 200, true, {101});
+	send(1, 200, true, {108});
+	send(0, 250, false, {});
+	PlayerPovView view;
+	for (unsigned pass = 0; pass < 100; ++pass) {
+		CHECK(feeds[0].View(150, view) && view.strategicMap && view.selection == std::vector<uint16_t>{29});
+		CHECK(feeds[1].View(150, view) && view.strategicMap && view.selection == std::vector<uint16_t>{18441});
+		CHECK(feeds[1].View(240, view) && view.selection == std::vector<uint16_t>{108});
+		CHECK(feeds[0].View(250, view) && !view.strategicMap && view.selection.empty());
+		CHECK(feeds[0].View(205, view) && view.selection == std::vector<uint16_t>{101});
+		CHECK(feeds[1].View(130, view) && !view.strategicMap && view.selection == std::vector<uint16_t>{18441});
+	}
+}
+
 int main()
 {
+	FollowSelection();
 	CameraPlayback();
 	CHECK(SpectatorSenderAllowed(kSpPov, false, true));
 	CHECK(!SpectatorSenderAllowed(kSpPov, true, false));

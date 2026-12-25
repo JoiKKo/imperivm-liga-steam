@@ -30,6 +30,7 @@
 #include "ui/leaguerewards.h"
 #include "ui/leagueui.h"
 #include "ui/patronui.h"
+#include "ui/steamcard.h"
 
 #include "ui/mpui_internal.h"
 #include "ui/mpui_ranked_kit.h"
@@ -1344,7 +1345,7 @@ const LeagueBoardRow *SelectedSteamCard(const State &st)
 
 void PaintSteamCardHeader(Painter &p, const LeagueBoardRow *row, int x, int y, int w)
 {
-	const int available = row ? static_cast<int>(row->matches.size()) : 0;
+	const int available = row ? steamcard::Count(row->matches.size(), row->lastGame, row->lastOpponents) : 0;
 	const int played = row ? row->wins + row->losses : 0;
 	const bool partial = available < played;
 	Caps(p, x, y, w, partial ? 22 : 44, "Match history", pal::redText, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
@@ -1354,121 +1355,79 @@ void PaintSteamCardHeader(Painter &p, const LeagueBoardRow *row, int x, int y, i
 	}
 }
 
-void PaintMatchPlayer(Painter &p, const State &st, int x, int y, int w, int h, uint64_t id, const std::string &name,
-	const std::string &civ, bool selected)
-{
-	const int av = h >= 32 && id ? std::min(h - 6, 48) : 0;
-	if (av) {
-		if (!PaintAvatar(p, x, y + (h - av) / 2, av, id)) p.Fill(x, y + (h - av) / 2, av, av, pal::hairline);
-		x += av + 10;
-		w -= av + 10;
-	}
-	const std::string country = civ.empty() ? Tr("Civilization") + "  \xE2\x80\x94" : CivText(civ);
-	Body(p, h < 36 ? 14 : 16);
-	p.raw = true;
-	const int civW = std::min(w / 2, p.TextWidth(country) + 4);
-	p.raw = false;
-	RawText(p, x + w - civW, y, civW, h, country, civ.empty() ? pal::textDim : pal::body, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-	const int nameW = w - civW - 12;
-	Body(p, h < 36 ? 14 : 17, selected);
-	RawText(p, x, y, nameW, h, name, selected ? pal::text : pal::body);
-	if (!selected && id) {
-		p.raw = true;
-		SteamProfileHotspot(p, x, y, nameW, h, name, id, st.mouseX, st.mouseY);
-		p.raw = false;
-	}
-}
-
-void PaintCardMatch(Painter &p, const State &st, const LeagueBoardRow &row, int index, const std::string &name, int x, int y, int w, int h)
+void PaintCardMatch(Painter &p, const State &st, const LeagueBoardRow &row, int index, int x, int y, int w)
 {
 	const auto *match = row.matches.empty() ? nullptr : &row.matches[index];
 	const auto &g = match ? match->game : row.lastGame;
 	const auto &ids = match ? match->opponents : row.lastOpponents;
 	const auto &v = st.ranked.view;
 	const bool team = LeagueQueueIsTeam(v.queue);
-	auto names = SteamLeagueMatchNames({ids[0], ids[1], g.partnerId});
-	auto label = [&](uint64_t id, const std::string &steamName, const char *role) {
-		if (!id) return Tr(role) + "  \xE2\x80\x94";
-		if (!steamName.empty()) return steamName;
-		const auto *other = SteamCardRow(v, std::to_string(id));
-		return other && !other->name.empty() ? other->name : std::to_string(id);
+	const auto names = SteamLeagueMatchNames({ids[0], ids[1], g.partnerId});
+	const std::string dash = "\xE2\x80\x94";
+	auto person = [&](int slot, int px, int py, int pw, int ph) {
+		if (pw <= 0) return;
+		const uint64_t id = slot == 2 ? g.partnerId : ids[slot];
+		std::string name = names[slot];
+		if (!id) name = dash;
+		else if (name.empty()) {
+			const auto *other = SteamCardRow(v, std::to_string(id));
+			name = other && !other->name.empty() ? other->name : std::to_string(id);
+		}
+		const auto text = slot == 2 ? TrFmt("With %s", {name}) : TrFmt("Against %s", {name});
+		Body(p, team ? 15 : 16, slot != 2);
+		RawText(p, px, py, pw, ph, text, slot == 2 ? pal::body : pal::text);
+		if (id) {
+			p.raw = true;
+			SteamProfileHotspot(p, px, py, pw, ph, text, id, st.mouseX, st.mouseY);
+			p.raw = false;
+		}
 	};
-	names[0] = label(ids[0], names[0], "Opponent");
-	if (team) {
-		names[1] = label(ids[1], names[1], "Opponent");
-		names[2] = label(g.partnerId, names[2], "Partner");
-	}
-
-	const int count = team ? 4 : 2;
-	const bool compact = h < 100 + 30 * count;
-	const int lineH = compact ? 20 : 24, chipH = compact ? 22 : 28;
-	const bool noCivs = g.myCiv.empty() && g.opponentCivs[0].empty() && (!team || (g.partnerCiv.empty() && g.opponentCivs[1].empty()));
-	std::string note = noCivs ? Tr("Civilizations not recorded") : g.map.empty() ? std::string() : LeagueMapText(g.map);
-	if (!noCivs && (g.endedBy == "surrender" || g.endedBy == "opponent_left")) {
-		if (!note.empty()) note += "  \xC2\xB7  ";
-		note += g.endedBy == "surrender" ? Tr("By surrender") : Tr("By abandonment");
-	}
-	const int noteH = !note.empty() && h >= lineH * 2 + chipH + 4 + count * 18 ? lineH : 0;
-	const int band = h >= lineH + chipH + noteH + 20 + count * 20 ? 20 : 2;
-	const int space = h - lineH - chipH - noteH - band;
-	const int pad = std::clamp((space - 22 * count) / 5, 0, 18);
-	const int rowH = std::min(team ? 48 : 68, (space - 4 * pad) / count);
-
-	y += pad;
-	const std::string clock = g.durationMs ? StatsFormatTime(g.durationMs) : "\xE2\x80\x94";
-	const std::string duration = Tr("Duration") + "  " + clock;
-	Body(p, compact ? 14 : 16, true);
-	p.raw = true;
-	const int timeW = p.TextWidth(duration) + 6;
-	p.raw = false;
-	RawText(p, x + w - timeW, y, timeW, lineH, duration, pal::text, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-	const auto title = index ? TrFmt("Game %s", {std::to_string(index + 1)}) : Tr("Last rated match");
-	p.raw = true;
-	Caps(p, x, y, w - timeW - 8, lineH, title, pal::caption, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
-	p.raw = false;
-	y += lineH + pad / 2;
-
-	if (g.known) {
-		const int chipW = PaintResultChip(p, g.won ? LeagueGameResult::Win : LeagueGameResult::Loss, x, y, chipH, 96, chipH);
-		// In 2v2 a disconnected player may lose even if their partner wins.
-		const std::string result = team ? name : Tr("Winner: ") + (g.won ? name : names[0]);
-		Body(p, compact ? 15 : 17, true);
-		RawText(p, x + chipW + 12, y, w - chipW - 12, chipH, result, pal::text);
-	}
-	else Caps(p, x, y, w, chipH, "Result not recorded", pal::caption, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
-	y += chipH + pad / 2;
-	auto player = [&](uint64_t id, const std::string &text, const std::string &civ, bool selected = false) {
-		PaintMatchPlayer(p, st, x, y, w, rowH, id, text, civ, selected);
-		y += rowH;
+	const auto measure = [&](const std::string &text) {
+		p.raw = true;
+		const int width = p.TextWidth(text) + 2;
+		p.raw = false;
+		return width;
 	};
-	player(_strtoui64(row.steamId.c_str(), nullptr, 10), name, g.myCiv, true);
-	if (team) player(g.partnerId, names[2], g.partnerCiv);
-	if (band == 2) p.Fill(x, y, w, 1, pal::lineStrong);
-	else {
-		const char *rivals = team ? "Opponents" : "Opponent";
-		Caps(p, x, y, w, band, rivals, pal::caption, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
-		const int labelW = p.CapsWidth(rivals, 1) + 12;
-		if (labelW < w) p.Fill(x + labelW, y + band / 2, w - labelW, 1, pal::hairline);
-	}
-	y += band;
-	player(ids[0], names[0], g.opponentCivs[0]);
-	if (team) player(ids[1], names[1], g.opponentCivs[1]);
-	if (noteH) {
-		Body(p, compact ? 14 : 16);
-		RawText(p, x, y + pad, w, noteH, note, pal::caption);
+	const auto civ = [&](const std::string &id) { return id.empty() ? dash : CivText(id); };
+
+	// In 2v2 the recorded result belongs to this player, even if the partner got a different outcome.
+	const int chipW = g.known ? PaintResultChip(p, g.won ? LeagueGameResult::Win : LeagueGameResult::Loss, x, y + 3, 26, 86, 22) : 86;
+	if (!g.known) Chip(p, x, y + 5, chipW, 22, dash, pal::caption, pal::hairline);
+	Body(p, 16, true);
+	const std::string clock = g.durationMs ? StatsFormatTime(g.durationMs) : dash;
+	const auto cols = steamcard::Header(w, chipW, measure(clock));
+	RawText(p, x + cols.timeX, y + 3, cols.timeW, 26, clock, pal::text, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+	person(team ? 2 : 0, x + cols.nameX, y + 3, cols.nameW, 26);
+
+	Body(p, 15);
+	const auto mine = civ(g.myCiv), other = civ(team ? g.partnerCiv : g.opponentCivs[0]);
+	const std::string connector = team ? "+" : Tr("VS");
+	const auto pair = steamcard::Civs(w, measure(mine), measure(other), measure(connector));
+	const int left = x + (w - pair.left - pair.middle - pair.right) / 2;
+	RawText(p, left, y + 29, pair.left, 20, mine, pal::body);
+	RawText(p, left + pair.left, y + 29, pair.middle, 20, connector, pal::caption, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+	RawText(p, left + pair.left + pair.middle, y + 29, pair.right, 20, other, pal::body);
+	if (!team) return;
+
+	for (int i = 0; i < 2; ++i) {
+		const int top = y + 49 + i * 20;
+		Body(p, 15);
+		const auto country = civ(g.opponentCivs[i]);
+		const int civW = std::min(w * 42 / 100, measure(country));
+		RawText(p, x + w - civW, top, civW, 20, country, pal::body, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		person(i, x, top, w - civW - 10, 20);
 	}
 }
 
-void PaintPlayerHistory(Painter &p, const State &st, const LeagueBoardRow &row, const std::string &name, int x, int y, int w, int h)
+void PaintPlayerHistory(Painter &p, const State &st, const LeagueBoardRow &row, int x, int y, int w, int h)
 {
 	if (h <= 0) return;
-	if (row.matches.empty() && !row.wins && !row.losses) {
-		PaintHubEmpty(p, x, y, w, h, "No games yet.");
+	const int count = steamcard::Count(row.matches.size(), row.lastGame, row.lastOpponents);
+	if (!count) {
+		PaintHubEmpty(p, x, y, w, h, row.wins || row.losses ? "Result not recorded" : "No games yet.");
 		return;
 	}
-	// Older leaderboard rows can have only the last game's partial details.
-	const int count = std::max(1, static_cast<int>(row.matches.size()));
-	const int rowH = std::max(LeagueQueueIsTeam(st.ranked.view.queue) ? 248 : 184, count == 1 ? h : 0);
+	const int rowH = steamcard::RowHeight(LeagueQueueIsTeam(st.ranked.view.queue));
 	PaneSpec spec{kPanePlayerHistory, x, y, w, h, count * rowH, -1, &st.dropBar, st.mouseX, st.mouseY};
 	ScrollPane pane(p, spec, st.scrolls.Of(spec.id));
 	const int width = w - (pane.Scrolls() ? spec.look.width + 10 : 0);
@@ -1476,7 +1435,7 @@ void PaintPlayerHistory(Painter &p, const State &st, const LeagueBoardRow &row, 
 		const int top = pane.Top() + i * rowH;
 		if (!pane.Shows(top, rowH)) break;
 		if (i) p.Fill(x, top, width, 1, pal::lineStrong);
-		PaintCardMatch(p, st, row, i, name, x, top, width, rowH);
+		PaintCardMatch(p, st, row, i, x, top, width);
 	}
 }
 
@@ -1591,7 +1550,7 @@ void PaintPlayerCard(Painter &p, const State &st, const std::string &seasonText,
 		Tile(p, ix + tileW + 12, ty, tileW, tileH, std::to_string(row->wins) + "\xE2\x80\x93" + std::to_string(row->losses), "Record");
 		Tile(p, ix + 2 * (tileW + 12), ty, tileW, tileH, std::to_string(LeagueWinRate(row->wins, row->losses)) + " %", "Win rate");
 		const int matchH = bottom - ty - tileH;
-		PaintPlayerHistory(p, st, *row, name, ix, ty + tileH, iw, matchH);
+		PaintPlayerHistory(p, st, *row, ix, ty + tileH, iw, matchH);
 		PaintSteamButton(p, ix, buttonY, iw, buttonH, "Steam profile", kSteamProfile, static_cast<int>(static_cast<uint32_t>(id)), mx, my, id != 0, false);
 		return;
 	}

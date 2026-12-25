@@ -9,6 +9,7 @@
 #include <cstring>
 #include <utility>
 
+#include "addr/script.h"
 #include "addr/state.h"
 #include "addr/world.h"
 #include "game/bigmap.h"
@@ -118,16 +119,26 @@ unsigned ReadSelection(uint16_t *handles)
 	}
 }
 
-bool UnitPoint(int player, uint16_t handle, PovPoint &point)
+bool SelectionPoint(int player, uint16_t handle, PovPoint &point, PovSelection &pick)
 {
 	__try {
 		const char *game = *reinterpret_cast<const char **>(addr::kGame);
 		if (!game || static_cast<unsigned>(player) >= layout::kPlayerCount) return false;
 		const char *object = SelectionMapObject(handle);
 		void *map = *reinterpret_cast<void **>(addr::kMap);
-		if (!map || !povcapture::MarkSelectedUnit(object, layout::PlayerAt(game, player))) return false;
+		if (!map) return false;
+		pick = povcapture::SelectedObject(object, layout::PlayerAt(game, player));
+		if (pick.kind == PovSelectionKind::None) return false;
+		if (pick.held) return true;
+		if (pick.kind == PovSelectionKind::Building) {
+			using IsKind = int(__fastcall *)(void *, void *, const char *);
+			void *cls = Field<void *>(object, 0x3c);
+			if (cls) pick.kind = povcapture::BuildingKind([cls](const char *name) {
+				return reinterpret_cast<IsKind>(addr::kIsKindOfName)(cls, nullptr, name) != 0;
+			});
+		}
 		const unsigned x = Field<unsigned>(object, 0x24), y = Field<unsigned>(object, 0x28);
-		if (x >= 4000000 || y >= 4000000) return false;
+		if (x >= Field<unsigned>(map, 0x68) || y >= Field<unsigned>(map, 0x6c) || x >= 4000000 || y >= 4000000) return false;
 		unsigned position[2] = {x, y};
 		typedef unsigned(__fastcall *Height_t)(void *, void *, unsigned *);
 		const int ground = static_cast<int>(reinterpret_cast<Height_t>(addr::kGetHeightAt)(map, nullptr, position));
@@ -221,8 +232,15 @@ bool PlayerPovScreenPoint(const PovPoint &point, bool classic, int width, int he
 	return x >= 0 && x < width && y >= 0 && y < height;
 }
 
-bool PlayerPovUnitScreen(int player, uint16_t handle, int width, int height, int &x, int &y)
+PovSelection PlayerPovSelection(int player, uint16_t handle, bool classic, int width, int height)
 {
 	PovPoint point;
-	return handle != 0xffff && UnitPoint(player, handle, point) && PlayerPovScreenPoint(point, false, width, height, x, y);
+	PovSelection pick;
+	if (handle == 0xffff || !SelectionPoint(player, handle, point, pick)) return {};
+	int x, y;
+	if (!pick.held && PlayerPovScreenPoint(point, classic, width, height, x, y)) {
+		pick.x = x;
+		pick.y = y;
+	}
+	return pick;
 }
