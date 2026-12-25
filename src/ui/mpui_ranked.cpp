@@ -930,39 +930,30 @@ void RankedAction(int arg)
 		const size_t row = static_cast<size_t>(arg - kRkRow);
 		if (row < r.view.page.rows.size()) {
 			r.boardPick = r.view.page.rows[row].steamId;
-			r.boardMatch = 0;
+			g_s.scrolls.pos.erase(kPanePlayerHistory);
 		}
 		return;
 	}
 	switch (arg) {
-	case kRkCardNewer:
-	case kRkCardOlder: {
-		if (!SteamLeagueEnabled() || r.sub != kRankedBoard) break;
-		const auto card = SelectedSteamCard(g_s);
-		const int index = card.index + (arg == kRkCardOlder ? 1 : -1);
-		if (!card.row || index < 0 || index >= static_cast<int>(card.row->matches.size())) break;
-		r.boardPick = card.row->steamId;
-		r.boardMatch = index ? card.row->matches[index].matchId : 0;
-		break;
-	}
 	case kRkHistory:
 		r.sub = kRankedHistory;
 		r.detailMatch = 0;
-		r.historyBack.clear();
-		LeagueHistoryRequest(0);
-		break;
+		[[fallthrough]];
 	case kRkHistoryNewest:
+		g_s.scrolls.pos.erase(kPaneRankedHistory);
 		r.historyBack.clear();
 		LeagueHistoryRequest(0);
 		break;
 	case kRkHistoryNext:
 		if (r.view.historyLoaded && r.view.history.more) {
+			g_s.scrolls.pos.erase(kPaneRankedHistory);
 			r.historyBack.push_back(r.view.historyBefore);
 			LeagueHistoryRequest(LeagueHistoryNextBefore(r.view.history));
 		}
 		break;
 	case kRkHistoryPrev:
 		if (!r.historyBack.empty()) {
+			g_s.scrolls.pos.erase(kPaneRankedHistory);
 			const int64_t before = r.historyBack.back();
 			r.historyBack.pop_back();
 			LeagueHistoryRequest(before);

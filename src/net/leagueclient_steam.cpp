@@ -88,24 +88,18 @@ void Save()
 	g.lastSaved = TickMs();
 }
 
-void History(int64_t before)
+void History()
 {
 	auto &v = g.view;
 	const auto &games = g.records[LeagueQueueIsTeam(v.queue)].games.arr;
-	v.recent.clear();
-	v.history = {};
-	v.historyBefore = before;
+	auto history = std::make_shared<std::vector<LeagueHistoryGame>>();
+	history->reserve(games.size());
 	for (const auto &entry : games) {
 		LeagueHistoryGame game;
-		if (!LeagueParseHistoryGame(entry, game)) continue;
-		if (v.recent.size() < kLeagueRecentGames) v.recent.push_back(game);
-		if (before && game.playedAt >= before) continue;
-		if (v.history.games.size() == kLeagueHistoryPage) {
-			v.history.more = true;
-			break;
-		}
-		v.history.games.push_back(game);
+		if (LeagueParseHistoryGame(entry, game)) history->push_back(std::move(game));
 	}
+	v.recent.assign(history->begin(), history->begin() + std::min<size_t>(history->size(), kLeagueRecentGames));
+	v.steamHistory = std::move(history);
 	v.recentLoaded = v.historyLoaded = true;
 }
 
@@ -246,7 +240,7 @@ void Load(const std::string &own, const std::string &name)
 		}
 		RestoreMatch(j);
 	}
-	History(0);
+	History();
 }
 
 // Reorder a report by Steam ID. A local confirmed record also has the participants that Steam omitted before 1.0.2.
@@ -358,7 +352,7 @@ void ConfirmWaiting(const SteamLeagueBoardView &board, bool team)
 	}
 	if (changed) {
 		Save();
-		if (team == LeagueQueueIsTeam(g.view.queue)) History(0);
+		if (team == LeagueQueueIsTeam(g.view.queue)) History();
 	}
 }
 
@@ -611,7 +605,7 @@ void Upload(bool team)
 	record.pending = {};
 	record.retryAt = 0;
 	Save();
-	History(0);
+	History();
 }
 
 void Finish(const LeagueReport &r, const GameRecordFacts &facts, bool read)
@@ -698,7 +692,7 @@ void Finish(const LeagueReport &r, const GameRecordFacts &facts, bool read)
 	LogI("league", "Steam %s match %lld ended (%s), %s", t.queue.c_str(), t.id, r.endedBy.c_str(), game.status.c_str());
 	Idle(false);
 	Save();
-	History(0);
+	History();
 	Upload(team);
 }
 
@@ -878,7 +872,7 @@ void LeagueRankedSelectQueue(const std::string &queue)
 	g.view.notice.clear();
 	if (SteamOwnId()) SteamLeagueBoardRefresh(LeagueQueueIsTeam(queue));
 	RefreshViews();
-	History(0);
+	History();
 }
 
 void LeagueBoardRequest(const LeagueBoardQuery &query)
@@ -889,12 +883,6 @@ void LeagueBoardRequest(const LeagueBoardQuery &query)
 	g.view.pageLoading = true;
 	g.view.pageLoaded = false;
 	SteamLeagueBoardPage(LeagueQueueIsTeam(g.view.queue), query.offset, query.limit, query.aroundMe, query.friends);
-}
-
-void LeagueHistoryRequest(int64_t before)
-{
-	std::lock_guard<std::mutex> lock(g_mx);
-	History(before);
 }
 
 void LeagueQueueJoin()
@@ -999,6 +987,7 @@ int64_t LeagueServerClockOffsetMs() { return LeagueServerNowMs() - NowMs(); }
 
 // History is part of the account's local Steam League record. There are no web-only actions in this build.
 void LeagueRecentRefresh(bool) {}
+void LeagueHistoryRequest(int64_t) {}
 void LeagueRankedInRoom() {}
 void LeagueStatsRefresh() {}
 void LeagueMatchDetailRequest(int64_t) {}
