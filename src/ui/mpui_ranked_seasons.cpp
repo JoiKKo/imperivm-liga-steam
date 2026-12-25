@@ -128,7 +128,7 @@ void OpenPlayerRow(uint64_t id)
 	const bool onBoard = r.sub == kRankedBoard && r.boardSeason < 0 && !r.boardFriends && SearchName(r.boardSearch).empty();
 	if (onBoard && LeagueBoardFind(r.view.page, sid)) {
 		r.boardPick = sid;
-		r.boardMatch = 0;
+		g_s.scrolls.pos.erase(kPanePlayerHistory);
 		return;
 	}
 	RankedAction(kRkBoard);
@@ -162,7 +162,7 @@ int RankedBoardRows()
 void RankedBoardAsk(int offset, bool aroundMe)
 {
 	RankedScreen &r = g_s.ranked;
-	r.boardMatch = 0;
+	g_s.scrolls.pos.erase(kPanePlayerHistory);
 	LeagueBoardQuery q;
 	q.offset = std::max(0, offset);
 	q.limit = RankedBoardRows();

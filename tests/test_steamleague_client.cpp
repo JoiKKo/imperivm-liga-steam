@@ -538,6 +538,46 @@ void AllAvailableGames()
 	CHECK(!uploads);
 }
 
+void ContinuousPersonalHistory()
+{
+	Fresh(false);
+	Json saved = Json::MakeObject();
+	saved.Set("steamId", Json::MakeString(OwnId()));
+	for (bool pairs : {false, true}) {
+		Json games = Json::MakeArray();
+		for (int i = pairs ? 31 : 500; i > 0; --i) {
+			Json entry = Json::MakeObject();
+			entry.Set("id", Json::MakeString(std::to_string((pairs ? 1000 : 0) + i)));
+			// Consecutive games can share the timestamp previously used as a page boundary.
+			entry.Set("playedAt", Json::MakeNumber(1700000000000.0 + i / 3));
+			entry.Set("result", Json::MakeString("void"));
+			games.arr.push_back(std::move(entry));
+		}
+		if (pairs) games.arr.insert(games.arr.begin() + 10, Json::MakeObject());
+		Json record = Json::MakeObject();
+		record.Set("history", games);
+		saved.Set(pairs ? "2v2" : "1v1", record);
+	}
+	CHECK(WriteJsonFile(SteamLeagueFile(OwnId()), saved));
+	const auto duel = Restart(1000);
+	CHECK(duel.historyLoaded && !duel.history.more && duel.steamHistory && duel.steamHistory->size() == 500);
+	CHECK(duel.recent.size() == kLeagueRecentGames && duel.recent.front().id == 500 && duel.recent.back().id == 496);
+	if (duel.steamHistory) {
+		int id = 500;
+		for (const auto &game : *duel.steamHistory) CHECK(game.id == id--);
+	}
+	LeagueHistoryRequest(0);
+	CHECK(Frame().steamHistory == duel.steamHistory);
+	LeagueRankedSelectQueue("2v2");
+	const auto pairs = Frame();
+	CHECK(pairs.steamHistory && pairs.steamHistory->size() == 31 && pairs.steamHistory->front().id == 1031 && pairs.steamHistory->back().id == 1001);
+	CHECK(pairs.recent.size() == kLeagueRecentGames && pairs.recent.front().id == 1031);
+	LeagueRankedSelectQueue("1v1");
+	const auto again = Frame();
+	CHECK(again.steamHistory && again.steamHistory->size() == 500 && again.steamHistory->back().id == 1);
+	CHECK(!uploads);
+}
+
 void OpponentConfirmsAfterUpload()
 {
 	Fresh(false);
@@ -564,6 +604,7 @@ void OpponentConfirmsAfterUpload()
 	CHECK(!v.awaitingOpponent && LeagueMeShared()->me.ranked.gloryKnown);
 	CHECK(v.result.answer.status == "confirmed" && v.result.state == LeagueResultState::Ready);
 	CHECK(!v.recent.empty() && v.recent[0].hasDelta && v.recent[0].gloryDelta == 16);
+	CHECK(v.steamHistory && v.steamHistory->size() == 1 && v.steamHistory->front().result == LeagueGameResult::Win);
 	CHECK(uploads == 1);
 }
 
@@ -725,6 +766,7 @@ int main()
 	RequireCommunityMod();
 	InvalidOwnDuelDoesNotHideTheBoard();
 	AllAvailableGames();
+	ContinuousPersonalHistory();
 	OpponentConfirmsAfterUpload();
 	RememberTeamHistory();
 	for (auto id = kMe; id <= user + 1; ++id) {

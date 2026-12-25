@@ -187,7 +187,7 @@ enum RankedArg {
 	// Giving up a 1v1 whose game closed on this player.
 	kRkSurrender,
 	// The league server asked again now, after it could not be reached.
-	kRkReconnect, kRkCardNewer, kRkCardOlder,
+	kRkReconnect,
 	kRkRow = 0x100, kRkDisputeHistory = 0x300,
 	kRkArgEnd = 0x400,
 };
@@ -248,7 +248,6 @@ struct RankedScreen {
 	int boardSeason = -1;
 	bool boardFriends = false;
 	std::string boardSearch, boardAsked, boardPick, boardSeek;
-	int64_t boardMatch = 0;
 	DWORD boardTypedAt = 0;
 	// The end of season ceremony: open, its season and queue (each queue has its own), the tab it opened over, and the ceremonies already
 	// shown in this session (season and queue).
@@ -682,6 +681,7 @@ const int kDropRows = 12;
 // Every pane of the multiplayer screens, one id each: their scrolls share State::scrolls. Clear of the tournament bars (kBarList and up).
 constexpr int kPaneLobbyRooms = ui::kPaneIdBase + 0x20, kPaneRoomTable = ui::kPaneIdBase + 0x21, kPaneLeagueCard = ui::kPaneIdBase + 0x22,
 			  kPaneWarRoster = ui::kPaneIdBase + 0x24, kPaneWarGames = ui::kPaneIdBase + 0x26, kPaneWarPlayers = ui::kPaneIdBase + 0x27,
+			  kPaneRankedHistory = ui::kPaneIdBase + 0x2a, kPanePlayerHistory = ui::kPaneIdBase + 0x2b,
 			  kPaneTourneyAccount = ui::kPaneIdBase + 0x30;
 constexpr int kPaneGuideKeeps = ui::kPaneIdBase + 0x40, kPaneGuideWay = ui::kPaneIdBase + 0x41, kPaneGuideGlory = ui::kPaneIdBase + 0x42,
 			  kPaneGuideFair = ui::kPaneIdBase + 0x43, kPaneGuideSeasons = ui::kPaneIdBase + 0x44;
@@ -920,11 +920,6 @@ void ApplyOpenSection();
 
 // The ranked tab (mpui_ranked.cpp, mpui_paint_ranked.cpp, mpui_paint_result.cpp).
 void RankedAction(int arg);
-struct SteamCardSelection {
-	const LeagueBoardRow *row = nullptr;
-	int index = 0;
-};
-SteamCardSelection SelectedSteamCard(const State &st);
 // Under g_lock at the start of every frame of the screen: reads the queue and opens the result when one comes.
 void RankedFrame();
 // Every frame on the game thread, under g_lock, open screen or not: calls the player when a match is found, makes or joins the room of a

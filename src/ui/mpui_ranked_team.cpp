@@ -518,10 +518,7 @@ void RankedTeamAction(int arg)
 			if (SteamLeagueEnabled()) r.boardPick.clear();
 			RankedBoardAsk(0, false);
 		}
-		else if (r.sub == kRankedHistory) {
-			r.historyBack.clear();
-			LeagueHistoryRequest(0);
-		}
+		else if (r.sub == kRankedHistory) RankedAction(kRkHistory);
 		break;
 	case kRkDuoInviteOpen:
 		r.inviteOpen = true;

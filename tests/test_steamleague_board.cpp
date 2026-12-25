@@ -247,7 +247,7 @@ static_assert(steamleague_board::Details{}.size() <= k_cLeaderboardDetailsMax);
 namespace steamnet_impl {
 SteamFns S;
 SteamHandles g_steam;
-std::string Name(uint64 id) { return std::to_string(id); }
+std::string Name(uint64 id) { return (g_steam.friends ? "Player " : "") + std::to_string(id); }
 std::string IniPath() { return {}; }
 }
 void LogW(const char *, const char *, ...) {}
@@ -345,6 +345,31 @@ void Entries()
 	answer.m_hSteamLeaderboard = g_downloadBoard;
 	answer.m_cEntryCount = static_cast<int>(g_download.size());
 	Complete(answer);
+}
+
+void VisibleMatchesShareSteamNames()
+{
+	static int requests = 0;
+	g_steam.friends = reinterpret_cast<ISteamFriends *>(&g_steam);
+	S.SteamAPI_ISteamFriends_RequestUserInformation = [](ISteamFriends *, uint64 id, bool nameOnly) {
+		CHECK(nameOnly && id >= kMe + 1 && id <= kMe + 4);
+		++requests;
+		return true;
+	};
+	const std::array<uint64_t, 3> duel{kMe + 1, 0, 0}, pairs{kMe + 2, kMe + 3, kMe + 4};
+	SteamLeagueMatchNames(duel);
+	SteamLeagueMatchNames(pairs);
+	SteamLeagueMatchNames({kMe + 1, kMe + 3, kMe + 4});
+	SteamLeagueBoardTick();
+	CHECK(requests == 4);
+	const auto first = SteamLeagueMatchNames(duel);
+	const auto second = SteamLeagueMatchNames(pairs);
+	CHECK(first[0] == Name(kMe + 1) && first[1].empty() && first[2].empty());
+	CHECK(second[0] == Name(kMe + 2) && second[1] == Name(kMe + 3) && second[2] == Name(kMe + 4));
+	SteamLeagueBoardTick();
+	CHECK(requests == 4);
+	g_steam.friends = nullptr;
+	S.SteamAPI_ISteamFriends_RequestUserInformation = nullptr;
 }
 
 void SimulateCallbacks()
@@ -649,6 +674,7 @@ int main()
 	GlobalRanksSpanSteamRequests();
 	UnconfirmedDuelDoesNotBlockTheAccount();
 	TeamOpponentOnAnotherSteamPage();
+	VisibleMatchesShareSteamNames();
 #endif
 	return test::Summary("steamleague_board");
 }

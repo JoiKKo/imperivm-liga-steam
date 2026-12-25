@@ -1328,24 +1328,25 @@ const LeagueBoardRow *SteamCardRow(const LeagueRankedView &v, const std::string 
 	return best;
 }
 
-void PaintSteamCardHeader(Painter &p, const State &st, const SteamCardSelection &card, int x, int y, int w)
+const LeagueBoardRow *SelectedSteamCard(const State &st)
 {
-	const int available = card.row ? static_cast<int>(card.row->matches.size()) : 0;
-	const int played = card.row ? card.row->wins + card.row->losses : 0;
+	const auto &r = st.ranked;
+	const auto &v = r.view;
+	std::string pick = r.boardPick;
+	if (pick.empty() && DefaultBoard(st)) {
+		const auto own = std::to_string(SteamOwnId());
+		if (LeagueBoardFind(v.around, own)) pick = own;
+	}
+	const auto *row = SteamCardRow(v, pick);
+	if (!row && !v.page.rows.empty()) row = SteamCardRow(v, v.page.rows.front().steamId);
+	return row;
+}
+
+void PaintSteamCardHeader(Painter &p, const LeagueBoardRow *row, int x, int y, int w)
+{
+	const int available = row ? static_cast<int>(row->matches.size()) : 0;
+	const int played = row ? row->wins + row->losses : 0;
 	const bool partial = available < played;
-	if (available <= 1 && !partial) {
-		Caps(p, x, y, w, 44, "Community leaderboard", pal::redText);
-		return;
-	}
-	if (available > 1) {
-		const int arrow = 40, counter = 84, right = x + w - arrow, left = right - counter - arrow;
-		Ghost(p, left, y, arrow, 44, "\xE2\x80\xB9", kRkCardNewer, card.index > 0, st.mouseX, st.mouseY);
-		Ghost(p, right, y, arrow, 44, "\xE2\x80\xBA", kRkCardOlder, card.index + 1 < available, st.mouseX, st.mouseY);
-		Body(p, 16, true);
-		RawText(p, left + arrow, y, counter, 44, std::to_string(card.index + 1) + " / " + std::to_string(available),
-			pal::text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-		w = left - x - 12;
-	}
 	Caps(p, x, y, w, partial ? 22 : 44, "Match history", pal::redText, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
 	if (partial) {
 		Body(p, 15);
@@ -1378,10 +1379,9 @@ void PaintMatchPlayer(Painter &p, const State &st, int x, int y, int w, int h, u
 	}
 }
 
-void PaintCardMatch(Painter &p, const State &st, const SteamCardSelection &card, const std::string &name, int x, int y, int w, int h)
+void PaintCardMatch(Painter &p, const State &st, const LeagueBoardRow &row, int index, const std::string &name, int x, int y, int w, int h)
 {
-	const auto &row = *card.row;
-	const auto *match = row.matches.empty() ? nullptr : &row.matches[card.index];
+	const auto *match = row.matches.empty() ? nullptr : &row.matches[index];
 	const auto &g = match ? match->game : row.lastGame;
 	const auto &ids = match ? match->opponents : row.lastOpponents;
 	const auto &v = st.ranked.view;
@@ -1422,7 +1422,7 @@ void PaintCardMatch(Painter &p, const State &st, const SteamCardSelection &card,
 	const int timeW = p.TextWidth(duration) + 6;
 	p.raw = false;
 	RawText(p, x + w - timeW, y, timeW, lineH, duration, pal::text, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-	const auto title = card.index ? TrFmt("Game %s", {std::to_string(card.index + 1)}) : Tr("Last rated match");
+	const auto title = index ? TrFmt("Game %s", {std::to_string(index + 1)}) : Tr("Last rated match");
 	p.raw = true;
 	Caps(p, x, y, w - timeW - 8, lineH, title, pal::caption, DT_LEFT | DT_VCENTER | DT_SINGLELINE, 1);
 	p.raw = false;
@@ -1459,7 +1459,28 @@ void PaintCardMatch(Painter &p, const State &st, const SteamCardSelection &card,
 	}
 }
 
-void PaintPlayerCard(Painter &p, const State &st, const std::string &seasonText, const SteamCardSelection &card, int x, int y, int w, int h)
+void PaintPlayerHistory(Painter &p, const State &st, const LeagueBoardRow &row, const std::string &name, int x, int y, int w, int h)
+{
+	if (h <= 0) return;
+	if (row.matches.empty() && !row.wins && !row.losses) {
+		PaintHubEmpty(p, x, y, w, h, "No games yet.");
+		return;
+	}
+	// Older leaderboard rows can have only the last game's partial details.
+	const int count = std::max(1, static_cast<int>(row.matches.size()));
+	const int rowH = std::max(LeagueQueueIsTeam(st.ranked.view.queue) ? 248 : 184, count == 1 ? h : 0);
+	PaneSpec spec{kPanePlayerHistory, x, y, w, h, count * rowH, -1, &st.dropBar, st.mouseX, st.mouseY};
+	ScrollPane pane(p, spec, st.scrolls.Of(spec.id));
+	const int width = w - (pane.Scrolls() ? spec.look.width + 10 : 0);
+	for (int i = pane.Pos() / rowH; i < count; ++i) {
+		const int top = pane.Top() + i * rowH;
+		if (!pane.Shows(top, rowH)) break;
+		if (i) p.Fill(x, top, width, 1, pal::lineStrong);
+		PaintCardMatch(p, st, row, i, name, x, top, width, rowH);
+	}
+}
+
+void PaintPlayerCard(Painter &p, const State &st, const std::string &seasonText, const LeagueBoardRow *card, int x, int y, int w, int h)
 {
 	const int mx = st.mouseX, my = st.mouseY;
 	const LeagueRankedView &v = st.ranked.view;
@@ -1467,10 +1488,10 @@ void PaintPlayerCard(Painter &p, const State &st, const std::string &seasonText,
 	PaintGlassCard(p, x, y, w, h);
 	const int ix = x + 24, iw = w - 48;
 	const bool steam = SteamLeagueEnabled();
-	if (steam && !card.row) return;
-	std::string pick = steam ? card.row->steamId : st.ranked.boardPick;
+	if (steam && !card) return;
+	std::string pick = steam ? card->steamId : st.ranked.boardPick;
 	if (pick.empty() && DefaultBoard(st) && LeagueBoardFind(v.around, own)) pick = own;
-	const LeagueBoardRow *row = steam ? card.row : LeagueBoardFind(v.page, pick);
+	const LeagueBoardRow *row = steam ? card : LeagueBoardFind(v.page, pick);
 	if (!row) row = LeagueBoardFind(v.around, pick);
 	if (pick.empty()) return;
 	const int season = st.ranked.boardSeason;
@@ -1535,11 +1556,11 @@ void PaintPlayerCard(Painter &p, const State &st, const std::string &seasonText,
 
 	const int ey = y + rule + 12, rx = ix + emblem + 12, rw = iw - emblem - 12;
 	const int gloryY = ey + (tight ? 50 : 66);
-	const bool inlineRank = steam && h < 534;
+	const bool inlineRank = steam && (h < 534 || card->matches.size() > 1);
 	const auto gloryText = TrFmt("%s Glory", {std::to_string(glory)});
 	if (inlineRank) {
 		Body(p, 15, true);
-		RawText(p, tx, y + 46, tw, 20, RankName(tier, division) + "  \xC2\xB7  " + gloryText, Ink(tier));
+		RawText(p, tx, y + (tight ? 46 : 56), tw, 20, RankName(tier, division) + "  \xC2\xB7  " + gloryText, Ink(tier));
 	}
 	else {
 		DrawLeagueEmblem(p, ix - 4, ey, emblem, tier);
@@ -1570,7 +1591,7 @@ void PaintPlayerCard(Painter &p, const State &st, const std::string &seasonText,
 		Tile(p, ix + tileW + 12, ty, tileW, tileH, std::to_string(row->wins) + "\xE2\x80\x93" + std::to_string(row->losses), "Record");
 		Tile(p, ix + 2 * (tileW + 12), ty, tileW, tileH, std::to_string(LeagueWinRate(row->wins, row->losses)) + " %", "Win rate");
 		const int matchH = bottom - ty - tileH;
-		PaintCardMatch(p, st, card, name, ix, ty + tileH, iw, matchH);
+		PaintPlayerHistory(p, st, *row, name, ix, ty + tileH, iw, matchH);
 		PaintSteamButton(p, ix, buttonY, iw, buttonH, "Steam profile", kSteamProfile, static_cast<int>(static_cast<uint32_t>(id)), mx, my, id != 0, false);
 		return;
 	}
@@ -1771,8 +1792,8 @@ void PaintBoard(Painter &p, const State &st)
 	}
 	// The name to look for, over the player's card.
 	const int dx = m + tableW + 32;
-	const auto card = SteamLeagueEnabled() ? SelectedSteamCard(st) : SteamCardSelection{};
-	if (SteamLeagueEnabled()) PaintSteamCardHeader(p, st, card, dx, top, detailW);
+	const auto *card = SteamLeagueEnabled() ? SelectedSteamCard(st) : nullptr;
+	if (SteamLeagueEnabled()) PaintSteamCardHeader(p, card, dx, top, detailW);
 	else {
 		const bool focused = st.focus == kRankedField && !st.ranked.disputeMatch;
 		UseSharedFonts(p);
@@ -2083,19 +2104,26 @@ void PaintHistory(Painter &p, const State &st)
 	}
 	const ScreenLayout l = ScreenLayoutFor(st.viewW, st.viewH, false);
 	const int m = l.margin, top = l.top, inner = l.w - 2 * m;
-	const int page = static_cast<int>(st.ranked.historyBack.size()) + 1;
+	const bool steam = SteamLeagueEnabled();
+	const auto &games = v.steamHistory ? *v.steamHistory : v.history.games;
 
 	SummaryButton(p, m, top, 150, mx, my);
 	int tx = m + 150 + 16;
 	const int chipW = QueueSegmentsWidth(p, st);
 	QueueSegments(p, st, tx + chipW, top, 44);
 	tx += chipW + 16;
-	Ghost(p, tx, top, 150, 44, "Newest", kRkHistoryNewest, v.historyLoaded && page > 1, mx, my);
-	tx += 166;
-	Ghost(p, tx, top, 52, 44, "\xE2\x80\xB9", kRkHistoryPrev, page > 1 && !v.historyLoading, mx, my);
-	Ghost(p, tx + 60, top, 52, 44, "\xE2\x80\xBA", kRkHistoryNext, v.historyLoaded && v.history.more && !v.historyLoading, mx, my);
-	p.Font(0);
-	if (v.historyLoaded) RawText(p, tx + 128, top, m + inner - tx - 128, 44, TrFmt("Page %s", {std::to_string(page)}), pal::caption);
+	if (steam) {
+		Caps(p, tx, top, m + inner - tx, 44, "Match history", pal::redText, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, 1);
+	}
+	else {
+		const int page = static_cast<int>(st.ranked.historyBack.size()) + 1;
+		Ghost(p, tx, top, 150, 44, "Newest", kRkHistoryNewest, v.historyLoaded && page > 1, mx, my);
+		tx += 166;
+		Ghost(p, tx, top, 52, 44, "\xE2\x80\xB9", kRkHistoryPrev, page > 1 && !v.historyLoading, mx, my);
+		Ghost(p, tx + 60, top, 52, 44, "\xE2\x80\xBA", kRkHistoryNext, v.historyLoaded && v.history.more && !v.historyLoading, mx, my);
+		p.Font(0);
+		if (v.historyLoaded) RawText(p, tx + 128, top, m + inner - tx - 128, 44, TrFmt("Page %s", {std::to_string(page)}), pal::caption);
+	}
 
 	const int y0 = top + 72, h = l.h - m - y0;
 	PaintGlassCard(p, m, y0, inner, h);
@@ -2106,14 +2134,14 @@ void PaintHistory(Painter &p, const State &st)
 	// The columns as wide as a 1920 screen gives them; on a narrower one each closes towards the least its content needs (measured in
 	// this language), all in the same share, and the opponent takes what is left.
 	p.Font(3);
-	const int reportMin = std::max(GhostButtonWidth(p, "Report", false), p.TextWidth("Problem reported") + 8);
+	const int reportMin = steam ? 0 : std::max(GhostButtonWidth(p, "Report", false), p.TextWidth("Problem reported") + 8);
 	p.Font(0);
 	const int lengthMin = std::max(70, p.TextWidth(TrFmt("%s min", {"999"})) + 8);
 	struct Fit {
 		int min, pref;
 	};
-	const Fit fits[] = {{150, 200}, {120, 230}, {150, 300}, {lengthMin, std::max(90, lengthMin)}, {110, 170}, {reportMin, std::max(230, reportMin)}};
-	const int opponentMin = 160, room = inner - 48 - 6 * 16;
+	const Fit fits[] = {{150, 200}, {120, 230}, {150, 300}, {lengthMin, std::max(90, lengthMin)}, {110, 170}, {reportMin, steam ? 0 : std::max(230, reportMin)}};
+	const int opponentMin = 160, room = inner - 48 - (steam ? 5 : 6) * 16;
 	int sumMin = 0, sumPref = 0;
 	for (const Fit &f : fits) {
 		sumMin += f.min;
@@ -2122,7 +2150,7 @@ void PaintHistory(Painter &p, const State &st)
 	const float share = sumPref > sumMin ? std::max(0.0f, std::min(1.0f, (room - 200 - sumMin) / static_cast<float>(sumPref - sumMin))) : 1.0f;
 	auto fitted = [share](const Fit &f) { return f.min + static_cast<int>((f.pref - f.min) * share); };
 	const int resultW = fitted(fits[0]), mapW = fitted(fits[1]), civsW = fitted(fits[2]), durationW = fitted(fits[3]), playedW = fitted(fits[4]),
-			  reportW = SteamLeagueEnabled() ? 0 : fitted(fits[5]);
+			  reportW = fitted(fits[5]);
 	const int opponentW = std::max(opponentMin, room - resultW - mapW - civsW - durationW - playedW - reportW);
 	int cx = 24;
 	auto col = [&cx](const char *label, int w) {
@@ -2137,34 +2165,40 @@ void PaintHistory(Painter &p, const State &st)
 	}
 	p.Fill(m + 1, y0 + 43, inner - 2, 1, pal::lineStrong);
 	const int rowH = 56;
-	int ry = y0 + 44;
+	const int rowsY = y0 + 44, viewH = h - 46;
 	if (!v.historyLoaded || v.historyLoading) {
 		const bool failed = !v.historyLoading && !v.historyError.empty();
 		if (failed) {
 			p.Font(0);
-			p.Text(m + 24, ry + 18, inner - 48, 28, v.historyError, pal::bad);
+			p.Text(m + 24, rowsY + 18, inner - 48, 28, v.historyError, pal::bad);
 			return;
 		}
 		std::vector<std::pair<int, int>> bars;
 		for (const Col &c : cols) {
 			if (*c.label) bars.push_back({m + c.x, c.w});
 		}
-		PaintSkeletonRows(p, m + 1, ry, inner - 2, rowH, std::max(1, std::min(10, (y0 + h - ry) / rowH)), bars);
+		PaintSkeletonRows(p, m + 1, rowsY, inner - 2, rowH, std::max(1, std::min(10, (y0 + h - rowsY) / rowH)), bars);
 		return;
 	}
-	if (v.history.games.empty()) {
-		PaintHubEmpty(p, m, ry, inner, 240, "No games yet.");
+	if (games.empty()) {
+		PaintHubEmpty(p, m, rowsY, inner, 240, "No games yet.");
 		return;
 	}
+	if (viewH <= 0) return;
+	const int count = static_cast<int>(games.size());
+	PaneSpec spec{kPaneRankedHistory, m + 1, rowsY, inner - 2, viewH, count * rowH, -1, &st.dropBar, mx, my};
+	ScrollPane pane(p, spec, st.scrolls.Of(spec.id));
+	const int first = pane.Pos() / rowH, end = std::min(count, (pane.Pos() + viewH + rowH - 1) / rowH);
 	std::vector<uint64_t> ids;
-	for (const LeagueHistoryGame &g : v.history.games) ids.push_back(_strtoui64(g.opponent.steamId.c_str(), nullptr, 10));
+	for (int i = first; i < end; ++i) ids.push_back(_strtoui64(games[i].opponent.steamId.c_str(), nullptr, 10));
 	PatronsWatch(ids);
 	const int64_t now = EpochNow();
-	for (size_t i = 0; i < v.history.games.size() && ry + rowH <= y0 + h; i++) {
-		const LeagueHistoryGame &g = v.history.games[i];
-		if (!SteamLeagueEnabled()) {
+	for (int i = first; i < end; ++i) {
+		const int ry = pane.Top() + i * rowH;
+		const LeagueHistoryGame &g = games[i];
+		if (!steam) {
 			if (p.Hover(m, ry, inner, rowH, mx, my)) p.Fill(m + 1, ry, inner - 2, rowH, pal::raised);
-			p.AddHit(m, ry, inner, rowH, kRankedAct, kRkDetailOpen + static_cast<int>(i));
+			p.AddHit(m, ry, inner, rowH, kRankedAct, kRkDetailOpen + i);
 		}
 		const int chipW2 = PaintResultChip(p, g.result, m + cols[0].x, ry, rowH, 96, 26);
 		PaintDelta(p, g, m + cols[0].x + chipW2 + 12, ry, cols[0].w - chipW2 - 12, rowH);
@@ -2192,38 +2226,18 @@ void PaintHistory(Painter &p, const State &st)
 		p.Font(3);
 		RawText(p, m + cols[5].x, ry + 6, cols[5].w, 22, DateText(LocalTime(g.playedAt), true), pal::body);
 		RawText(p, m + cols[5].x, ry + 28, cols[5].w, 20, AgoText(g.playedAt, now), pal::caption);
-		const bool reported = std::find(v.disputed.begin(), v.disputed.end(), g.id) != v.disputed.end();
+		const bool reported = !steam && std::find(v.disputed.begin(), v.disputed.end(), g.id) != v.disputed.end();
 		if (reported) {
 			p.Font(3);
 			p.Text(m + cols[6].x, ry, cols[6].w, rowH, "Problem reported", pal::caption, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 		}
-		else if (!SteamLeagueEnabled() && LeagueDisputeOpen(g.playedAt, now)) {
-			Ghost(p, m + cols[6].x, ry + 10, cols[6].w, rowH - 20, "Report", kRkDisputeHistory + static_cast<int>(i), !v.disputeBusy, mx, my);
+		else if (!steam && LeagueDisputeOpen(g.playedAt, now)) {
+			Ghost(p, m + cols[6].x, ry + 10, cols[6].w, rowH - 20, "Report", kRkDisputeHistory + i, !v.disputeBusy, mx, my);
 		}
-		ry += rowH;
-		p.Fill(m + 1, ry - 1, inner - 2, 1, pal::hairline);
+		p.Fill(m + 1, ry + rowH - 1, inner - 2, 1, pal::hairline);
 	}
 }
 
-}
-
-SteamCardSelection SelectedSteamCard(const State &st)
-{
-	const auto &r = st.ranked;
-	const auto &v = r.view;
-	std::string pick = r.boardPick;
-	if (pick.empty() && DefaultBoard(st)) {
-		const auto own = std::to_string(SteamOwnId());
-		if (LeagueBoardFind(v.around, own)) pick = own;
-	}
-	const auto *row = SteamCardRow(v, pick);
-	if (!row && !v.page.rows.empty()) row = SteamCardRow(v, v.page.rows.front().steamId);
-	if (row && r.boardMatch && row->steamId == r.boardPick) {
-		for (size_t i = 0; i < row->matches.size(); ++i) {
-			if (row->matches[i].matchId == r.boardMatch) return {row, static_cast<int>(i)};
-		}
-	}
-	return {row, 0};
 }
 
 bool PaintRankedTab(Painter &p, const State &st)

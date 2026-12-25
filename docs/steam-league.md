@@ -65,7 +65,9 @@ Activa **Community Mod** en **Contenido** y reinicia el juego antes de buscar pa
 
 ## Historial de cada jugador
 
-Selecciona una fila de la clasificación y usa las flechas de la ficha para recorrer sus partidas. La primera es la más reciente. Cada encuentro conserva su propio identificador, incluso cuando vuelves a jugar contra el mismo rival. La ficha muestra los datos disponibles sobre el resultado, duración, mapa y civilizaciones. En 2 contra 2 también se muestra el compañero.
+En **Historial completo** puedes recorrer todas las partidas que conserva este PC, hasta 500 por cuenta y modalidad. Elige 1 contra 1 o 2 contra 2 y usa la rueda del ratón o la barra de desplazamiento. Las partidas más recientes aparecen arriba.
+
+Para consultar las partidas de otro jugador, selecciona su fila en la clasificación y desplázate por la lista de su ficha. Cada encuentro conserva su propio identificador, incluso cuando vuelves a jugar contra el mismo rival. La ficha muestra los datos disponibles sobre el resultado, duración, mapa y civilizaciones. En 2 contra 2 también se muestra el compañero.
 
 El mod combina los informes de los participantes con el historial confirmado de este equipo. Si hay menos informes que partidas jugadas, la ficha indica cuántas se han podido recuperar. Una raya indica que falta un dato. El balance permite deducir el resultado cuando todas las partidas fueron victorias o todas fueron derrotas.
 

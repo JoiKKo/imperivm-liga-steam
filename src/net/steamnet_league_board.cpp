@@ -5,6 +5,7 @@
 #include <array>
 #include <climits>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -44,31 +45,37 @@ struct Board {
 std::mutex g_boardLock;
 Board g_boards[2];
 
-// Only resolve the accounts on the open card. Steam may fill the persona cache after the first request.
-struct MatchAccounts {
-	std::array<uint64_t, 3> ids{};
-	std::array<std::string, 3> names{};
-	DWORD requested = 0, checked = 0;
-	bool fresh = false;
+// Multiple visible matches can share opponents. Resolve each account once on the Steam thread.
+struct MatchAccount {
+	std::string name;
+	DWORD visible = 0, requested = 0, checked = 0;
+	bool fresh = true;
 };
-MatchAccounts g_accounts;
+std::map<uint64_t, MatchAccount> g_accounts;
 
 void RefreshMatchAccounts()
 {
-	auto &o = g_accounts;
-	if (!o.ids[0] || !g_steam.friends) return;
+	if (g_accounts.empty() || !g_steam.friends) return;
 	const DWORD now = GetTickCount();
-	if (!o.fresh && (now - o.requested > 10000 || now - o.checked < 500)) return;
-	for (size_t i = 0; i < o.ids.size(); ++i) {
-		const auto id = o.ids[i];
-		if (!id || !o.names[i].empty()) continue;
-		if (o.fresh) S.SteamAPI_ISteamFriends_RequestUserInformation(g_steam.friends, id, true);
+	for (auto it = g_accounts.begin(); it != g_accounts.end();) {
+		auto &account = it->second;
+		if (now - account.visible > 10000) {
+			it = g_accounts.erase(it);
+			continue;
+		}
+		const auto id = it->first;
+		++it;
+		if (!account.name.empty()) continue;
+		if (account.fresh) {
+			S.SteamAPI_ISteamFriends_RequestUserInformation(g_steam.friends, id, true);
+			account.requested = now;
+			account.fresh = false;
+		}
+		else if (now - account.requested > 10000 || now - account.checked < 500) continue;
 		const auto name = Name(id);
-		if (name != "[unknown]" && name != std::to_string(id)) o.names[i] = name;
+		if (name != "[unknown]" && name != std::to_string(id)) account.name = name;
+		account.checked = now;
 	}
-	if (o.fresh) o.requested = now;
-	o.fresh = false;
-	o.checked = now;
 }
 
 // Steam permits one outstanding DownloadLeaderboardEntriesForUsers and one UploadLeaderboardScore at a time.
@@ -340,12 +347,15 @@ SteamLeagueBoardView SteamLeagueBoardState(bool team)
 std::array<std::string, 3> SteamLeagueMatchNames(const std::array<uint64_t, 3> &ids)
 {
 	std::lock_guard<std::mutex> lock(g_boardLock);
-	if (ids != g_accounts.ids) {
-		g_accounts = {};
-		g_accounts.ids = ids;
-		g_accounts.fresh = true;
+	std::array<std::string, 3> names;
+	const DWORD now = GetTickCount();
+	for (size_t i = 0; i < ids.size(); ++i) {
+		if (!ids[i]) continue;
+		auto &account = g_accounts[ids[i]];
+		account.visible = now;
+		names[i] = account.name;
 	}
-	return g_accounts.names;
+	return names;
 }
 
 void SteamLeagueBoardRefresh(bool team, bool force)

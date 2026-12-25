@@ -257,7 +257,9 @@ struct LeagueRankedView {
 	// The player's latest ranked games for the hub, newest first.
 	bool recentLoaded = false, recentFailed = false;
 	std::vector<LeagueHistoryGame> recent;
-	// The page of the full history: the games played before `historyBefore` (0: the newest).
+	// Steam has the whole local record. Share it across frame snapshots instead of copying up to 500 games per frame.
+	std::shared_ptr<const std::vector<LeagueHistoryGame>> steamHistory;
+	// The web client requests one page at a time.
 	bool historyLoading = false, historyLoaded = false;
 	int64_t historyBefore = 0;
 	LeagueHistoryPage history;
