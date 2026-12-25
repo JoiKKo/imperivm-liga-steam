@@ -40,7 +40,60 @@ int main()
 	CHECK_EQ(std::strcmp(tag, out.attempt), 0);
 	CHECK_EQ(out.gap, 9100u);
 	CHECK(!(out.flags & Desync));
+	// Reproduce a ranked guest losing the game window and the host rejecting eleven retries.
+	const char *match = "94c85c346696405ebc9e732ccc4e307e";
+	Begin(Mode::Ranked, Role::Host, 1798220734560ull, 1, "private", match);
+	for (int i = 0; i < 11; ++i) Rejected(Denial::Inactive, 1, 2, 96000);
+	End();
+	CHECK(TakeForTest(out));
+	CHECK_EQ(out.flags, static_cast<unsigned>(ReturnDenied));
+	CHECK_EQ(out.retries, 11u);
+	CHECK_EQ(out.target, 2u);
+	CHECK_EQ(out.state, 2u);
+	CHECK_EQ(out.refusal, 2u);
+	CHECK(!*out.player && !std::strcmp(out.attempt, match));
+	const auto ref = MatchRef(33, 1798220734560ull, 97);
+	CHECK(ValidKey(ref.c_str(), 32));
+	CHECK(ref == MatchRef(33, 0, 97));
+	CHECK(ref != MatchRef(33, 0, 98) && ref != MatchRef(34, 0, 97));
+	CHECK(MatchRef(33, 0, 0).empty() && MatchRef(0, 0, 97).empty());
+	CHECK(MatchRef(33, 1798220734560ull, 0) != ref);
+	RankedMenu("", Role::Guest, ReturnDenied, Denial::Inactive);
+	RankedMenu(ref, Role::Guest, ReturnDenied);
+	CHECK(!TakeForTest(out));
+	for (int i = 0; i < 11; ++i) {
+		RankedMenu(ref, Role::Guest, ReturnDenied, Denial::Inactive);
+		CHECK(TakeForTest(out));
+		CHECK(out.flags == ReturnDenied && out.retries == 1 && out.refusal == 2 && !out.state && !out.clock);
+		CHECK(out.mode == Mode::Ranked && out.role == Role::Guest && ref == out.attempt);
+	}
+	shareName = true;
+	Begin(Mode::Ranked, Role::Guest, 1798220734560ull, 2, "Prueba \"A\" \\ B", match);
+	Rejected(Denial::Expired, 0, 1, 310000);
+	Departure(WindowClosing);
+	End(Disconnected);
+	CHECK(TakeForTest(out));
+	CHECK_EQ(out.flags, static_cast<unsigned>(WindowClosing | Disconnected));
+	CHECK_EQ(out.retries, 0u);
+	Json named;
+	CHECK(Json::Parse(out.Encode(match, "1.3.3", "123456abcdef"), named));
+	CHECK_EQ(named.GetString("player"), std::string("Prueba \"A\" \\ B"));
+	CHECK_EQ(named.GetString("attempt"), std::string(match));
+	shareName = false;
+	CHECK(out.Encode(match, "1.3.3", "123456abcdef").find("Prueba") == std::string::npos);
+	for (Flag event : {NetworkLost, QuitConfirmed, PeerLost, Timeout, Exception, Unclean}) {
+		Begin(Mode::Ranked, Role::Guest);
+		if (event == Timeout) Signal(Timeout);
+		else if (event == Exception) Crash(0xc0000005, "winmm.dll+18");
+		else if (event == Unclean) Signal(Unclean);
+		else Departure(event);
+		End();
+		CHECK(TakeForTest(out));
+		CHECK_EQ(out.flags, static_cast<unsigned>(event));
+	}
 	Begin(Mode::Live, Role::Viewer);
+	Departure(QuitConfirmed);
+	Departure(NetworkLost);
 	ReplayError(71201, 67, true);
 	ReplayError(99999, 3, true);
 	End();

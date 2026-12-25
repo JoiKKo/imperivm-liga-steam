@@ -195,7 +195,8 @@ const char *TipOf(const Row &r)
 	case kCheckUpdates: return "Looks right now for a newer version of the mod.";
 	case kLogLevel: return "How much the mod writes down of what happens. The detailed one helps to find a problem; the normal one is enough to play.";
 	case kTelemetry: return sizeof(telemetry::kProject) == 1 ? "Local test only. Encrypted summaries expire after 7 days. Turning this off clears them." :
-		"After play, send timing, errors and sync counters to Liga Steam on Supabase for 30 days. No names or chat. Turn off to clear pending reports.";
+		"After play, send timing, errors, match and exit details to Supabase. Reports expire after 30 days. Name sharing is optional. Turning this off clears queued reports.";
+	case kShareName: return "Optional. Include only your own display name in private match reports for 30 days. No Steam ID or chat. Turning this off clears queued reports.";
 	case kPurge: return "Remove pending diagnostics on this PC.";
 	case kOpenLogs: return "Opens the folder with the files where the mod writes down what happens.";
 	case kCreateReport: return "Read 00-summary.txt in the ZIP to find the last recorded incidents. Reports stay on your PC.";
@@ -608,7 +609,13 @@ Page SystemPage(const Values &v)
 	Row purge = ActionRow("Queued reports", kPurge, "Clear");
 	const auto count = v.texts.find(kPurge);
 	if (count != v.texts.end()) purge.hint = count->second;
-	page.cards.push_back({"Optional diagnostics", {Toggle(v, sizeof(telemetry::kProject) == 1 ? "Local test only" : "Share technical reports", kTelemetry), purge}});
+	page.cards.push_back({"Optional diagnostics", {Toggle(v, sizeof(telemetry::kProject) == 1 ? "Local test only" : "Share technical reports", kTelemetry)}});
+	if (*telemetry::kProject) {
+		Row name = Toggle(v, "Include my Steam display name", kShareName);
+		name.enabled = Check(v, kTelemetry) && v.checks.count(kShareName);
+		page.cards.back().rows.push_back(name);
+	}
+	page.cards.back().rows.push_back(purge);
 	return page;
 }
 

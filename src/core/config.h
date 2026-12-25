@@ -103,6 +103,7 @@ struct Config {
 
 	LogLevel logLevel = kLogInfo;
 	telemetry::Sharing telemetrySharing = telemetry::Sharing::Off;
+	std::string telemetryNameScope;
 	bool logFiles = false;
 	bool rejoinTrace = false;
 	bool rejoinReload = true;
@@ -136,7 +137,7 @@ SavedSize ConfigSavedSize(const Config &c, bool windowed);
 void ConfigSetSavedSize(Config &c, bool windowed, const SavedSize &s);
 Config &MutableConfig();
 void SaveConfig();
-bool SetTelemetrySharing(bool share);
+bool SetTelemetrySharing(bool share, uint64_t namedAccount = 0);
 void SaveWindowClient(int width, int height);
 void LoadConfig();
 // Writes only the league account ([League] Token, SteamId and Name), or removes it when the token is empty.

@@ -10,6 +10,7 @@
 #include "ui/textedit.h"
 #include "MinHook.h"
 #include "core/names.h"
+#include "core/telemetry.h"
 #include "core/teamcolors.h"
 #include "ui/modui.h"
 #include "mods/savelib.h"
@@ -671,10 +672,12 @@ UserQuitState g_userQuit;
 
 unsigned __fastcall HookGameMenuMsg(void *dlg, void *edx, int *msg)
 {
+	const bool confirmed = GameMenuConfirmedQuit(msg, *reinterpret_cast<const int *>(addr::kGameMenuPendingAction));
+	if (confirmed) telemetry::Departure(telemetry::QuitConfirmed);
 #if IMPERIVM_COORDINATED_TURNS
 	// With the native gate empty the game can return straight to the
 	// menu without queuing a WantsToQuit command for the other players.
-	if (GameMenuConfirmedQuit(msg, *reinterpret_cast<const int *>(addr::kGameMenuPendingAction)) && RejoinConfirmQuit()) {
+	if (confirmed && RejoinConfirmQuit()) {
 		ClearOnlineGame();
 		g_userQuit.tick = GetTickCount();
 	}

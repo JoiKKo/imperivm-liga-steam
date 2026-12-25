@@ -3,6 +3,7 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
 #include <windows.h>
+#include "core/telemetry.h"
 
 #include <atomic>
 #include <map>
@@ -59,6 +60,7 @@ void __cdecl HookEndDlg()
 void __fastcall HookQueueCommand(void *game, void *edx, int *cmd)
 {
 	if (g_windowClosing && cmd && static_cast<uintptr_t>(cmd[0]) == addr::kWantsToQuitVtable) {
+		telemetry::Departure(telemetry::WindowClosing);
 		LogI("match", "online game: the window is closing; no leave notice is sent (the others will see it as a drop)");
 		return;
 	}

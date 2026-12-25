@@ -578,6 +578,53 @@ bool RemoteState(Session &s, unsigned count, unsigned seat, const SyncSnapshot &
 	return s.Receive(p.roster[seat], Encode(p), now);
 }
 
+void ReportedSplit13982()
+{
+	// The last matching and first differing observations. The upload omits local delay and the commands themselves.
+	constexpr SyncSnapshot before{13981, {0xda7aac2e, 0xe554d360, 0, 0, 0, 0xdd4f4f82, 0x0529836d, 0}, 120, 0, 3, 1400, 2352571};
+	constexpr SyncSnapshot after[] = {
+		{13982, {0x18fd2d6a, 0x7365f006, 0, 0, 0, 0x753d370b, 0x5216698c, 0}, 120, 0, 3, 1400, 2352739},
+		{13982, {0xf5dd2ddc, 0x7365754c, 0, 0, 0, 0x753d370b, 0x5216698c, 0}, 120, 0, 3, 1400, 2352739},
+	};
+	for (unsigned local : {0u, 1u}) {
+		for (bool split : {false, true}) {
+			Session s;
+			Ready(s, local, 2, 13981);
+			telemetry::Clear();
+			telemetry::Begin(telemetry::Mode::Ranked, local ? telemetry::Role::Guest : telemetry::Role::Host);
+			for (unsigned n : {0u, 1u}) {
+				const unsigned now = (n + 1) * kStepMs;
+				if (local) {
+					auto turn = Message(Kind::Frame, 0, 2);
+					turn.frame.tick = 13981 + n;
+					CHECK(s.Receive(turn.roster[0], Encode(turn), now));
+				}
+				Frame frame;
+				CHECK(s.Next(now, frame));
+				CHECK_EQ(frame.tick, 13981 + n);
+				const auto &mine = n ? after[local] : before;
+				const auto &other = n && split ? after[1 - local] : mine;
+				CHECK(s.Record(mine));
+				s.TakeOutput();
+				CHECK_EQ(RemoteState(s, 2, 1 - local, other, 0, now + 1), !(split && n));
+				CHECK_EQ(s.StateMismatch(), split && n);
+			}
+			if (split) {
+				CHECK_EQ(s.AbortTick(), 13982u);
+				CHECK(s.Error().find("state mismatch on tick 13982 in slots, threads (seats ") == 0);
+				telemetry::Failure(s.AbortTick(), 0, {before, after[local]}, false);
+			} else CHECK_EQ(s.Checked(), 2u);
+			telemetry::End();
+			telemetry::Report r;
+			CHECK_EQ(telemetry::TakeForTest(r), telemetry::enabled.load());
+			if (telemetry::enabled) {
+				CHECK_EQ((r.flags & telemetry::Desync) != 0, split);
+				CHECK_EQ(r.tick, split ? 13982u : 0u);
+			}
+		}
+	}
+}
+
 void ReportedSplit8069(bool replaySplit, bool brokenLink)
 {
 	// Eight unique reports in arrival order. Discarding duplicate replies leaves three branches (1, 4, 3).
@@ -983,6 +1030,7 @@ int main(int argc, char **argv)
 	for (bool sharing : {false, true}) {
 		telemetry::Configure(sharing);
 		telemetry::Clear();
+		ReportedSplit13982();
 		for (bool brokenLink : {false, true}) {
 			ReportedSplit8069(false, brokenLink);
 			ReportedSplit8069(true, brokenLink);

@@ -243,6 +243,8 @@ void LoadConfig()
 	g_config.modOverrides = ini.Flag("Mods", "Override", true);
 	if (!ParseLogLevel(ini.Text("Debug", "LogLevel", "info", kShortText), g_config.logLevel)) g_config.logLevel = kLogInfo;
 	g_config.telemetrySharing = telemetry::ReadSharing(ini.path, telemetry::kProject);
+	g_config.telemetryNameScope = telemetry::ReadNameScope(ini.path, telemetry::kProject);
+	telemetry::shareName = !g_config.telemetryNameScope.empty();
 	g_config.logFiles = ini.Flag("Debug", "LogFiles", false);
 	g_config.rejoinTrace = ini.Flag("Debug", "RejoinTrace", IsBetaVersion(ModVersionText()));
 	g_config.rejoinReload = _stricmp(ini.Text("Online", "RejoinMode", "reload", kShortText).c_str(), "hot") != 0;
@@ -386,9 +388,11 @@ void SaveConfig()
 	ini.Write("Debug", "LogLevel", LogLevelName(g_config.logLevel));
 }
 
-bool SetTelemetrySharing(bool share)
+bool SetTelemetrySharing(bool share, uint64_t namedAccount)
 {
-	const bool saved = telemetry::WriteSharing(IniPath(), telemetry::kProject, share);
+	g_config.telemetryNameScope = share && *telemetry::kProject ? telemetry::NameScope(namedAccount) : "";
+	const bool saved = telemetry::WriteSharing(IniPath(), telemetry::kProject, share, g_config.telemetryNameScope);
+	telemetry::shareName = !g_config.telemetryNameScope.empty();
 	g_config.telemetrySharing = share ? telemetry::Sharing::On : telemetry::Sharing::Off;
 	telemetry::ChangeSharing(share);
 	return saved;

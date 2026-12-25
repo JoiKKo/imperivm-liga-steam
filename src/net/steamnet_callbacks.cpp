@@ -13,6 +13,7 @@
 #include "mods/mods.h"
 #include "hooks/displaymode.h"
 #include "hooks/dmshim.h"
+#include "core/telemetry.h"
 #include "net/modlist.h"
 #include "net/nettune.h"
 #include "net/vnet.h"
@@ -332,6 +333,10 @@ void OnCallback(int id, const void *data)
 			k_EChatMemberStateChangeBanned;
 		if (r->m_ulSteamIDLobby == g_lobby && (r->m_rgfChatMemberStateChange & leftFlags)) {
 			const unsigned f = r->m_rgfChatMemberStateChange;
+			if (f & k_EChatMemberStateChangeDisconnected) {
+				if (r->m_ulSteamIDUserChanged == g_steam.me) telemetry::Departure(telemetry::NetworkLost);
+				else if (VnetHasPeer(r->m_ulSteamIDUserChanged)) telemetry::Departure(telemetry::PeerLost);
+			}
 			LogI("steam", "%s leaves the room: %s", Name(r->m_ulSteamIDUserChanged).c_str(),
 				(f & k_EChatMemberStateChangeDisconnected) ? "lost the connection to Steam" : (f & k_EChatMemberStateChangeKicked) ? "kicked" :
 				(f & k_EChatMemberStateChangeBanned) ? "banned" : "left on their own (closed the game or left the room)");
@@ -398,6 +403,7 @@ void OnCallback(int id, const void *data)
 		break;
 	}
 	case SteamServersDisconnected_t::k_iCallback:
+		telemetry::Departure(telemetry::NetworkLost);
 		if (SteamLeagueEnabled()) {
 			SteamQueueDisconnected();
 			SteamHubDisconnected();
@@ -430,6 +436,9 @@ void OnCallback(int id, const void *data)
 	}
 	case SteamNetworkingMessagesSessionFailed_t::k_iCallback: {
 		auto *r = static_cast<const SteamNetworkingMessagesSessionFailed_t *>(data);
+		const auto reason = r->m_info.m_eEndReason;
+		if ((reason == k_ESteamNetConnectionEnd_Local_OfflineMode || reason == k_ESteamNetConnectionEnd_Local_ManyRelayConnectivity) &&
+			VnetHasPeer(r->m_info.m_identityRemote.GetSteamID64())) telemetry::Departure(telemetry::NetworkLost);
 		LogW("steam", "connection with %s failed (%d: %s)", Name(r->m_info.m_identityRemote.GetSteamID64()).c_str(),
 			r->m_info.m_eEndReason, r->m_info.m_szEndDebug);
 		break;

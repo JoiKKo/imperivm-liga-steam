@@ -13,13 +13,16 @@
 namespace telemetry {
 enum Flag : unsigned {
 	StartFailed = 1, Disconnected = 2, Timeout = 4, Desync = 8, Isolated = 16, Lag = 32, Hang = 64,
-	Exception = 128, Replay = 256, PausedRejoin = 512, Pending = 1024, Unclean = 2048, Cancelled = 4096
+	Exception = 128, Replay = 256, PausedRejoin = 512, Pending = 1024, Unclean = 2048, Cancelled = 4096,
+	NetworkLost = 8192, QuitConfirmed = 16384, ReturnDenied = 32768, WindowClosing = 65536, PeerLost = 131072
 };
 enum class Mode : unsigned { Lobby, Casual, Ranked, Tournament, War, Saved, Live, Recording, System, Score };
 enum class Role : unsigned { Unknown, Host, Guest, Viewer };
 
 struct Report {
-	char attempt[33] = {};
+	char attempt[33] = {}, player[97] = {};
+	uint64_t started = 0;
+	unsigned seat = 0, refusal = 0, target = 0, state = 0, retries = 0, clock = 0;
 	Role role = Role::Unknown;
 	Mode mode = Mode::Lobby;
 	unsigned flags = 0, load = 0, gap = 0, ping = 0, fps = 0, pauses = 0;
@@ -32,10 +35,10 @@ struct Report {
 };
 bool ValidKey(const char *text, size_t length) noexcept;
 
-inline std::atomic<bool> enabled{false};
+inline std::atomic<bool> enabled{false}, shareName{false};
 inline std::atomic<bool> playing{true};
 inline std::atomic<unsigned> exceptions{0};
-void Configure(bool consent, bool previousUnclean = false) noexcept;
+void Configure(bool consent, bool previousUnclean = false, uint64_t previousStart = 0) noexcept;
 void ChangeSharing(bool consent) noexcept;
 void Stop() noexcept;
 void Clear() noexcept;
@@ -43,7 +46,12 @@ bool Connected() noexcept;
 unsigned Queued() noexcept;
 void Countdown(unsigned sequence, bool host, char *tag) noexcept;
 void Cancel(unsigned sequence) noexcept;
-void Begin(Mode mode, Role role) noexcept;
+void Begin(Mode mode, Role role, uint64_t started = 0, unsigned seat = 0, const char *player = "", const char *fallback = "") noexcept;
+void Departure(Flag evidence) noexcept;
+enum class Denial : unsigned { None, Slot, Inactive, NotReturnable, Expired, Paused, Quit };
+void Rejected(Denial why, int slot, int state, unsigned clock) noexcept;
+std::string MatchRef(uint64_t room, uint64_t started, int64_t rankedId);
+void RankedMenu(const std::string &ref, Role role, Flag event, Denial why = Denial::None) noexcept;
 void End(unsigned flags = 0) noexcept;
 void Signal(unsigned flag) noexcept;
 void Timing(unsigned load, unsigned gap, unsigned ping, unsigned fps) noexcept;

@@ -22,7 +22,7 @@ enum ControlId {
 	kHealthBars = 0x9030, kPauseInBackground = 0x9031, kHealthBarHeroes = 0x9035, kAllyColors = 0x9036, kAllyPalette = 0x9037, kAllySelf = 0x9038, kAllyAllies = 0x9039, kAllyEnemies = 0x903A, kRespawnTimers = 0x903B, kZoomSpeed = 0x903C, kOwnerOutlines = 0x903D, kAnimatedOverview = 0x903E,
 	kFpsLimit = 0x9012,
 	kMasterVolume = 0x9020, kNatureVolume = 0x9021, kConversationVolume = 0x9022, kOutputDevice = 0x9023,
-	kModVersion = 0x9040, kLogLevel = 0x9042, kTelemetry = 0x9043, kPurge = 0x9105, kCheckUpdates = 0x9103, kResetChatPlace = 0x9104,
+	kModVersion = 0x9040, kLogLevel = 0x9042, kTelemetry = 0x9043, kShareName = 0x9044, kPurge = 0x9105, kCheckUpdates = 0x9103, kResetChatPlace = 0x9104,
 	kChatBadges = 0x9050, kMatchFoundSound = 0x9051, kAlertFront = 0x9052, kAlertVolume = 0x9053,
 	kEndFormat = 0x9054,
 };

@@ -3,6 +3,8 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
 #include <algorithm>
+#include "core/telemetry.h"
+
 #include <charconv>
 #include <cstdint>
 #include <set>
@@ -23,6 +25,18 @@ inline std::string Reason(std::string_view wire, std::string_view prefix)
 inline bool PeerAbsent(std::string_view reason)
 {
 	return reason == "the host is no longer in that game" || reason == "is not in the game either";
+}
+
+inline telemetry::Denial Classification(std::string_view reason)
+{
+	using telemetry::Denial;
+	if (reason == "you are out of that game: you were defeated or surrendered") return Denial::Inactive;
+	if (reason == "your spot in the game could not be found") return Denial::Slot;
+	if (reason == "the game is paused; ask them to resume it and try again") return Denial::Paused;
+	if (reason == "you confirmed leaving this game and cannot rejoin") return Denial::Quit;
+	if (reason == "you left that game and your army is controlled by the AI") return Denial::NotReturnable;
+	if (reason == "you were away for more than 5 minutes: the AI keeps your army") return Denial::Expired;
+	return Denial::None;
 }
 
 inline uint64_t Redirect(std::string_view id, uint64_t me, std::set<uint64_t> &asked,

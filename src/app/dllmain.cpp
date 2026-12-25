@@ -227,7 +227,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 		LogI("boot", "launched from Steam: %s (SteamAppId=%s)", steamApp[0] ? "yes" : "no", steamApp[0] ? steamApp : "-");
 		LogOverlayStatus("at startup");
 		LoadConfig();
-		telemetry::Configure(GetConfig().telemetrySharing == telemetry::Sharing::On, LogPreviousUnclean());
+		telemetry::Configure(GetConfig().telemetrySharing == telemetry::Sharing::On, LogPreviousUnclean(), LogPreviousStart());
 		MakeDpiAware();
 		if (MH_Initialize() != MH_OK) {
 			LogE("boot", "minhook: could not initialize");
