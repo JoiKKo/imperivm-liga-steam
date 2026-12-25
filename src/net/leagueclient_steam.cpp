@@ -829,7 +829,7 @@ void RankedGameStarted(int64_t id, uint64_t lobby)
 	if (!id || id != g.active.id || g.own != OwnId() || (g.active.startedAt && !g.rejoinUntil)) return;
 	if (g.view.phase != Phase::Ready && g.view.phase != Phase::Playing) return;
 	if (ExpireRejoin()) return;
-	if (g.rejoinUntil && SteamOwnGameplayKey() != g.active.contentKey) return;
+	if (g.rejoinUntil && (!lobby || lobby != LeagueTicketLobby(g.active) || SteamOwnGameplayKey() != g.active.contentKey)) return;
 	if (!g.active.startedAt) {
 		const auto q = SteamQueueState();
 		if (q.matchId != id || !lobby || q.room != lobby || q.phase != SteamQueuePhase::Ready) return;

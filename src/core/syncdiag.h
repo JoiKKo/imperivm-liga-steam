@@ -44,7 +44,7 @@ struct SimInputs {
 	int newPf = 0, aiEnabled = 0, invalidTerrains = 0;
 	// The crash protection's patched sites (0 when it is off), and the mod's own patches of the simulation installed.
 	int crashFixSites = 0;
-	bool rejoinHooks = false, dropHooks = false;
+	bool rejoinHooks = false, dropHooks = false, dropGuard = false;
 };
 std::string SimSignatureText(const SimInputs &in);
 // What differs between two signatures, for the log: "NewPF 1 vs 0; crash protection 5 vs 0".

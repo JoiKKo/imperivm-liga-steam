@@ -291,8 +291,11 @@ void MpUiRejoinStarting()
 
 void MpUiRejoinInGame()
 {
+	// Restore the ticket immediately. The next periodic room poll can be two seconds away.
+	LeagueMatchPlaying(LeagueInfoOfRoom(SteamCurrentRoom()));
 	std::lock_guard<std::mutex> lock(g_lock);
 	g_s.inOnlineGame = true;
+	g_s.leagueTick = GetTickCount();
 }
 
 void MpUiRefreshMainMenuButton()

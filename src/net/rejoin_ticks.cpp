@@ -239,13 +239,13 @@ void __fastcall HookMsgExecute(void *cmd)
 	const unsigned cap = *reinterpret_cast<const unsigned *>(s + 0x18);
 	const char *text = cap < 0x10 ? s + 4 : *reinterpret_cast<const char *const *>(s + 4);
 	if (text && size > 4 && size < 32 && memcmp(text, kMagicPrefix, 4) == 0) {
-		const int slot = atoi(std::string(text + 4, size - 4).c_str());
+		if (size != 5 || text[4] < '0' || text[4] > '7') return;
+		const int slot = text[4] - '0';
 #if IMPERIVM_COORDINATED_TURNS
-		if (TurnControlsTransport() && (size != 5 || text[4] < '0' || text[4] > '7' || !TurnCanFreeze(cmd, slot))) return;
+		if (TurnControlsTransport() && !TurnCanFreeze(cmd, slot)) return;
 #endif
-		// Every computer runs this on the same tick, whatever its role in the return, and so does a spectator of the broadcast: the AI of a
-		// ranked 2v2's player goes here.
-		NetDropAiRelease(slot);
+		// The substitute must keep playing if saving or transferring fails.
+		// Remove it only from the copy every participant actually loads.
 		if (reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)()) return;
 		char *t = Transport();
 		if (!t) return;

@@ -153,6 +153,7 @@ void ResetRole()
 	g_session.hostWatch = {};
 	g_session.role = kNoRole;
 	g_session.coordinated = false;
+	g_session.league = false;
 	g_session.invitedMatch = 0;
 	g_session.rankedRef.clear();
 	g_session.phase = 0;

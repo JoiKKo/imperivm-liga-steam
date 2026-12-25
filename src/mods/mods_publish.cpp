@@ -203,7 +203,10 @@ void ModsOnSaveWritten(const std::string &gamePath, bool online)
 	if (online) j.Set("online", Json::MakeBool(true));
 	const unsigned rules = ModRulesActive();
 	if (rules) j.Set("rules", Json::MakeNumber(static_cast<double>(rules)));
-	if (online && EndsWith(gamePath, ".dmo")) j.Set("freeUnitAttachment", Json::MakeBool((rules & kRuleFreeAttach) != 0));
+	if (online && EndsWith(gamePath, ".dmo")) {
+		j.Set("freeUnitAttachment", Json::MakeBool((rules & kRuleFreeAttach) != 0));
+		if (GameLeagueDropAi()) j.Set("leagueDropAi", Json::MakeBool(true));
+	}
 	if (EndsWith(gamePath, ".dmo") && MoveStartKeepsRepeated()) j.Set("keepsRepeatedOrders", Json::MakeBool(true));
 	if (EndsWith(gamePath, ".dmo") && OrderQueueShort()) j.Set("shortOrderQueue", Json::MakeBool(true));
 	if (EndsWith(gamePath, ".dmo")) j.Set("caveRules", Json::MakeNumber(static_cast<int>(GameCaveRules())));

@@ -5,7 +5,6 @@
 #include <windows.h>
 #include "core/telemetry.h"
 
-#include <atomic>
 #include <map>
 #include <mutex>
 #include <set>
@@ -80,13 +79,12 @@ int g_inSplit = 0;
 
 std::mutex g_lock;
 std::set<int> g_dropped;
-// The players of a ranked 2v2 the AI plays for since they dropped: they may come back, and then it goes.
+// A split reserves the army for a return. A confirmed quit never does.
 std::set<int> g_dropAi;
 // The game's clock when each of those dropped (the drop notice runs on the same tick everywhere): their 5 minutes to come back are counted
 // from it, the same on every computer.
 std::map<int, uint32_t> g_dropClock;
 
-std::atomic<bool> g_dropRules{false};
 bool g_hooksReady = false;
 
 // The league's drop rules (a ranked or a cup game) hold for the game played or watched: its players read them once when its network starts
@@ -94,9 +92,7 @@ bool g_hooksReady = false;
 // game under them must be the same in all those copies.
 bool TeamRules(bool demo)
 {
-	// Only while an online game's network runs: the value of the last one stays behind after it.
-	if (!demo) return g_dropRules && *reinterpret_cast<void **>(addr::kTransport) != nullptr;
-	return SpectatorViewing() && SteamCurrentRoom().info.dropAi;
+	return demo ? GameReplayRules().leagueDropAi : GameLeagueDropAi();
 }
 
 std::string ReadString(const char *s)
@@ -289,8 +285,8 @@ void __cdecl HookCreateAI(int player, char *profile, short difficulty)
 		LogI("game", "ai: CreatePlayerAI(player %d, human=%d, previous AI %p) from %p%s", player, *reinterpret_cast<int *>(slot + 0x290),
 			*reinterpret_cast<void **>(slot + 0x88), _ReturnAddress(), g_inSplit > 0 ? " [dropped]" : "");
 	}
-	// A live broadcast is the replay of a game played with this rule, so its drops must not bring the AI either, or
-	// the spectator's copy drifts from the game. Saved replays keep the game's behaviour: they may come from without the mod.
+	// New league replays and broadcasts carry the room's drop rule. Older
+	// recordings without a rule keep the engine's original behaviour.
 	const bool demo = reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)() != 0;
 #if IMPERIVM_COORDINATED_TURNS
 	// A menu quit must leave the army available during a reconnect pause.
@@ -300,11 +296,11 @@ void __cdecl HookCreateAI(int player, char *profile, short difficulty)
 	// has lost. The partner is read from the game's state, the same on every computer and in the broadcast.
 	const bool rules = (g_inSplit > 0 || g_inQuit > 0) && TeamRules(demo);
 	const bool team = rules && (g_inSplit > 0 || AllyOf(player) >= 0);
-	if ((g_inSplit > 0 || (g_inQuit > 0 && rules)) && demo && SpectatorViewing() && game && player >= 0 && player < 16 && !team) {
+	if ((g_inSplit > 0 || (g_inQuit > 0 && rules)) && demo && (SpectatorViewing() || rules) && game && player >= 0 && player < 16 && !team) {
 		LogI("match", "broadcast: player %d %s the game; the AI does not replace them", player, g_inSplit > 0 ? "dropped in" : "left");
 		return;
 	}
-	// Under the drop rules the AI plays for whoever drops, as the game itself does, and their return takes it away (NetDropAiRelease); a
+	// Under the drop rules the AI plays for whoever drops, as the game itself does, and the shared reload takes it away; a
 	// 2v2's player who quits keeps it, as in a normal game. Its broadcast does the same.
 	if (team && game && player >= 0 && player < 16) {
 		char *slot = static_cast<char *>(game) + player * 800 + 0x12cc;
@@ -359,7 +355,7 @@ void NetDropNetworkStarted()
 {
 	const OnlineRoom room = SteamCurrentRoom();
 	const bool rules = room.id && room.info.dropAi;
-	g_dropRules = rules;
+	GameSetLeagueDropAi(rules);
 	if (room.id) LogI("match", "online game: drop rules of the league %s (the room's data, read once)", rules ? "on" : "off");
 }
 
@@ -417,32 +413,21 @@ void NetDropReset()
 	g_dropClock.clear();
 }
 
-bool NetDropAiReturnable(int player)
+bool NetDropReservation(int player, uint32_t &clock)
 {
 	std::lock_guard<std::mutex> lock(g_lock);
-	return g_dropAi.count(player) != 0;
+	const auto it = g_dropClock.find(player);
+	if (!g_dropAi.count(player) || it == g_dropClock.end()) return false;
+	clock = it->second;
+	return true;
 }
 
-void NetDropAiRelease(int player)
+void NetDropReturned(int player)
 {
-	char *game = *reinterpret_cast<char **>(addr::kGame);
-	if (!game || player < 0 || player >= 16 || !TeamRules(reinterpret_cast<IsDemo_t>(addr::kIsDemoPlayback)() != 0)) return;
-	{
-		std::lock_guard<std::mutex> lock(g_lock);
-		g_dropAi.erase(player);
-		g_dropped.erase(player);
-		g_dropClock.erase(player);
-	}
-	char *slot = game + player * 800 + 0x12cc;
-	void **ai = reinterpret_cast<void **>(slot + 0x88);
-	if (!*ai) return;
-	// What the game's script native AIStop does, and CreatePlayerAI before it makes a new one: the AI's deleting
-	// destructor (vtable slot 0, with 1), then no AI.
-	void **vt = *reinterpret_cast<void ***>(*ai);
-	reinterpret_cast<void(__fastcall *)(void *, void *, int)>(vt[0])(*ai, nullptr, 1);
-	*ai = nullptr;
-	const std::string name = StripAiSuffix(slot + 0x90);
-	LogI("match", "league game: player %d (%s) is coming back; the AI stops playing for them", player, name.c_str());
+	std::lock_guard<std::mutex> lock(g_lock);
+	g_dropAi.erase(player);
+	g_dropped.erase(player);
+	g_dropClock.erase(player);
 }
 
 bool NetDropGoneDue(int player)
@@ -510,7 +495,7 @@ void InstallNetDrop(bool knownExe)
 		HookCreate(create, reinterpret_cast<void *>(&HookCreateAI), reinterpret_cast<void **>(&g_origCreateAI)) == MH_OK &&
 		HookEnable(split) == MH_OK && HookEnable(create) == MH_OK) {
 		g_hooksReady = true;
-		LogI("match", "online game: drops are no longer replaced by the AI (only whoever leaves on purpose)");
+		LogI("match", "online game: drop hooks active; league rules reserve armies with a substitute AI");
 	}
 	else {
 		LogE("match", "online game: could not hook the drop notice");

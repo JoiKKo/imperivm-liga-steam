@@ -310,6 +310,7 @@ struct ReloadState {
 	std::string cams;
 	bool mine = false;
 	bool quitAsked = false;
+	bool restoreDone = false, restoreFailed = false;
 	unsigned rules = 0;
 	DWORD deadline = 0;
 };
@@ -339,7 +340,7 @@ struct RejoinSession {
 	int slot = -1;
 	int freezeTick = -1;
 	bool frozen = false;
-	bool coordinated = false;
+	bool coordinated = false, league = false;
 	DWORD deadline = 0;
 	DWORD saveAskedAt = 0;
 	std::string savePath;

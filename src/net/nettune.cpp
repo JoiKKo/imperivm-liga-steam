@@ -19,6 +19,7 @@
 #include "hooks/tweaks.h"
 #include "core/log.h"
 #include "core/syncdiag.h"
+#include "game/gameroom.h"
 #include "mods/mods.h"
 #include "net/nettune.h"
 #include "net/netdrop.h"
@@ -344,6 +345,7 @@ std::string NetSimSignature()
 	in.crashFixSites = TweaksCrashFixSites();
 	in.rejoinHooks = RejoinHooksReady();
 	in.dropHooks = NetDropHooksReady();
+	in.dropGuard = GameRoomDropGuardReady();
 #if IMPERIVM_COORDINATED_TURNS
 	return SimSignatureText(in) + ",ct=16128";
 #else

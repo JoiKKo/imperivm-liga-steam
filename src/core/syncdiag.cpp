@@ -173,7 +173,8 @@ std::string SimSignatureText(const SimInputs &in)
 		nt = std::to_string(in.minTick) + "." + std::to_string(in.maxTick) + "." + std::to_string(in.tickPercent) + "." + std::to_string(in.lambda);
 	}
 	return "nt=" + nt + ",pf=" + std::to_string(in.newPf) + ",ai=" + std::to_string(in.aiEnabled) + ",it=" + std::to_string(in.invalidTerrains) +
-		",cf=" + std::to_string(in.crashFixSites) + ",rj=" + (in.rejoinHooks ? "2" : "0") + ",nd=" + (in.dropHooks ? "1" : "0");
+		",cf=" + std::to_string(in.crashFixSites) + ",rj=" + (in.rejoinHooks ? "2" : "0") + ",nd=" +
+		std::to_string((in.dropHooks ? 1 : 0) | (in.dropGuard ? 2 : 0));
 }
 
 std::string SimSignatureDiff(const std::string &mine, const std::string &theirs)

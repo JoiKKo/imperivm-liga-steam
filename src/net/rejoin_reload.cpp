@@ -14,6 +14,7 @@
 #include "core/json.h"
 #include "mods/modoptions.h"
 #include "net/mpsave.h"
+#include "net/netdrop.h"
 #include "net/steamnet.h"
 #include "net/transportstart.h"
 #include "addr/state.h"
@@ -171,6 +172,7 @@ void WaitAcksTick()
 	// Everyone already has the same roster. A departure, even after an acknowledgement, invalidates that save.
 	const auto room = SteamCurrentRoom();
 	if (!room.owner) return ReloadCancel("the host is no longer in that game", false);
+	if (RejoinDesyncReported()) return ReloadCancel("The game has ended", false);
 	for (uint64_t p : g_reload.peers) {
 		if (std::any_of(room.members.begin(), room.members.end(), [p](const OnlineMember &m) { return m.id == p; })) continue;
 		if (!g_reload.goneSince) g_reload.goneSince = GetTickCount();
@@ -399,11 +401,12 @@ void ReloadTick()
 	case kRWaitSlot: {
 		const int slot = MySlot(g_reload.wire);
 		if (slot < 0) return;
+		if (g_reload.mine && slot != g_reload.wire.slot) return ReloadCancel("your spot in the game could not be found", true);
 		if (g_reload.turns.generation) {
 			const auto room = SteamCurrentRoom();
 			if (g_reload.mine && (!room.id || !room.info.startedMs)) return;
 			if (room.id != g_reload.turns.lobby || room.info.startedMs != static_cast<long long>(g_reload.turns.match) ||
-				g_reload.turns.players[slot] != SteamOwnId() || (g_reload.mine && slot != g_reload.wire.slot))
+				g_reload.turns.players[slot] != SteamOwnId())
 				return ReloadCancel("your spot in the game could not be found", true);
 			// A save can arrive before the coordinator's last frame.
 			if (!g_reload.mine && !g_session.frozen) return;
@@ -436,7 +439,17 @@ void ReloadTick()
 	case kRStart:
 		return StartTick();
 	case kRLoading:
-		if (!Game() || !Transport()) return;
+		if (!Game() || !Transport() || !g_reload.restoreDone) return;
+		if (g_reload.restoreFailed) {
+			// A constructed transport alone does not mean the save was restored.
+			LogE("rejoin", "reload: cannot restore the snapshot; leaving the incomplete game");
+			UiToast(Tr("Couldn't reload the game: ") + Tr("could not load the game"), true);
+			Finish();
+			if (!RejoinExitToMenu(Game())) LogE("rejoin", "reload: could not return to the menu");
+			SteamLeaveLobby();
+			return;
+		}
+		NetDropReturned(g_reload.wire.slot);
 		UiRejoinInGame();
 		LogI("rejoin", "reload: game loaded; continuing");
 		UiToast(g_reload.mine ? "You have rejoined the game." : "The player has rejoined the game.");
@@ -451,7 +464,14 @@ unsigned RejoinReloadMask()
 	return g_reload.phase == kRLoading ? ActiveSeats(g_reload.wire) : 0;
 }
 
-int RejoinCoordinatedReturnSlot()
+void RejoinReloadRestored(bool success)
 {
-	return g_reload.turns.generation && RejoinReloadMask() ? g_reload.wire.slot : -1;
+	if (g_reload.phase != kRLoading) return;
+	g_reload.restoreDone = true;
+	g_reload.restoreFailed = !success;
+}
+
+int RejoinReloadReturnSlot()
+{
+	return RejoinReloadMask() ? g_reload.wire.slot : -1;
 }

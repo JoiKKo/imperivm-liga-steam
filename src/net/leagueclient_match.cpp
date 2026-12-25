@@ -1075,14 +1075,16 @@ void LeagueMatchPlayerQuit(int player)
 	if (g_match.active && g_match.dropRules) g_match.quitters.insert(player);
 }
 
-bool LeagueTeamDropOpen(int player)
+leaguereturn::Seat LeagueReturnSeat(int player)
 {
 	std::lock_guard<std::mutex> lock(g_mx);
-	if (!g_match.active || !g_match.dropRules) return true;
-	auto it = g_match.seats.find(player);
-	if (it == g_match.seats.end()) return true;
-	const Seat &s = it->second;
-	return !s.quit && !s.gone && !(s.left && LeagueTeamDropOver(s.leftAt, g_match.clockMs));
+	const auto &m = g_match;
+	const auto it = m.seats.find(player);
+	if (!m.active || !m.dropRules || it == m.seats.end()) return {};
+	const auto &s = it->second;
+	return {m.info.lobby, s.steamId, s.human, s.local, s.state == layout::kStatePlaying,
+		s.quit || s.surrendered || m.quitters.count(player) || m.surrendered.count(player), s.gone,
+		m.decided || m.reported || m.desync || m.isolated};
 }
 
 namespace leagueclient_impl {
