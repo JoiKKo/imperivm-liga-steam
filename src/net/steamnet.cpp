@@ -3,6 +3,8 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
 #include "core/telemetry.h"
+#include "core/playmetrics.h"
+#include "game/loadcurtain.h"
 #include <windows.h>
 #include <atomic>
 #pragma warning(push)
@@ -164,21 +166,38 @@ void MaintainLobbyLinks(uint64 lobby, const std::vector<std::pair<uint64_t, int>
 	});
 }
 
-void LogSilence(uint64 peer, const std::string &name, bool playing)
+void LogSilence(const OnlineRoom &room)
 {
-	static std::map<uint64, DWORD> since;
-	const int quiet = playing ? VnetSilenceMs(peer) : -1;
-	auto it = since.find(peer);
-	if (quiet >= 3000) {
-		if (it == since.end()) {
-			since[peer] = GetTickCount() - static_cast<DWORD>(quiet);
-			LogW("net", "virtual network: no packets from %s for %.1f s (%s)", name.c_str(), quiet / 1000.0, SessionDetail(peer).c_str());
-		}
+	static std::map<uint64, telemetry::PacketSilence> peers;
+	static uint64 lobby = 0;
+	static long long started = 0;
+	static unsigned phase = 0;
+	const unsigned visible = room.info.playing ? VisibleGamePeriod() : 0;
+	if (!visible || room.id != lobby || started != room.info.startedMs || phase != visible) {
+		peers.clear();
+		lobby = room.id;
+		started = room.info.startedMs;
+		phase = visible;
 	}
-	else if (it != since.end()) {
-		if (quiet >= 0) telemetry::Timing(0, GetTickCount() - it->second, 0, 0);
-		if (quiet >= 0) LogD("net", "virtual network: packets from %s are back after %.1f s without them", name.c_str(), (GetTickCount() - it->second) / 1000.0);
-		since.erase(it);
+	if (!visible || !lobby) return;
+	for (auto it = peers.begin(); it != peers.end();) {
+		bool present = false;
+		for (const auto &m : room.members) if (m.id == it->first && m.number) present = true;
+		if (present) ++it;
+		else it = peers.erase(it);
+	}
+	for (const auto &m : room.members) {
+		if (m.me || !m.number) continue;
+		auto &peer = peers[m.id];
+		const int quiet = VnetSilenceMs(m.id);
+		const unsigned duration = peer.Observe(GetTickCount(), quiet);
+		if (!duration) continue;
+		if (peer.silent) {
+			LogW("net", "virtual network: no packets from %s for %.1f s (%s)", m.name.c_str(), duration / 1000.0, SessionDetail(m.id).c_str());
+		} else {
+			telemetry::Timing(0, duration, 0, 0);
+			LogD("net", "virtual network: packets from %s are back after %.1f s without them", m.name.c_str(), duration / 1000.0);
+		}
 	}
 }
 

@@ -12,6 +12,7 @@
 #include "addr/state.h"
 #include "addr/world.h"
 #include "core/json.h"
+#include "core/log.h"
 #include "core/winpath.h"
 
 namespace {
@@ -37,6 +38,7 @@ ReplayRules ReadReplayRules(const char *path)
 	if (key.empty() || key.find("/spectator/") != std::string::npos) return rules;
 	Json side;
 	if (!ReadJsonFile(winpath::GameDir() + "\\" + path + ".mods.json", side)) return rules;
+	rules.sidecar = true;
 	rules.keepsRepeated = side.GetBool("keepsRepeatedOrders");
 	rules.shortQueue = side.GetBool("shortOrderQueue");
 	rules.caves = RecordedCaveRules(side.GetInt("caveRules"), rules.shortQueue);
@@ -90,7 +92,11 @@ void *GameLoadReplayWithRules(const char *vfsPath, void *(__cdecl *load)(const c
 	g_previousRules = GameReplayRules();
 	g_previousSettings = *reinterpret_cast<void **>(addr::kGameSettings);
 	g_replayRules = ReadReplayRules(vfsPath);
+	const ReplayRules rules = *g_replayRules;
 	void *error = load(vfsPath);
+	LogI("saves", "replay open: %s, sidecar %d, online %d, short queue %d, repeated orders %d, caves %d, drop AI %d, attachment %d",
+		error ? "failed" : "loaded", rules.sidecar, rules.online, rules.shortQueue, rules.keepsRepeated, static_cast<int>(rules.caves),
+		rules.leagueDropAi, rules.freeAttach ? static_cast<int>(*rules.freeAttach) : -1);
 	if (error) g_replayRules = g_previousSettings == *reinterpret_cast<void **>(addr::kGameSettings) ? g_previousRules : std::nullopt;
 	g_previousSettings = nullptr;
 	g_previousRules.reset();

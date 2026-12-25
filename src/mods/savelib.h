@@ -11,6 +11,13 @@ const char kSaveOnlineFolder[] = "Online";
 
 enum SaveKind { kSaveStrategy = 0, kSaveAdventure = 1, kSaveConquest = 2, kSaveReplay = 3 };
 
+// Prefer a verified rules copy even if it is not the first installed or
+// mounted folder. Legacy saves may only have a version string.
+constexpr int ReplayCopyRank(bool comparable, bool sameFiles, bool sameVersion, bool active)
+{
+	return (comparable ? (sameFiles ? 8 : 0) : 4) + (sameVersion ? 2 : 0) + (active ? 1 : 0);
+}
+
 struct SaveMod {
 	std::string folder, id, name, version;
 	std::string hash;
@@ -40,7 +47,7 @@ struct SaveRec {
 	std::string session;
 	std::string modProfile;
 	std::string modHash;
-	int modSchema = 1;
+	int modSchema = 0;
 	std::vector<SaveMod> mods;
 	int playSeconds = -1;
 	std::vector<int> playerStates;

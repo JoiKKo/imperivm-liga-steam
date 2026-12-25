@@ -29,6 +29,7 @@ struct ReplayRules {
 	CaveRules caves = CaveRules::ArmyFirst;
 	bool online = false;
 	bool leagueDropAi = false;
+	bool sidecar = false;
 };
 
 // Taken once from the room when its network starts, or from the replay being loaded.

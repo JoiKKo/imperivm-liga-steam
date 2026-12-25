@@ -25,6 +25,7 @@ const DWORD kMaxMs = 30000;
 
 std::atomic<bool> g_up{false}, g_painted{false};
 std::atomic<DWORD> g_since{0};
+std::atomic<unsigned> g_period{0};
 
 typedef void *(__fastcall *CreateGame_t)(void *ecx, void *edx);
 typedef void *(__cdecl *LoadReplay_t)(const char *path);
@@ -46,6 +47,7 @@ bool LowerOnly(const char *why)
 	g_painted = false;
 	g_since = GetTickCount();
 	g_up = true;
+	++g_period;
 	LogI("render", "loading curtain: the screen keeps its picture (%s)", why);
 	return true;
 }
@@ -77,6 +79,7 @@ void *__cdecl HookLoadReplay(const char *path)
 
 bool __cdecl HookMainMenuLoop(void *settings, int *args)
 {
+	g_painted = false;
 	LoadCurtainLift("back in the menus");
 	for (void (*callback)() : g_onMatchEnd) callback();
 	return g_origMainMenuLoop(settings, args);
@@ -85,6 +88,7 @@ bool __cdecl HookMainMenuLoop(void *settings, int *args)
 // A conquest opens its map of territories inside the match, before any battle is painted.
 int __fastcall HookConquestMap(void *ecx, void *edx)
 {
+	g_painted = false;
 	LoadCurtainLift("the map of the conquest");
 	return g_origConquestMap(ecx, edx);
 }
@@ -113,6 +117,8 @@ int __fastcall HookMapViewRender(void *self, void *edx)
 	return painted;
 }
 }
+
+unsigned VisibleGamePeriod() { return g_up || !g_painted ? 0u : g_period.load(); }
 
 bool LoadCurtainUp()
 {

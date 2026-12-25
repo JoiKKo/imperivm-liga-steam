@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "addr/net.h"
 #include "addr/state.h"
 #include "addr/ui.h"
 #include "addr/world.h"
@@ -30,6 +31,15 @@ typedef void *(__fastcall *GetChild_t)(void *dlg, void *edx, int id, const char 
 typedef void(__fastcall *SendNotify_t)(void *ctrl, void *edx, int target, unsigned msg, int id, int value, int extra);
 typedef void(__fastcall *ModifyFlags_t)(void *window, void *edx, unsigned set, unsigned clear, int invalidate);
 typedef int(__fastcall *ConfirmSetup_t)(void *dlg, void *edx, const char *text, void *owner);
+
+using MenuMessage = unsigned(__fastcall *)(void *, void *, int *);
+MenuMessage g_origEndMessage = nullptr;
+
+unsigned __fastcall HookEndMessage(void *dlg, void *edx, int *msg)
+{
+	if (FilterMatchRestart(msg, *reinterpret_cast<const int *>(addr::kEndMenuPendingAction))) return 0;
+	return g_origEndMessage(dlg, edx, msg);
+}
 
 ConfirmSetup_t g_origConfirmSetup = nullptr;
 void *g_confirm = nullptr;
@@ -112,6 +122,8 @@ int ReadWide(void *text, wchar_t *out, int size)
 void InstallGameMenuHooks(bool knownExe)
 {
 	if (!knownExe) return;
+	if (!HookFunction(addr::kEndMenuOnMessage, &HookEndMessage, &g_origEndMessage))
+		LogE("ui", "could not guard the end menu against multiplayer restart");
 	if (!HookFunction(addr::kConfirmSetup, &HookConfirmSetup, &g_origConfirmSetup)) {
 		LogE("ui", "could not hook the confirmation dialog");
 	}
@@ -234,6 +246,40 @@ bool NativeWindowVisible(void *window)
 bool GameHasSeveralHumans()
 {
 	return reinterpret_cast<bool(__cdecl *)()>(addr::kMultiHumans)();
+}
+
+bool GameRestartBlocked()
+{
+	if (!GameIsMultiplayer()) return false;
+	const bool demo = reinterpret_cast<int(__cdecl *)()>(addr::kIsDemoPlayback)() != 0;
+	// Coordinated turns clear the native gate. The original slot addresses
+	// are preserved for rejoining and still identify the network match.
+	const auto transport = *reinterpret_cast<const char *const *>(addr::kTransport);
+	const auto gate = transport ? Field<const char *>(transport, 0x50) : nullptr;
+	return BlockMatchRestart(true, demo, gate && Field<uint8_t>(gate, 0x108), GameHasSeveralHumans());
+}
+
+void HideMatchRestart(void *dlg)
+{
+	if (!GameRestartBlocked()) return;
+	void *button = FindChild(dlg, kGameRestart, addr::kClassNameCUIButton);
+	if (button) reinterpret_cast<ModifyFlags_t>(addr::kModifyFlags)(button, nullptr, kFlagDisabled, kFlagVisible, 1);
+}
+
+bool FilterMatchRestart(int *msg, int pendingAction)
+{
+	if (!msg) return false;
+	if (GameMenuConfirmedRestart(msg, pendingAction) && GameRestartBlocked()) {
+		// Use the native cancel path to restore the dialog and clear the pending action.
+		msg[0x14 / 4] = 1;
+		return false;
+	}
+	if (static_cast<unsigned>(msg[0x10 / 4]) != kMsgButtonClick) return false;
+	void *sender = reinterpret_cast<void *>(msg[0xc / 4]);
+	if (!sender) return false;
+	using GetId = int(__fastcall *)(void *);
+	const int id = reinterpret_cast<GetId>((*reinterpret_cast<void ***>(sender))[0x1c / 4])(sender);
+	return id == kGameRestart && GameRestartBlocked();
 }
 
 void EndMenuLoadGame(void *dlg)

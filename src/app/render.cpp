@@ -3,6 +3,7 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #define NOMINMAX
 #include "core/telemetry.h"
+#include "core/playmetrics.h"
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -813,6 +814,7 @@ DWORD WINAPI RenderThread(LPVOID)
 	};
 	DWORD lastPass = clockMs() - 33;
 	bool drawingWorld = false;
+	telemetry::FrameSample sample;
 	bool movieBlack = false;
 	bool wasVideo = false;
 	bool coveredBefore = false, handingOver = false, mapCleared = false;
@@ -870,8 +872,10 @@ DWORD WINAPI RenderThread(LPVOID)
 			const DWORD passStart = clockMs();
 			const bool video = MediaVideoActive();
 			bool newFrame = TakeNewFrame(video, wasVideo, local, fw, fh);
+			const bool nativeFrame = newFrame;
 			wasVideo = video;
 			if (MediaMovieShowing()) {
+				sample = {};
 				if (!movieBlack) {
 					// A movie can already be on screen on the first pass, before the target exists.
 					FitBackBuffer(gpu);
@@ -906,7 +910,6 @@ DWORD WINAPI RenderThread(LPVOID)
 			bool overlayTick = false;
 			if (now - secondStart >= 1000) {
 				fps = framesThisSecond;
-				telemetry::Timing(0, 0, 0, fps);
 				framesThisSecond = 0;
 				secondStart = now;
 				overlayTick = true;
@@ -1010,6 +1013,9 @@ DWORD WINAPI RenderThread(LPVOID)
 				paceDeadline = FrameAfterPresent(paceDeadline, shown.QuadPart, interval);
 			}
 			if (result == S_OK) OverlayNotePresent(drawingWorld);
+			const bool visible = result == S_OK && !video && !background && !steamOverlay && !handingOver && !covered && !needs.FullPaint();
+			if (auto rate = sample.Present(GetTickCount(), visible ? VisibleGamePeriod() : 0, drawingWorld || nativeFrame))
+				telemetry::Timing(0, 0, 0, rate);
 			if (result == DXGI_STATUS_OCCLUDED) Sleep(50);
 		}
 	};

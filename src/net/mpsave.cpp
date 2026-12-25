@@ -15,6 +15,7 @@
 #include "hooks/hookcount.h"
 #include "core/log.h"
 #include "i18n/tr.h"
+#include "game/gamemenu.h"
 #include "game/gamestats.h"
 #include "game/objectives.h"
 #include "game/worldcam.h"
@@ -55,6 +56,7 @@ namespace {
 int __fastcall HookGameMenuOnShow(void *dlg)
 {
 	const int r = g_origOnShow(dlg);
+	HideMatchRestart(dlg);
 	if (InMultiplayer()) {
 		void **vt = *reinterpret_cast<void ***>(dlg);
 		void *save = reinterpret_cast<GetChild_t>(vt[0x7c / 4])(dlg, nullptr, kIdSave, *reinterpret_cast<const char **>(addr::kClassNameCWindow));

@@ -24,6 +24,7 @@
 #include "game/chat.h"
 #include "game/civs.h"
 #include "game/controls.h"
+#include "game/gamemenu.h"
 #include "game/tickparts.h"
 #include "net/spectator.h"
 #include "net/spectatorbatch.h"
@@ -933,7 +934,7 @@ struct ReplayCheck {
 	unsigned byHash[kBucketHashCount] = {};
 	SpectatorPositionWarning warning;
 	bool reported = false, positionsReported = false;
-	bool pauseNotice = false;
+	bool pauseNotice = false, initialMismatch = false;
 };
 ReplayCheck g_check;
 
@@ -1543,6 +1544,7 @@ unsigned __fastcall HookEndMenuShow(void *dlg)
 		r = g_origEndShow(dlg);
 	}
 	if (IsDemo()) EnableReplayMenu(dlg);
+	else HideMatchRestart(dlg);
 	return r;
 }
 
@@ -1974,7 +1976,8 @@ void SpectatorGameThreadTick()
 	ViewerTick(msgs);
 	if (g_check.pauseNotice) {
 		g_check.pauseNotice = false;
-		UiToast(Tr("Replay paused. Unit positions no longer match the recording. Rewind to an earlier point."), true);
+		if (g_check.initialMismatch) UiToast(Tr("Replay paused. The initial state differs. Check the recording's .mods.json and enabled content."), true);
+		else UiToast(Tr("Replay paused. Unit positions no longer match the recording. Rewind to an earlier point."), true);
 	}
 	if (g_v.phase == kViewing && g_check.warning.Take(g_covering || g_sk.ffActive || g_sk.reloading))
 		UiToast(Tr("The broadcast is out of sync. Unit positions may be incorrect."), true);
@@ -2205,7 +2208,7 @@ void __fastcall HookPlaybackTick(void *pump)
 	g_origPlayback(pump);
 	if (!game || game != Game()) return;
 	const bool broadcast = g_v.phase == kViewing && game == g_v.game;
-	if (!broadcast && (g_v.phase != kIdle || !IsDemo() || !GameReplayRules().online)) return;
+	if (!broadcast && (g_v.phase != kIdle || !IsDemo())) return;
 	const unsigned after = At<unsigned>(game, kReplayData);
 	if (after != before + 1) return;
 	uint8_t *buckets = At<uint8_t *>(game, kBucketsBegin);
@@ -2214,21 +2217,33 @@ void __fastcall HookPlaybackTick(void *pump)
 	const uint32_t *now = reinterpret_cast<const uint32_t *>(addr::kSyncHashes);
 	unsigned mask = 0;
 	if (!DifferingHashes(recorded, now, mask)) return;
-	if (!before) {
+	if (!before || (!g_check.matched && !g_check.differed)) {
 		ReplayCheckSummary();
-		telemetry::Begin(broadcast ? telemetry::Mode::Live : telemetry::Mode::Recording, telemetry::Role::Viewer);
+		// A copied .dmo may have lost its sidecar. Only use the recorded
+		// counters as evidence when the game actually wrote sync samples.
+		const auto rules = GameReplayRules();
+		if (!broadcast && !rules.online && (rules.sidecar || (!recorded[0] && !recorded[1]))) return;
+		const auto count = BucketCount(game);
+		const auto ref = broadcast ? std::string() : telemetry::RecordingRef(static_cast<unsigned>(count),
+			BucketTickAt(game, 0), BucketTickAt(game, count - 1), recorded[0], recorded[1]);
+		telemetry::Begin(broadcast ? telemetry::Mode::Live : telemetry::Mode::Recording, telemetry::Role::Viewer, 0, 0, "", ref.c_str());
+		if (!broadcast) LogI("spectator", "saved replay %s: first tick %u, %u buckets, sidecar %d, difference mask %u",
+			ref.empty() ? "local" : ref.c_str(), BucketTickAt(game, 0), static_cast<unsigned>(count), rules.sidecar, mask);
 	}
 	if (mask && !g_check.differed) telemetry::ReplayError(BucketTickAt(game, before), mask, broadcast);
 	g_check.warning.Observe((mask & 1u) != 0);
 	// A saved replay can run into invalid orders if a long seek continues
 	// after the armies have diverged. Keep rewind available to the viewer.
-	if (!broadcast && g_check.warning.Take(false)) {
+	const bool initial = ReplayInitialMismatch(before, mask);
+	if (!broadcast && g_check.warning.Take(false, initial)) {
+		g_check.initialMismatch = initial;
 		g_ctl.paused = true;
 		g_sk.ffActive = false;
 		g_sk.hasCam = false;
 		g_busy = false;
 		g_check.pauseNotice = true;
-		LogW("spectator", "saved replay paused after persistent position differences at tick %u", BucketTickAt(game, before));
+		LogW("spectator", "saved replay paused at tick %u (%s, mask %u)", BucketTickAt(game, before),
+			initial ? "initial state differs" : "persistent position differences", mask);
 	}
 	std::string different;
 	for (int i = 0; i < kBucketHashCount; i++) {

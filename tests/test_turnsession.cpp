@@ -3,6 +3,7 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "check.h"
 #include "net/turnsession.h"
+#include "net/turnrender.h"
 #include "core/telemetry.h"
 #include <chrono>
 
@@ -182,6 +183,141 @@ void Ready(Session &s, unsigned local = 0, unsigned count = 2, unsigned first = 
 	for (unsigned i = 0; i < count; ++i) {
 		if (i != local) CHECK(s.Receive(r.roster[i], Encode(Message(Kind::Confirm, i, count)), 0));
 	}
+}
+
+// Deliver canonical frames and state packets while the guest's render loop
+// is stalled. The native update still consumes exactly one frame at a time.
+unsigned CatchUp(unsigned backlog, bool accelerated, int corrupt)
+{
+	constexpr unsigned first = 12082 - kWindow;
+	Session host, guest;
+	Ready(host, 0, 2, first);
+	Ready(guest, 1, 2, first);
+	const auto room = Seats(0);
+	unsigned consumed = 0, due = backlog * kStepMs + (backlog == kWindow ? kStepMs : 10);
+	for (unsigned ms = kStepMs; ms < 4 * kWindow * kStepMs; ms += 10) {
+		Frame f;
+		if (ms % kStepMs == 0) {
+			if (!host.Next(ms, f)) { CHECK(false); return 0; }
+			CHECK_EQ(f.tick, first + ms / kStepMs - 1);
+			CHECK(host.Record(State(f.tick, 0)));
+			for (const auto &wire : host.TakeOutput()) CHECK(guest.Receive(room.roster[0], wire, ms));
+			if (host.Excluded()) {
+				CHECK_EQ(backlog, kWindow);
+				CHECK_EQ(f.tick, 12082u);
+				CHECK_EQ(host.Excluded(), 2u);
+				CHECK(guest.Removed() && !host.StateMismatch() && !guest.StateMismatch());
+				return ms;
+			}
+		}
+		if (ms < due || !guest.QueuedFrames()) continue;
+		if (!guest.Next(ms, f)) { CHECK(false); return 0; }
+		CHECK_EQ(f.tick, first + consumed++);
+		auto state = State(f.tick, 1);
+		const bool split = corrupt >= 0 && consumed == 3;
+		if (split) state.counters[corrupt] ^= 1;
+		CHECK_EQ(guest.Record(state), !split);
+		if (split) {
+			CHECK(guest.StateMismatch());
+			CHECK_EQ(guest.AbortTick(), f.tick);
+			return ms;
+		}
+		for (const auto &wire : guest.TakeOutput()) CHECK(host.Receive(room.roster[1], wire, ms));
+		if (!guest.QueuedFrames()) {
+			CHECK_EQ(host.Checked(), consumed);
+			CHECK_EQ(guest.Checked(), consumed);
+			CHECK(!host.Excluded() && !guest.Excluded() && corrupt < 0);
+			return ms - backlog * kStepMs;
+		}
+		const LocalWindow window{ms, ms, ms + kStepMs, 0};
+		due = ms + kStepMs - (accelerated ? window.RecoveryAdvance(guest.QueuedFrames(), false) : kStepMs / 2);
+	}
+	CHECK(false);
+	return 0;
+}
+
+// Match 12082: the lobby owner and the turn coordinator were different
+// seats. Steam continued listing the silent seat through the exclusion.
+void EightSeatExclusion()
+{
+	constexpr unsigned first = 11954, coordinator = 7, silent = 1;
+	std::array<Session, kSeats> players;
+	const auto roster = Seats(0, kSeats).roster;
+	for (unsigned i = 0; i < kSeats; ++i) {
+		Room r = Seats(i, kSeats);
+		for (unsigned j = 0; j < kSeats; ++j)
+			if (i != j) r.costs[j] = (i == coordinator || j == coordinator) ? 15 : 60;
+		CHECK(players[i].Start(r, first, 0));
+	}
+	auto deliver = [&](unsigned i, const std::string &wire, unsigned now) {
+		for (unsigned j = 0; j < kSeats; ++j) {
+			if (j != i && (players[i].Recipients(wire) & (1u << j)))
+				CHECK(players[j].Receive(roster[i], wire, now));
+		}
+	};
+	for (int round = 0; round < 2; ++round) {
+		std::array<std::vector<std::string>, kSeats> wave;
+		for (unsigned i = 0; i < kSeats; ++i) wave[i] = players[i].TakeOutput();
+		for (unsigned i = 0; i < kSeats; ++i)
+			for (const auto &wire : wave[i]) deliver(i, wire, 0);
+	}
+	for (const auto &p : players) CHECK_EQ(p.Coordinator(), coordinator);
+	for (unsigned n = 0; n <= kWindow + 2; ++n) {
+		const unsigned now = (n + 1) * kStepMs;
+		for (unsigned j = 0; j < kSeats; ++j) {
+			const unsigned i = (j + coordinator) % kSeats;
+			if (i == silent) continue;
+			Frame f;
+			if (!players[i].Next(now, f)) { CHECK(false); return; }
+			CHECK_EQ(f.tick, first + n);
+			CHECK(players[i].Record(State(f.tick, i)));
+			for (const auto &wire : players[i].TakeOutput()) deliver(i, wire, now);
+		}
+		const auto &local = players[3];
+		CHECK_EQ(local.Mask(), n < kWindow ? 255u : 253u);
+		CHECK_EQ(local.Excluded(), n < kWindow ? 0u : 2u);
+		CHECK_EQ(players[silent].Removed(), n >= kWindow);
+		if (first + n == 12020) CHECK_EQ(players[silent].QueuedFrames(), 67u);
+		if (first + n == 12082) CHECK_EQ(local.Checked(), kWindow + 1);
+	}
+	for (const auto &p : players) CHECK(p.Error().empty() && !p.StateMismatch());
+
+	// A subsequent disagreement between survivors still stops the game.
+	const unsigned now = (kWindow + 4) * kStepMs;
+	Frame frame;
+	auto &leader = players[coordinator];
+	CHECK(leader.Next(now, frame));
+	CHECK(leader.Record(State(frame.tick, coordinator)));
+	for (const auto &wire : leader.TakeOutput()) deliver(coordinator, wire, now);
+	auto &local = players[3];
+	CHECK(local.Next(now, frame));
+	auto state = State(frame.tick, 3);
+	state.counters[0] ^= 1;
+	CHECK(!local.Record(state));
+	CHECK(local.StateMismatch());
+	CHECK_EQ(local.AbortTick(), 12085u);
+}
+
+void RecoveryBoundary()
+{
+	LocalWindow w{100, 100, 220, 0};
+	CHECK_EQ(w.RecoveryAdvance(0, false), 0u);
+	CHECK_EQ(w.RecoveryAdvance(1, false), 60u);
+	CHECK_EQ(w.RecoveryAdvance(16, false), 80u);
+	CHECK_EQ(w.RecoveryAdvance(64, false), 90u);
+	CHECK_EQ(w.RecoveryAdvance(127, true), 0u);
+	w.sampled++;
+	CHECK_EQ(w.RecoveryAdvance(127, false), 0u);
+	w = {0xfffffff0, 0xfffffff0, 104, 0};
+	CHECK_EQ(w.RecoveryAdvance(127, false), 0u);
+	for (unsigned backlog : {16u, 64u, 86u, 127u}) {
+		const unsigned oldMs = CatchUp(backlog, false, -1), newMs = CatchUp(backlog, true, -1);
+		std::printf("backlog %u recovery ms %u -> %u\n", backlog, oldMs, newMs);
+		CHECK(newMs && newMs <= oldMs);
+		if (backlog >= 64) CHECK(newMs < oldMs);
+	}
+	CHECK_EQ(CatchUp(kWindow, true, -1), (kWindow + 1) * kStepMs);
+	for (int i = 0; i < 8; ++i) CHECK(CatchUp(86, true, i));
 }
 
 void HostFirst(Session &s)
@@ -1069,6 +1205,8 @@ int main(int argc, char **argv)
 	for (bool sharing : {false, true}) {
 		telemetry::Configure(sharing);
 		telemetry::Clear();
+		RecoveryBoundary();
+		EightSeatExclusion();
 		ReportedFormations();
 		for (bool brokenLink : {false, true}) {
 			ReportedSplit8069(false, brokenLink);

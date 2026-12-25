@@ -9,6 +9,7 @@
 #include "hooks/builtin_data.h"
 #include "hooks/gamestate.h"
 #include "mods/patchxml.h"
+#include "mods/savelib.h"
 
 namespace {
 
@@ -103,6 +104,10 @@ void HeroWaitsInsideForItsOwnArmy()
 	CHECK(fix && fix->gameFileSha256);
 	if (!fix || !fix->gameFileSha256) return;
 	CHECK_EQ(std::string(fix->gameFileSha256), "824a22ae4b47eb123d96eacd287dd78c36a412b4d0c03a8086f5c64fa7f5b61a");
+	CHECK(ReplayCopyRank(true, true, false, false) > ReplayCopyRank(true, false, true, true));
+	CHECK(ReplayCopyRank(true, true, false, false) > ReplayCopyRank(false, false, true, true));
+	CHECK(ReplayCopyRank(false, false, true, false) > ReplayCopyRank(false, false, false, true));
+	CHECK(ReplayCopyRank(true, true, true, true) > ReplayCopyRank(true, true, true, false));
 	CHECK(RecordedCaveRules(0, false) == CaveRules::ArmyFirst);
 	CHECK(RecordedCaveRules(0, true) == CaveRules::HeroFirst);
 	CHECK(RecordedCaveRules(1, true) == CaveRules::ArmyFirst);

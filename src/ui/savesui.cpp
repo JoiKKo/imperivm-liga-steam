@@ -136,7 +136,7 @@ struct ModCheck {
 	std::vector<std::string> other;
 	std::vector<std::string> inactive;
 	std::vector<std::string> extra;
-	bool differs = false;
+	bool differs = false, incompatible = false;
 	bool blocked = false;
 	std::vector<std::string> rulesFolders;
 	bool needsActivation = false;
@@ -250,31 +250,46 @@ ModCheck ComputeModCheck(const State &st, const SaveRec &r)
 		c.warn = c.differs || !c.extra.empty();
 		return c;
 	}
+	const auto mountedCopy = [&](const ModInfo &i) {
+		return std::any_of(mounted.mods.begin(), mounted.mods.end(), [&](const std::string &f) { return _stricmp(f.c_str(), i.folder.c_str()) == 0; });
+	};
 	for (const SaveMod &m : r.mods) {
+		const bool rules = m.kind >= 0 ? m.kind == kModRules : m.oldGameplay;
 		const ModInfo *found = nullptr;
+		int best = -1;
 		for (const ModInfo &i : installed) {
 			if ((!m.id.empty() && _stricmp(i.id.c_str(), m.id.c_str()) == 0) || (!m.folder.empty() && _stricmp(i.folder.c_str(), m.folder.c_str()) == 0)) {
-				found = &i;
-				break;
+				if (r.kind != kSaveReplay) {
+					found = &i;
+					break;
+				}
+				if (rules && !i.gameplay) continue;
+				if (!m.id.empty() && !i.id.empty() && _stricmp(i.id.c_str(), m.id.c_str())) continue;
+				const bool comparable = sameSchema && !m.hash.empty() && !i.gameplayHash.empty();
+				const bool version = !m.version.empty() && !i.version.empty() && ModsCompareVersions(m.version, i.version) == 0;
+				const int rank = ReplayCopyRank(comparable, m.hash == i.gameplayHash, version, mountedCopy(i));
+				if (rank > best) {
+					found = &i;
+					best = rank;
+				}
 			}
 		}
-		const bool rules = m.kind >= 0 ? m.kind == kModRules : m.oldGameplay;
 		if (!found) {
 			if (rules) c.missing.push_back(ModLabel(m));
 			continue;
 		}
 		if (!found->gameplay) continue;
 		c.rulesFolders.push_back(found->folder);
-		bool active = false;
-		for (const std::string &f : mounted.mods) active = active || _stricmp(f.c_str(), found->folder.c_str()) == 0;
+		const bool active = mountedCopy(*found);
 		const bool otherVersion = !m.version.empty() && !found->version.empty() && ModsCompareVersions(m.version, found->version) != 0;
 		const bool otherFiles = sameSchema && !m.hash.empty() && !found->gameplayHash.empty() && m.hash != found->gameplayHash;
 		if (otherVersion) c.other.push_back(ModLabel(m) + Tr(" (you have ") + found->version + ")");
 		else if (otherFiles) c.other.push_back(ModLabel(m) + Tr(" (different files)"));
-		else if (!active) c.inactive.push_back(ModLabel(m));
+		if (r.kind == kSaveReplay && otherFiles) c.incompatible = true;
+		if (!active && (r.kind == kSaveReplay || (!otherVersion && !otherFiles))) c.inactive.push_back(ModLabel(m));
 	}
 	c.blocked = !c.missing.empty();
-	c.needsActivation = c.missing.empty() && !c.inactive.empty();
+	c.needsActivation = !c.blocked && (!c.inactive.empty() || (r.kind == kSaveReplay && !c.extra.empty()));
 	c.warn = c.differs || c.needsActivation || !c.other.empty() || !c.extra.empty();
 	return c;
 }
@@ -712,6 +727,7 @@ bool CheckReplay(const SaveRec &rec)
 		return false;
 	}
 	const auto status = SpectatorCheckReplay(rec.vfsPath, rec.diskPath);
+	if (status == replay::Status::Ready && !rec.modSchema) ModUiToast(Tr("The replay has no readable .mods.json. Its original rules cannot be verified."), true);
 	if (status == replay::Status::Ready) return true;
 	LogW("saves", "replay header rejected: %s", status == replay::Status::Unavailable ? "unreadable file" :
 		status == replay::Status::Damaged ? "damaged file" : status == replay::Status::WrongVersion ? "engine version" : "not a replay");
@@ -981,7 +997,12 @@ void DoAction(State &st, int action, int arg)
 		if (st.mode == 1) break;
 		if (sel && st.sel.size() == 1) {
 			if (sel->kind == kSaveReplay && !CheckReplay(*sel)) break;
-			const ModCheck mc = CheckFor(st, *sel);
+			const ModCheck mc = sel->kind == kSaveReplay ? ComputeModCheck(st, *sel) : CheckFor(st, *sel);
+			if (mc.incompatible) {
+				LogW("saves", "replay not loaded: gameplay files differ (%s)", Join(mc.other).c_str());
+				ModUiToast(Tr("This replay needs the original gameplay files. Check the content listed in its details."), true);
+				break;
+			}
 			// A campaign of Imperivm I or II is loaded with its own content, and anything else without it.
 			std::vector<std::string> ids;
 			for (const SaveMod &m : sel->mods) ids.push_back(m.id);
