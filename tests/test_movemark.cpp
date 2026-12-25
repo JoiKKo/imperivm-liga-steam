@@ -13,7 +13,7 @@ struct OldMark {
 	unsigned hash;
 	const char *rules;
 };
-static const OldMark kOldMarks[] = {{0xc000, "/mfs1"}, {0xa000, "/mfs2"}, {0x6000, "/mfs3"}, {0xe000, "/mfs4"}, {0x2000, "/mfs5"}};
+static const OldMark kOldMarks[] = {{0xc000, "/mfs1"}, {0xa000, "/mfs2"}, {0x6000, "/mfs3"}, {0xe000, "/mfs4"}, {0x2000, "/mfs5"}, {0x4000, "/mfs6"}};
 
 static void Off()
 {

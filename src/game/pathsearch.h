@@ -11,5 +11,7 @@ void PathTick();
 
 // How many there have been, and what they took in all: the searches, and the whole ways.
 unsigned PathSearches();
+unsigned PathUnannouncedChanges();
+unsigned PathGoalTies();
 double PathSearchMs();
 double PathWholeMs();

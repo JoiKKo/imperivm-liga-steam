@@ -11,6 +11,7 @@
 
 #include "addr/net.h"
 #include "core/log.h"
+#include "core/simprecision.h"
 #include "game/orderstats.h"
 #include "game/pathsearch.h"
 
@@ -60,7 +61,10 @@ void Report()
 
 void RunReplayTicks(void(__fastcall *run)(void *timer, void *edx, unsigned target), void *timer, void *edx, unsigned target)
 {
-	ReplayTicksUntil(At(timer, kTick), target, PathTick, [&](unsigned next) { run(timer, edx, next); });
+	ReplayTicksUntil(At(timer, kTick), target, PathTick, [&](unsigned next) {
+		SimulationPrecision precision;
+		run(timer, edx, next);
+	});
 }
 
 void RunTicksInParts(void(__fastcall *run)(void *timer, void *edx, unsigned target), void *timer, unsigned target)
@@ -73,7 +77,10 @@ void RunTicksInParts(void(__fastcall *run)(void *timer, void *edx, unsigned targ
 		const double searchMs = PathSearchMs(), wholeMs = PathWholeMs();
 		PathTick();
 		const unsigned before = tick;
-		run(timer, nullptr, before + 1);
+		{
+			SimulationPrecision precision;
+			run(timer, nullptr, before + 1);
+		}
 		const double now = Ms();
 		g_times.ticks++;
 		g_times.worstTick = std::max(g_times.worstTick, now - last);

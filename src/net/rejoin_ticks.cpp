@@ -9,6 +9,7 @@
 #include "core/config.h"
 #include "core/log.h"
 #include "core/perfstats.h"
+#include "core/simprecision.h"
 #include "net/leagueclient.h"
 #include "net/netdrop.h"
 #include "net/nettune.h"
@@ -90,6 +91,7 @@ void PrepareTurnArrivals(char *t)
 
 void *__fastcall AdvanceTickInner(void *tp)
 {
+	SimulationPrecision precision;
 	char *t = static_cast<char *>(tp);
 	int traceTick;
 	if (Tracing(traceTick) && traceTick != g_trace.lastTick) {
