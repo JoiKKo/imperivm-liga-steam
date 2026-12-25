@@ -15,6 +15,7 @@
 #include "core/leaguestats.h"
 #include "core/leagueteam.h"
 #include "core/matchhistory.h"
+#include "net/leaguereturn.h"
 
 // Liga Steam uses Steam directly. Only non-Steam builds can use the optional HTTP client.
 // Those builds need an explicit [League] Url in imperivm-mod.ini. Plain HTTP is restricted to localhost.
@@ -110,8 +111,8 @@ bool LeagueMatchDropRules();
 bool LeagueMatchRankedTeam();
 // A player of a game under the drop rules left it on purpose: they are gone for good (in a 2v2 the AI keeps their army).
 void LeagueMatchPlayerQuit(int player);
-// The player of that index dropped less than 5 minutes ago (or the game does not know): their return is let in.
-bool LeagueTeamDropOpen(int player);
+// The original human and any final result survive a Steam room change.
+leaguereturn::Seat LeagueReturnSeat(int player);
 // The players of the 2v2 who dropped and still have time to come back, and the team's vote to surrender, for the notices over the game.
 struct LeagueTeamDrop {
 	std::string name;

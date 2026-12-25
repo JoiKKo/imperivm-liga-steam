@@ -9,6 +9,7 @@
 #include "game/autosave.h"
 #include "game/gamelayout.h"
 #include "game/roomseat.h"
+#include "hooks/gamestate.h"
 #include "core/config.h"
 #include "core/log.h"
 #include "mods/modvars.h"
@@ -63,6 +64,17 @@ namespace rejoin_impl {
 namespace {
 transportstart::StartupRejoin g_start;
 
+leaguereturn::Result LeagueStatus(uint64_t peer, int slot, const OnlineRoom &room, const char *game, const char *gate)
+{
+	if (!gate || !room.owner || !room.info.playing || !room.info.dropAi || RejoinDesyncReported())
+		return leaguereturn::Result::Ended;
+	const char *player = layout::PlayerAt(game, slot);
+	uint32_t droppedAt = 0;
+	const bool reserved = NetDropReservation(slot, droppedAt);
+	return leaguereturn::Check(LeagueReturnSeat(slot), room.id, peer, Field<int>(player, layout::kPlayerState) == layout::kStatePlaying,
+		(Field<uint8_t>(gate, 0x108) & (1u << slot)) != 0, reserved, droppedAt, Field<uint32_t>(game, layout::kGameClock));
+}
+
 void HostDeny(uint64_t peer, const std::string &why)
 {
 	LogI("rejoin", "rejecting %llu (%s)", static_cast<unsigned long long>(peer), why.c_str());
@@ -116,15 +128,16 @@ void HostOnRequest(uint64_t peer, int number)
 		if (TurnDuelExpired()) return HostDeny(peer, "The game has ended");
 	}
 #endif
+	const bool league = InOnlineGame() && GameLeagueDropAi();
 	bool retry = false;
 	if (g_session.role == kHost && peer == g_session.peer) {
 		if (g_session.phase == kHWaitJoin) {
-			if (!invite || SlotOfNumber(number) != g_session.slot) return;
+			if ((!invite && !league) || SlotOfNumber(number) != g_session.slot) return;
 			retry = true;
 		}
 		else {
 			// A delayed retry must not interrupt a save in progress.
-			if (invite) return;
+			if (invite || league) return;
 			LogI("rejoin", "%llu asks to join again (their game closed halfway); starting over",
 				static_cast<unsigned long long>(peer));
 			Unfreeze();
@@ -159,9 +172,10 @@ void HostOnRequest(uint64_t peer, int number)
 	const auto playerState = Field<int>(layout::PlayerAt(static_cast<const char *>(game), slot), layout::kPlayerState);
 	auto denyReturn = [&](telemetry::Denial reason, const char *why) {
 		telemetry::Rejected(reason, slot, playerState, gameClock);
+		uint32_t droppedAt = 0;
 		LogI("rejoin", "return denied: cause=%u seat=%d state=%d clock=%u mask=%02x AI=%d returnable=%d", static_cast<unsigned>(reason),
 			slot, playerState, gameClock, Field<uint8_t>(gate, 0x108),
-			Field<void *>(layout::PlayerAt(static_cast<const char *>(game), slot), layout::kPlayerAi) != nullptr, NetDropAiReturnable(slot));
+			Field<void *>(layout::PlayerAt(static_cast<const char *>(game), slot), layout::kPlayerAi) != nullptr, NetDropReservation(slot, droppedAt));
 		HostDeny(peer, why);
 	};
 	bool coordinated = false;
@@ -205,11 +219,19 @@ void HostOnRequest(uint64_t peer, int number)
 	if (playerState != layout::kStatePlaying) {
 		return denyReturn(telemetry::Denial::Inactive, "you are out of that game: you were defeated or surrendered");
 	}
-	// A ranked 2v2's player who dropped comes back to the army the AI plays for them, within their five minutes; the stop order takes the
-	// AI away on every computer (NetDropAiRelease).
-	if (!coordinated && slot < 16 && *reinterpret_cast<void **>(static_cast<char *>(game) + 0x12cc + slot * 800 + 0x88)) {
-		if (!NetDropAiReturnable(slot)) return denyReturn(telemetry::Denial::NotReturnable, "you left that game and your army is controlled by the AI");
-		if (!LeagueTeamDropOpen(slot)) return denyReturn(telemetry::Denial::Expired, "you were away for more than 5 minutes: the AI keeps your army");
+	if (!coordinated && league) {
+		using Result = leaguereturn::Result;
+		switch (LeagueStatus(peer, slot, room, static_cast<const char *>(game), gate)) {
+		case Result::Wait: return SteamRejoinSend(peer, kRjWait, "");
+		case Result::WrongSeat: return denyReturn(telemetry::Denial::Slot, "your spot in the game could not be found");
+		case Result::Ended: return HostDeny(peer, "The game has ended");
+		case Result::Inactive: return denyReturn(telemetry::Denial::Inactive, "you are out of that game: you were defeated or surrendered");
+		case Result::Quit: return denyReturn(telemetry::Denial::Quit, "you confirmed leaving this game and cannot rejoin");
+		case Result::Expired: return denyReturn(telemetry::Denial::Expired, "you were away for more than 5 minutes: the AI keeps your army");
+		case Result::Allow: break;
+		}
+	} else if (!coordinated && Field<void *>(layout::PlayerAt(static_cast<const char *>(game), slot), layout::kPlayerAi)) {
+		return denyReturn(telemetry::Denial::NotReturnable, "you left that game and your army is controlled by the AI");
 	}
 	if (connected & (1u << slot)) {
 		SteamRejoinSend(peer, kRjWait, "");
@@ -251,6 +273,7 @@ void HostOnRequest(uint64_t peer, int number)
 	LogD("rejoin", "slot %d, AI of player %p", slot, *reinterpret_cast<void **>(player + 0x88));
 	g_session.role = kHost;
 	g_session.coordinated = coordinated;
+	g_session.league = league;
 	g_session.phase = kHWaitJoin;
 	g_session.peer = peer;
 	g_session.slot = slot;
@@ -346,10 +369,17 @@ void HostTick()
 		Unfreeze();
 		return;
 	}
+	const auto room = SteamCurrentRoom();
+	if (g_session.league) {
+		const auto gate = Field<const char *>(Transport(), 0x50);
+		if (room.id != g_session.lobby || LeagueStatus(g_session.peer, g_session.slot, room,
+			static_cast<const char *>(Game()), gate) != leaguereturn::Result::Allow)
+			return HostCancel("The game has ended");
+	}
 	if (g_session.phase != kHWaitJoin) {
 		static DWORD goneSince = 0;
 		bool inRoom = false;
-		for (const OnlineMember &m : SteamCurrentRoom().members) inRoom = inRoom || m.id == g_session.peer;
+		for (const OnlineMember &m : room.members) inRoom = inRoom || m.id == g_session.peer;
 		if (inRoom) goneSince = 0;
 		else if (!goneSince) goneSince = GetTickCount();
 		else if (GetTickCount() - goneSince > 3000) {
@@ -358,9 +388,10 @@ void HostTick()
 		}
 	}
 	if (g_session.phase == kHWaitJoin) {
-		const auto room = SteamCurrentRoom();
 		for (const OnlineMember &m : room.members) {
 			if (m.id != g_session.peer || !m.number) continue;
+			if (g_session.league && (m.me || m.owner || SlotOfNumber(m.number) != g_session.slot))
+				return HostCancel("your spot in the game could not be found");
 			bool frozen = false;
 #if IMPERIVM_COORDINATED_TURNS
 			if (g_session.coordinated) {
@@ -398,7 +429,7 @@ void HostTick()
 		if (AutosavePending() || GetTickCount() - g_session.saveAskedAt < 300) return;
 		std::string save;
 		if (!ReadFileAll(DiskPath(g_session.savePath), save) || save.size() < 1024) return HostCancel("the save was not found");
-		if (g_session.coordinated || GetConfig().rejoinReload) {
+		if (leaguereturn::SharedReload(g_session.coordinated, g_session.league, GetConfig().rejoinReload)) {
 			std::string cams;
 			ReadFileAll(DiskPath(g_session.savePath) + ".cameras", cams);
 			ReloadBroadcast(save, cams, g_session.peerName, g_session.peer);

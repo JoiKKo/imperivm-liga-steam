@@ -3,6 +3,7 @@
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #include "hooks/gamestate.h"
 
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <utility>
@@ -17,6 +18,7 @@ namespace {
 // All three replay operations run on the game thread. The previous replay can still be alive while the new file is loading.
 std::string g_stagedPath;
 ReplayRules g_stagedRules;
+std::atomic<bool> g_leagueDropAi{false};
 std::optional<ReplayRules> g_replayRules, g_previousRules;
 void *g_previousSettings = nullptr;
 
@@ -39,6 +41,7 @@ ReplayRules ReadReplayRules(const char *path)
 	rules.shortQueue = side.GetBool("shortOrderQueue");
 	rules.caves = RecordedCaveRules(side.GetInt("caveRules"), rules.shortQueue);
 	rules.online = side.GetBool("online");
+	rules.leagueDropAi = rules.online && side.GetBool("leagueDropAi");
 	const Json *attach = side.Get("freeUnitAttachment");
 	if (rules.online && attach && attach->type == Json::Bool) rules.freeAttach = attach->b;
 	return rules;
@@ -57,6 +60,17 @@ ReplayRules GameReplayRules()
 	if (!reinterpret_cast<int(__cdecl *)()>(addr::kIsDemoPlayback)()) return {};
 	const bool previous = g_previousSettings && g_previousSettings == *reinterpret_cast<void **>(addr::kGameSettings);
 	return (previous ? g_previousRules : g_replayRules).value_or(ReplayRules());
+}
+
+void GameSetLeagueDropAi(bool enabled)
+{
+	g_leagueDropAi = enabled;
+}
+
+bool GameLeagueDropAi()
+{
+	if (reinterpret_cast<int(__cdecl *)()>(addr::kIsDemoPlayback)()) return GameReplayRules().leagueDropAi;
+	return g_leagueDropAi && *reinterpret_cast<void **>(addr::kTransport) != nullptr;
 }
 
 CaveRules GameCaveRules()

@@ -22,6 +22,7 @@
 #include "game/gamemodes.h"
 #include "hooks/gamefiles.h"
 #include "hooks/gamestate.h"
+#include "hooks/leagueai.h"
 #include "hooks/tweaks.h"
 #include "mods/mods.h"
 #include "mods/lang.h"
@@ -1373,10 +1374,12 @@ void __fastcall HookBuildSettings(void *dlg, void *edx, void *settings)
 
 typedef long(__fastcall *EnvGetInt_t)(void *env, void *edx, const char *key);
 EnvGetInt_t g_origEnvGetInt = nullptr;
+bool g_dropGuardReady = false;
 
 long __fastcall HookEnvGetInt(void *env, void *edx, const char *key)
 {
 	if (key) {
+		if (key[0] == '/' && leagueai::EditorKey(key) && GameLeagueDropAi()) return 1;
 		// The stock script's IsMultiplayer() tests for remote peers, which can disappear mid-match.
 		const bool stockLock = strcmp(key, "IR_RoomAttachmentLocked") == 0;
 		const bool lock = stockLock || strcmp(key, "GM_LockedAttachment") == 0 || strcmp(key, "modo") == 0;
@@ -1822,9 +1825,13 @@ std::vector<GameRoomChatLine> GameRoomChat(uint32_t &serial)
 	return g_chatLines;
 }
 
+bool GameRoomDropGuardReady() { return g_dropGuardReady; }
+
 void GameRoomInstall(bool knownExe)
 {
 	if (!knownExe) return;
+	g_dropGuardReady = HookFunction(addr::kEnvGetInt, &HookEnvGetInt, &g_origEnvGetInt);
+	if (!g_dropGuardReady) LogE("room", "script rules unavailable: league substitute AI cannot be protected");
 	g_trackGuestSessions = HookFunction(addr::kNetUiCallback, &HookNetUiCallback, &g_origNetUiCallback);
 	if (!g_trackGuestSessions) {
 		LogW("room", "ready requests disabled: cannot track room connections");
@@ -1840,7 +1847,6 @@ void GameRoomInstall(bool knownExe)
 		HookFunction(addr::kApplyToGame, &HookApplyToGame, &g_origApplyToGame) &&
 		HookFunction(addr::kAskYesNo, &HookAskYesNo, &g_origAskYesNo) &&
 		HookFunction(addr::kBuildSettings, &HookBuildSettings, &g_origBuildSettings) &&
-		HookFunction(addr::kEnvGetInt, &HookEnvGetInt, &g_origEnvGetInt) &&
 		HookFunction(addr::kDiplomacyExecute, &HookDiplomacyExecute, &g_origDiplomacyExecute) &&
 		HookFunction(addr::kDiplomacyApply, &HookDiplomacyApply, &g_origDiplomacyApply) &&
 		HookFunction(addr::kCreateSettings, &HookCreateSettings, &g_origCreateSettings) &&

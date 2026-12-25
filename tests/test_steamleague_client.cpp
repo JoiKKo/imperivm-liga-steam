@@ -249,6 +249,30 @@ void ExpiredAfterRestart(bool pairs, bool abrupt, int64_t elapsed)
 
 void CheckRecovery()
 {
+	for (bool pairs : {false, true}) {
+		Fresh(pairs);
+		auto resumed = Play(380);
+		Drop(resumed);
+		CHECK(Restart(32000).matchId == 380);
+		for (int retry = 0; retry < 11; ++retry) {
+			RankedGameStarted(380, kRoom + 1);
+			CHECK(Frame().matchId == 380 && uploads == 0);
+		}
+		RankedGameStarted(380, kRoom);
+		CHECK(Frame().phase == LeagueRankedPhase::Playing && uploads == 0);
+		tick += 301000;
+		Frame();
+		CHECK(uploads == 0);
+		RankedGameReported(resumed, OwnId(), {}, false);
+		RankedGameReported(resumed, OwnId(), {}, false);
+		CHECK(uploads == 1 && uploaded.wins == 1 && !uploaded.losses);
+	}
+	Fresh(false);
+	Drop(Play(381));
+	RankedGameStarted(381, kRoom + 1);
+	tick += 301000;
+	Frame();
+	CHECK(uploads == 1 && uploaded.lastMatch == 381 && uploaded.losses == 1);
 	for (bool expires : {false, true}) {
 		Fresh(false);
 		Drop(Play(39));

@@ -745,6 +745,7 @@ const char *const kFlowNames[] = {"waiting for data", "catching up", "live"};
 
 struct Viewer {
 	Phase phase = kIdle;
+	bool leagueDropAi = false;
 	uint64_t host = 0;
 	std::string hostName;
 	DWORD helloAt = 0, loadAt = 0, lastHostMsg = 0;
@@ -979,7 +980,7 @@ void ViewerFail(const std::string &why)
 // Those of the host's match. It only takes viewers of its own version (HostHello), so its units keep their route as this version's do.
 ReplayRules BroadcastRules()
 {
-	return {g_v.header.freeAttachment, true, true, CaveRules::Direct, true};
+	return {g_v.header.freeAttachment, true, true, CaveRules::Direct, true, g_v.leagueDropAi};
 }
 
 void RequestReplayLoad(const std::string &vfs, const ReplayRules &rules)
@@ -1284,6 +1285,7 @@ void ViewerTick(std::deque<Msg> &msgs)
 				}
 				if (g_v.host) {
 					g_v.room = room.id;
+					g_v.leagueDropAi = room.info.dropAi;
 					g_v.phase = kHello;
 					g_v.helloAt = 0;
 					g_watching = true;

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 THIONG
 // Part of Imperivm Liga Steam. GPL-3.0-or-later license with an exception for Steamworks: see LICENSE and ADDITIONAL-PERMISSION.md.
 #pragma once
+#include <cstdint>
+
 void InstallNetDrop(bool knownExe);
 
 void NetDropReset();
@@ -18,11 +20,9 @@ void NetDropLastPlayerVictory(void *expectedGame, unsigned local);
 bool NetDropCanWinTeam(void *expectedGame, unsigned winner);
 bool NetDropTeamVictory(void *expectedGame, unsigned winner);
 
-// In a ranked 2v2 the AI plays for a player who drops, until they come back (a normal game keeps their place empty instead): whether
-// that player's army has such an AI (for the host, who lets them in), and, on every computer on the same tick (the rejoin's stop order),
-// taking the AI of a ranked 2v2's player away, by the game's state alone.
-bool NetDropAiReturnable(int player);
-void NetDropAiRelease(int player);
+// The split tick is kept through cancelled transfers and released after loading.
+bool NetDropReservation(int player, uint32_t &clock);
+void NetDropReturned(int player);
 
 // Under the drop rules, `player` (0-7) left the game for good by the game's own state at this tick: still in it for the game, they quit, or
 // they dropped 5 minutes of the game's clock ago and did not come back.

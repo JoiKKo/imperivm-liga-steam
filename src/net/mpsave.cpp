@@ -320,6 +320,7 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 		LogW("match", "online game: could not open the saved game \"%s\"; starting normally", path.c_str());
 		const int r0 = g_origStartNetwork(game, edx, arg);
 		if (RejoinPendingLoad()) RejoinAfterLoad(game, false);
+		else RejoinReloadRestored(false);
 		return r0;
 	}
 	const int local = *reinterpret_cast<int *>(gs + 0xd74);
@@ -339,6 +340,7 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 	if (!ok) {
 		LogW("match", "online game: error restoring \"%s\" (another scenario or a damaged file?)", path.c_str());
 		if (RejoinPendingLoad()) RejoinAfterLoad(game, false);
+		else RejoinReloadRestored(false);
 		return r;
 	}
 	reinterpret_cast<ThisInt_t>(addr::kSetCurrentPlayer)(game, nullptr, local);
@@ -371,9 +373,9 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 			}
 		}
 	}
-	// A coordinated reload can restore the AI that took over on quit. Only the
+	// A shared reload can restore the AI that took over on a drop. Only the
 	// returning seat changes hands, even if other absent seats retain addresses.
-	const int returning = RejoinCoordinatedReturnSlot();
+	const int returning = RejoinReloadReturnSlot();
 	if (!rejoining || returning >= 0) {
 		for (int i = 0; i < 8; i++) {
 			if (rejoining && i != returning) continue;
@@ -419,6 +421,7 @@ int __fastcall HookStartNetwork(void *game, void *edx, int arg)
 	}
 	LogI("match", "online game: loaded \"%s\" (local player %d)", path.c_str(), local);
 	if (RejoinPendingLoad()) RejoinAfterLoad(game, true);
+	else if (rejoining) RejoinReloadRestored(true);
 	return r;
 }
 typedef void(__fastcall *DrawScores_t)(void *self, void *edx, void *a, void *b);

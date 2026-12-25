@@ -107,6 +107,7 @@ struct GameRoomSnapshot {
 };
 
 void GameRoomInstall(bool knownExe);
+bool GameRoomDropGuardReady();
 void GameRoomTick();
 GameRoomSnapshot GameRoomGet();
 bool GameRoomActive();

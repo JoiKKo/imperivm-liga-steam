@@ -28,7 +28,12 @@ struct ReplayRules {
 	bool shortQueue = false;
 	CaveRules caves = CaveRules::ArmyFirst;
 	bool online = false;
+	bool leagueDropAi = false;
 };
+
+// Taken once from the room when its network starts, or from the replay being loaded.
+void GameSetLeagueDropAi(bool enabled);
+bool GameLeagueDropAi();
 // Those of the replay being played; none of its own when there is no replay.
 ReplayRules GameReplayRules();
 // Those of the replay the mod is about to ask for at this path, instead of what is written next to it.

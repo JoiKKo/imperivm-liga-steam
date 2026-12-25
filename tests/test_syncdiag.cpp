@@ -121,6 +121,9 @@ void TheSignatureNamesWhatDiffers()
 	CHECK_EQ(a, std::string("nt=120.500.70.50,pf=1,ai=1,it=0,cf=5,rj=2,nd=1"));
 	CHECK_EQ(SimSignatureDiff(a, a), std::string());
 	SimInputs other = in;
+	other.dropGuard = true;
+	CHECK_EQ(SimSignatureDiff(a, SimSignatureText(other)), std::string("drop patches 1 vs 3"));
+	other = in;
 	other.newPf = 0;
 	other.crashFixSites = 0;
 	CHECK_EQ(SimSignatureDiff(a, SimSignatureText(other)), std::string("Config.ini NewPF 1 vs 0; crash protection 5 vs 0"));
