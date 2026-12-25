@@ -95,6 +95,8 @@ void NoteDepartures()
 	g_departed.store(absent);
 	const unsigned voluntary = delta & g.session.Abandoned();
 	const unsigned excluded = delta & g.session.Excluded() & ~voluntary;
+	if (g.room.local == g.session.Coordinator() && (excluded & ~g.session.Desynced()))
+		telemetry::LatePeer(g.tick, g.original.generation);
 	if (excluded) LogI("net", "coordinated turns V1.4R: exclusion at tick %u, removed mask %u, mask %u, seat %u",
 		g.tick, excluded, g.session.Mask(), g.room.local);
 	if (g.session.Removed()) return;

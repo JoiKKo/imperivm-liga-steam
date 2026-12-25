@@ -54,7 +54,7 @@ const RowSpec kMenuRows[] = {
 	{0x1001, "Load game", false, false},
 	{0x1002, "Save game", false, false},
 	{0x1003, "Options", false, false},
-	{0x1004, "Restart", false, true},
+	{kGameRestart, "Restart", false, true},
 	{0x1005, "Surrender", false, false},
 	{kEndQuit, "Quit", false, false},
 };
@@ -65,7 +65,7 @@ const RowSpec kEndRows[] = {
 	{0x1001, "Load game", false, false},
 	{0x1002, "Save game", false, false},
 	{0x1003, "Options", false, false},
-	{0x1004, "Restart", false, true},
+	{kGameRestart, "Restart", false, true},
 	{kEndQuit, "Quit", false, false},
 	{kEndQuitReplay, "Quit", false, false},
 };
@@ -101,6 +101,7 @@ std::vector<Row> ReadRows(void *dlg, const RowSpec (&specs)[N], bool onlyVisible
 {
 	std::vector<Row> rows;
 	for (const RowSpec &spec : specs) {
+		if (spec.id == kGameRestart && GameRestartBlocked()) continue;
 		const NativeButtonState state = NativeButton(dlg, spec.id);
 		if (!state.exists || (onlyVisible && !state.visible)) continue;
 		Row row;
@@ -573,6 +574,7 @@ bool GameMenuUiHandleMessage(UINT msg, WPARAM wp, LPARAM lp)
 		consumed = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
 		break;
 	}
+	if ((screen == kScreenMenu || screen == kScreenEnd) && clickId == kGameRestart && GameRestartBlocked()) return true;
 	// The game's dialog can close itself and call back into the mod: no lock here.
 	if (screen == kScreenEnd && clickId) {
 		if (dlg != EndMenuVisible()) return consumed;

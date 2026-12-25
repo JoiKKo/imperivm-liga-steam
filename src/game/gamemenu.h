@@ -6,6 +6,23 @@
 
 void InstallGameMenuHooks(bool knownExe);
 
+inline constexpr int kGameRestart = 0x1004;
+
+constexpr bool BlockMatchRestart(bool multiplayer, bool demo, bool remotePeers, bool severalHumans)
+{
+	// A local skirmish uses the multiplayer class too.
+	return multiplayer && !demo && (remotePeers || severalHumans);
+}
+
+inline bool GameMenuConfirmedRestart(const int *message, int pendingAction)
+{
+	return message && message[0x10 / 4] == 0x02dfbdfd && message[0x14 / 4] == 0 && pendingAction == 1;
+}
+
+bool GameRestartBlocked();
+void HideMatchRestart(void *dlg);
+bool FilterMatchRestart(int *message, int pendingAction);
+
 // CVXUIGameMenu only calls RequestQuitToMenu on a positive answer to
 // action 3. Other prompts, including Surrender, use the same result message.
 inline bool GameMenuConfirmedQuit(const int *message, int pendingAction)

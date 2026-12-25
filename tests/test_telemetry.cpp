@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include "check.h"
 #include "core/json.h"
+#include "core/playmetrics.h"
 #include "core/telemetry.h"
 
 #include <chrono>
@@ -15,6 +16,7 @@ int main()
 	Report out;
 	char tag[33] = {};
 	CHECK(!enabled);
+	CHECK(RecordingRef(400, 280, 100000, 1, 2).empty());
 	Countdown(1, true, tag);
 	CHECK(!*tag);
 	Begin(Mode::Ranked, Role::Host);
@@ -38,7 +40,60 @@ int main()
 	End(StartFailed);
 	CHECK(TakeForTest(out));
 	CHECK_EQ(std::strcmp(tag, out.attempt), 0);
-	CHECK_EQ(out.gap, 9100u);
+	CHECK_EQ(out.gap, 0u);
+	CHECK_EQ(out.fps, 0u);
+	CHECK_EQ(out.ping, 25u);
+	PacketSilence silence;
+	CHECK_EQ(silence.Observe(400000, 345900), 0u);
+	CHECK_EQ(silence.Observe(400100, 0), 0u);
+	CHECK_EQ(silence.Observe(403100, 3000), 3000u);
+	CHECK(silence.silent);
+	CHECK_EQ(silence.Observe(404100, 4000), 0u);
+	CHECK_EQ(silence.Observe(409200, 0), 9100u);
+	CHECK(!silence.silent);
+	CHECK_EQ(silence.Observe(414200, 5000), 5000u);
+	silence = {};
+	CHECK_EQ(silence.Observe(1014200, 12), 0u);
+	FrameSample sample;
+	CHECK_EQ(sample.Present(0, 1), 0u);
+	CHECK_EQ(sample.Present(600000, 0), 0u);
+	CHECK_EQ(sample.Present(601000, 2), 0u);
+	CHECK_EQ(sample.Present(601900, 0), 0u);
+	CHECK_EQ(sample.Present(602000, 2), 0u);
+	CHECK_EQ(sample.Present(602999, 3), 0u);
+	for (unsigned n = 1; n < 50; ++n) CHECK_EQ(sample.Present(602999 + n * 20, 3), 0u);
+	CHECK_EQ(sample.Present(603999, 3), 50u);
+	CHECK_EQ(sample.Present(604999, 3), 1u);
+	CHECK_EQ(sample.Present(0xfffffff0, 4), 0u);
+	CHECK_EQ(sample.Present(984, 4), 1u);
+	CHECK_EQ(sample.Present(1984, 4, false), 0u);
+	CHECK_EQ(sample.Present(2984, 4), 1u);
+	Begin(Mode::Casual, Role::Guest);
+	Timing(0, 9100, 8, 50);
+	LatePeer(12082, 2);
+	End();
+	CHECK(TakeForTest(out));
+	CHECK(out.flags == Lag && out.tick == 12082 && out.generation == 2);
+	CHECK(out.gap == 9100 && out.fps == 50);
+	for (auto name : {"WINMM.dll+18", "WinMM.DLL+00000018", "winmm.dll+18"}) {
+		Begin(Mode::Casual, Role::Host);
+		Crash(0xc0000005, name);
+		End();
+		CHECK(TakeForTest(out));
+		CHECK(out.module == 2 && out.offset == 24);
+	}
+	Begin(Mode::Casual, Role::Host);
+	Crash(0xc0000005, "GbR.EXE+FfAa");
+	End();
+	CHECK(TakeForTest(out));
+	CHECK(out.module == 1 && out.offset == 0xffaa);
+	for (const char *name : {"WINMM.DLL+0x1", "winmm.dll+100000000", "gbr.exe+1x", "gbr.exe+", "X.dll+55", "C:/winmm.dll+11", "", static_cast<const char *>(nullptr)}) {
+		Begin(Mode::Casual, Role::Host);
+		Crash(0xc0000005, name);
+		End();
+		CHECK(TakeForTest(out));
+		CHECK(!out.module && !out.offset);
+	}
 	CHECK(!(out.flags & Desync));
 	// Reproduce a ranked guest losing the game window and the host rejecting eleven retries.
 	const char *match = "94c85c346696405ebc9e732ccc4e307e";
@@ -91,6 +146,16 @@ int main()
 		CHECK(TakeForTest(out));
 		CHECK_EQ(out.flags, static_cast<unsigned>(event));
 	}
+	const auto recording = RecordingRef(400, 280, 100000, 1, 2);
+	CHECK(ValidKey(recording.c_str(), 32));
+	CHECK(recording == RecordingRef(400, 280, 100000, 1, 2));
+	CHECK(recording != RecordingRef(400, 280, 100000, 1, 3));
+	Begin(Mode::Recording, Role::Viewer, 0, 0, "", recording.c_str());
+	ReplayError(280, 3, false);
+	ReplayError(840, 67, false);
+	End();
+	CHECK(TakeForTest(out));
+	CHECK(out.attempt == recording && out.tick == 280 && out.difference == 3 && out.flags == Replay);
 	Begin(Mode::Live, Role::Viewer);
 	Departure(QuitConfirmed);
 	Departure(NetworkLost);
@@ -109,7 +174,9 @@ int main()
 		history.push_back(state);
 	}
 	Begin(Mode::Ranked, Role::Guest);
+	LatePeer(8010, 1);
 	Failure(8069, 2, history, false);
+	LatePeer(8071, 3);
 	Failure(8070, 3, history, false);
 	Crash(0xc0000005, "winmm.dll+ab3");
 	End();

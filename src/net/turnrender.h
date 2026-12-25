@@ -14,6 +14,10 @@ struct LocalWindow {
 	unsigned RecoveryAdvance(unsigned queued, bool paused) const
 	{
 		if (!queued || paused || sampled != from || until <= from || delay > kStepMs || until - from != kStepMs + delay) return 0;
+		// Keep light jitter at 2x. With seconds of frames already received,
+		// shorten only the local wait, never the simulation step or input delay.
+		if (queued >= kWindow / 2) return kStepMs * 3 / 4;
+		if (queued >= kWindow / 8) return kStepMs * 2 / 3;
 		return kStepMs / 2;
 	}
 };

@@ -396,7 +396,6 @@ void UpdateRoom()
 			m.route = m.me ? "you" : RouteInfo(m.id);
 			if (!m.me) {
 				LogRouteChange(m.id, m.name, m.route);
-				LogSilence(m.id, m.name, room.info.playing);
 			}
 			if (m.me) myK = m.number;
 			else if (m.number) peers.push_back({m.id, m.number});
@@ -406,6 +405,7 @@ void UpdateRoom()
 		SyncTurnMode(room);
 #endif
 	}
+	LogSilence(room);
 	{
 		std::vector<NetPeerStat> stats;
 		for (const OnlineMember &m : room.members) {

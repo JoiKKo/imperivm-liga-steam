@@ -28,6 +28,13 @@ int main()
 	CHECK_EQ(ReplayTarget(71201, 71202, 0, 71201), 71201u);
 	CHECK_EQ(ReplayTarget(71201, 49193, 8, 0), 71201u);
 	CHECK_EQ(ReplayTarget(0, 0x40000000u, 8, 0), UINT32_MAX);
+	for (unsigned mask = 0; mask < 256; ++mask) {
+		SpectatorPositionWarning first;
+		first.Observe((mask & 1u) != 0);
+		CHECK_EQ(first.Take(false, ReplayInitialMismatch(0, mask)), (mask & 3u) == 3u);
+		CHECK(!ReplayInitialMismatch(1, mask));
+		CHECK(!first.Take(false));
+	}
 	SpectatorPositionWarning warning;
 	warning.Observe(true);
 	warning.Observe(true);

@@ -70,14 +70,19 @@ inline uint32_t ReplayTarget(uint32_t current, uint32_t target, uint32_t speed, 
 
 // Keep logging every mismatch. Warn the viewer once, after a persistent
 // position mismatch, when the catch-up screen has gone away.
+inline bool ReplayInitialMismatch(unsigned bucket, unsigned mask)
+{
+	return bucket == 0 && (mask & 3u) == 3u;
+}
+
 struct SpectatorPositionWarning {
 	unsigned consecutive = 0;
 	bool shown = false;
 
 	void Observe(bool different) { consecutive = different ? consecutive + 1 : 0; }
-	bool Take(bool covered)
+	bool Take(bool covered, bool initialMismatch = false)
 	{
-		if (shown || covered || consecutive < 3) return false;
+		if (shown || covered || (!initialMismatch && consecutive < 3)) return false;
 		shown = true;
 		return true;
 	}

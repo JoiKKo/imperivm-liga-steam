@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "core/buildid.h"
+#include "core/sha256.h"
 #include "core/telemetry.h"
 #include "core/telemetry_target.h"
 #include "core/version_info.h"
@@ -540,13 +541,27 @@ void Signal(unsigned flag) noexcept
 	});
 }
 
+void LatePeer(unsigned tick, unsigned generation) noexcept
+{
+	Observe([&] {
+		if (!g.open || g.active.mode == Mode::Lobby || g.active.role == Role::Viewer) return;
+		if (!(g.active.flags & (Lag | Desync | Isolated))) {
+			g.active.tick = tick;
+			g.active.generation = generation;
+		}
+		g.active.flags |= Lag;
+		++g_checkpoint;
+	});
+}
+
 void Timing(unsigned load, unsigned gap, unsigned ping, unsigned fps) noexcept
 {
 	Observe([&] {
 		if (!g.open) return;
 		g.active.load = std::max(g.active.load, load);
-		g.active.gap = std::max(g.active.gap, gap);
 		g.active.ping = std::max(g.active.ping, ping);
+		if (g.active.mode == Mode::Lobby) return;
+		g.active.gap = std::max(g.active.gap, gap);
 		if (fps && (!g.active.fps || fps < g.active.fps)) g.active.fps = fps;
 	});
 }
@@ -559,6 +574,24 @@ void Failure(unsigned tick, unsigned generation, const std::vector<SyncSnapshot>
 		g.active.flags |= isolated ? Isolated : Desync;
 		++g_checkpoint;
 	});
+}
+
+// Link retries during this process without transmitting a filename or
+// retaining a cross-installation identifier for a recording.
+std::string RecordingRef(unsigned count, unsigned first, unsigned last, unsigned slots, unsigned threads)
+{
+	if (!enabled.load()) return {};
+	static const std::string nonce = [] {
+		char id[33] = {};
+		return RandomId(id) ? std::string(id) : std::string();
+	}();
+	if (nonce.empty()) return {};
+	const unsigned identity[] = {count, first, last, slots, threads};
+	Sha256 sha;
+	sha.Add(nonce);
+	sha.Add(identity, sizeof(identity));
+	const auto key = sha.Hex().substr(0, 32);
+	return key == std::string(32, '0') ? "" : key;
 }
 
 void ReplayError(unsigned tick, unsigned mask, bool live) noexcept
@@ -576,12 +609,36 @@ void ReplayError(unsigned tick, unsigned mask, bool live) noexcept
 	});
 }
 
+// DescribeAddress emits a basename and an unsigned hexadecimal RVA. Do not
+// retain arbitrary module names or perform any allocations in the handler.
+static bool ModuleOffset(const char *text, const char *prefix, unsigned &offset) noexcept
+{
+	if (!text) return false;
+	while (*prefix) {
+		char c = *text++;
+		if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+		if (c != *prefix++) return false;
+	}
+	unsigned value = 0;
+	if (!*text) return false;
+	for (unsigned n = 0; *text; ++n) {
+		if (n == 8) return false;
+		const char c = *text++;
+		if (c >= '0' && c <= '9') value = value * 16 + c - '0';
+		else if (c >= 'a' && c <= 'f') value = value * 16 + c - 'a' + 10;
+		else if (c >= 'A' && c <= 'F') value = value * 16 + c - 'A' + 10;
+		else return false;
+	}
+	offset = value;
+	return true;
+}
+
 void Crash(unsigned code, const char *where) noexcept
 {
 	if (!enabled.load()) return;
 	unsigned offset = 0, module = 0;
-	if (sscanf_s(where, "gbr.exe+%x", &offset) == 1) module = 1;
-	else if (sscanf_s(where, "winmm.dll+%x", &offset) == 1) module = 2;
+	if (ModuleOffset(where, "gbr.exe+", offset)) module = 1;
+	else if (ModuleOffset(where, "winmm.dll+", offset)) module = 2;
 	g_code = code;
 	g_module = module;
 	g_offset = module ? offset : 0;

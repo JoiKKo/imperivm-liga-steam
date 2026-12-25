@@ -164,8 +164,16 @@ async function run(){
     const r=receipt()
     await query("insert into liga_private.events values ($1,now(),$2)",[r.id,JSON.stringify(r)])
   }
+  await query('update liga_private.quota set hits=0')
+  await send(detailed({flags:32,tick:12082,role:2,generation:1}))
+  const replay=detailed({flags:256,tick:280,difference:3,role:3,mode:7,started:0,seat:0})
+  for(let i=0;i<3;i++)await send({...replay,id:token().slice(0,32)})
   d=await dashboard()
+  const retry=d.cases.find(c=>c.mode===7 && c.tick===280)
+  assert.equal(retry.observations,3)
+  assert.equal(retry.difference,3)
+  assert.equal(d.cases.find(c=>c.flags===32).reports[0].tick,12082)
   if(process.argv[2]) await writeFile(process.argv[2],JSON.stringify(d))
-  console.log('PASS PostgreSQL + handler / RLS, roles, private dashboard, 11 invalid bodies, retries, quotas, purge, 8069, replay, startup, alerts. Synthetic events:',records.length+24)
+  console.log('PASS PostgreSQL + handler / RLS, roles, private dashboard, 11 invalid bodies, retries, quotas, purge, 8069, replay, startup, alerts. Synthetic events:',records.length+28)
 }
 try { await run() } catch(e) {handle(e)} finally {await db.close()}

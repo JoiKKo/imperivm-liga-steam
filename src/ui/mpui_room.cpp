@@ -672,7 +672,9 @@ UserQuitState g_userQuit;
 
 unsigned __fastcall HookGameMenuMsg(void *dlg, void *edx, int *msg)
 {
-	const bool confirmed = GameMenuConfirmedQuit(msg, *reinterpret_cast<const int *>(addr::kGameMenuPendingAction));
+	const int pending = *reinterpret_cast<const int *>(addr::kGameMenuPendingAction);
+	if (FilterMatchRestart(msg, pending)) return 0;
+	const bool confirmed = GameMenuConfirmedQuit(msg, pending);
 	if (confirmed) telemetry::Departure(telemetry::QuitConfirmed);
 #if IMPERIVM_COORDINATED_TURNS
 	// With the native gate empty the game can return straight to the
