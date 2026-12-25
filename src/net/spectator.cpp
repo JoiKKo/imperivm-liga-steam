@@ -55,7 +55,6 @@
 namespace {
 const unsigned kMagic = 0x76787367;
 
-const size_t kBucketSize = 0xf8;
 const size_t kBucketHashes = 0xc8;
 const int kBucketHashCount = 8;
 const size_t kBucketTick = 0xf0;
@@ -102,11 +101,16 @@ void QuitToMenu()
 
 size_t BucketCount(uint8_t *game)
 {
-	uint8_t *b = At<uint8_t *>(game, kBucketsBegin), *e = At<uint8_t *>(game, kBucketsEnd);
-	return b ? static_cast<size_t>(e - b) / kBucketSize : 0;
+	return game ? SpectatorBucketCount(At<uintptr_t>(game, kBucketsBegin), At<uintptr_t>(game, kBucketsEnd)) : 0;
 }
 
-uint32_t BucketTickAt(uint8_t *game, size_t i) { return At<uint32_t>(At<uint8_t *>(game, kBucketsBegin) + i * kBucketSize, kBucketTick); }
+uint32_t BucketTickAt(uint8_t *game, size_t i)
+{
+	if (!game) return 0;
+	const uintptr_t begin = At<uintptr_t>(game, kBucketsBegin);
+	if (i >= SpectatorBucketCount(begin, At<uintptr_t>(game, kBucketsEnd))) return 0;
+	return At<uint32_t>(reinterpret_cast<uint8_t *>(begin) + i * kBucketSize, kBucketTick);
+}
 
 std::string GameDir()
 {

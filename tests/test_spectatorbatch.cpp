@@ -11,6 +11,12 @@ static std::string Word(uint32_t n)
 
 int main()
 {
+	CHECK_EQ(SpectatorBucketCount(0, kBucketSize), 0u);
+	CHECK_EQ(SpectatorBucketCount(512, 0), 0u);
+	CHECK_EQ(SpectatorBucketCount(512, 512 - kBucketSize), 0u);
+	CHECK_EQ(SpectatorBucketCount(512, 512 + kBucketSize - 1), 0u);
+	CHECK_EQ(SpectatorBucketCount(512, 512 + 2 * kBucketSize), 2u);
+
 	std::string bytes = "previous record";
 	unsigned writeCalls = 0;
 	CHECK_EQ(CaptureSpectatorPrefix(0, bytes, [&](size_t, std::string &) { ++writeCalls; return true; }), 0u);

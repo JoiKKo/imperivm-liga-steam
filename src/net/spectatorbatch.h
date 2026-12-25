@@ -24,6 +24,13 @@ struct SpectatorBatch {
 
 constexpr size_t kSpectatorTickBytes = 192 * 1024;
 constexpr size_t kSpectatorSnapshotBytes = 64 * 1024 * 1024;
+constexpr size_t kBucketSize = 0xf8;
+
+inline size_t SpectatorBucketCount(uintptr_t begin, uintptr_t end)
+{
+	if (!begin || end <= begin || (end - begin) % kBucketSize) return 0;
+	return (end - begin) / kBucketSize;
+}
 
 // Keep complete buckets together. If a batch is too large, serialize a shorter
 // prefix and leave the remaining orders for the next capture.
