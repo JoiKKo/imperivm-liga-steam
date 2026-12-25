@@ -7,11 +7,27 @@ const bounds = {
   difference: 255, code: undefined, module: 2, offset: undefined
 }
 
+const detailBounds = {...bounds, flags:262143, seat:8, started:4102444800000, refusal:6, target:8, state:3, retries:255, clock:undefined}
 export function accepts(e) {
-  if (!e || e.schema !== 1 || !hex(e.id,32) || !hex(e.attempt,32) || !hex(e.build,12) ||
+  if (!e || ![1,2].includes(e.schema) || !hex(e.id,32) || !hex(e.attempt,32) || !hex(e.build,12) ||
       typeof e.version !== 'string' || !/^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/.test(e.version) ||
-      Object.keys(e).length !== Object.keys(bounds).length + 6) return false
-  for (const [k, max] of Object.entries(bounds)) if (!uint(e[k], max)) return false
+      Object.keys(e).length !== Object.keys(bounds).length + (e.schema === 2 ? 14 : 6)) return false
+  for (const [k, max] of Object.entries(e.schema === 2 ? detailBounds : bounds)) {
+    if (!Object.hasOwn(e,k) || !uint(e[k], max)) return false
+  }
+  if (e.schema === 2) {
+    if (typeof e.player !== 'string' || new TextEncoder().encode(e.player).length>96 ||
+        /[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(e.player)) return false
+    if ((e.player && !e.seat) || (e.seat && (![1,2].includes(e.role) || !e.started || e.mode<1 || e.mode>5))) return false
+    if (e.started && e.started<946684800000) return false
+    if ((e.flags&253952) && ![1,2].includes(e.role)) return false
+    if (e.flags&32768) {
+      if(!e.refusal || !e.retries) return false
+      // A returning guest can report a single reply but cannot attest to the host's clock or seat state.
+      if(e.role!==1 && !(e.role===2 && e.mode===2 && e.flags===32768 && e.retries===1 &&
+          !e.started && !e.seat && !e.target && !e.state && !e.clock)) return false
+    } else if(e.refusal || e.retries || e.target || e.state || e.clock) return false
+  }
   if (!Array.isArray(e.trail) || e.trail.length > 64 || (e.trail.length && !(e.flags & 24))) return false
   if (e.module === 0 && e.offset !== 0) return false
   let last = -1

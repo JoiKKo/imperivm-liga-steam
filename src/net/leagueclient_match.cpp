@@ -20,6 +20,7 @@
 #include "addr/state.h"
 #include "addr/world.h"
 #include "core/buildid.h"
+#include "core/config.h"
 #include "core/guard.h"
 #include "core/json.h"
 #include "core/league.h"
@@ -419,9 +420,16 @@ void LogSessionStart(Match &m, const OnlineRoom &room, int local)
 	}
 	const char *mode = m.ranked ? "ranked" : m.dropRules ? "tournament" : IsWar(m) ? "war" : !room.info.saveName.empty() ? "saved" : "normal";
 	const auto build = BuildShortId(BuildSha256());
+	const char *display = "";
+	if (telemetry::shareName.load()) {
+		for (const auto &member : room.members) {
+			if (member.me && telemetry::NameAllowed(GetConfig().telemetryNameScope, member.id)) display = member.name.c_str();
+		}
+	}
+	const auto fallback = telemetry::MatchRef(room.id, id, m.rankedId);
 	telemetry::Begin(m.ranked ? telemetry::Mode::Ranked : m.dropRules ? telemetry::Mode::Tournament :
 		IsWar(m) ? telemetry::Mode::War : !room.info.saveName.empty() ? telemetry::Mode::Saved : telemetry::Mode::Casual,
-		host == local ? telemetry::Role::Host : telemetry::Role::Guest);
+		host == local ? telemetry::Role::Host : telemetry::Role::Guest, id, local + 1, display, fallback.c_str());
 	LogI("match", "session start id=%lld local=%d host=%d mode=%s turns=%d version=%s build=%s", id, local, host, mode,
 		room.info.coordinatedTurns ? 1 : 0, ModVersionText(), build.empty() ? "unknown" : build.c_str());
 }

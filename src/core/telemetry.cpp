@@ -34,6 +34,8 @@ Buffer g;
 SRWLOCK g_lock = SRWLOCK_INIT;
 std::atomic<unsigned> g_epoch{0}, g_queued{0}, g_clear{0};
 std::atomic<bool> g_running{false}, g_shutdown{false}, g_previous{false};
+std::atomic<uint64_t> g_previousStart{0};
+std::atomic<unsigned> g_checkpoint{0};
 std::atomic<unsigned> g_code{0}, g_module{0}, g_offset{0};
 
 template<class F> void Observe(F fn) noexcept
@@ -63,6 +65,7 @@ void Finish(unsigned flags)
 	Push(g.active);
 	g.open = false;
 	g.active = {};
+	++g_checkpoint;
 }
 
 bool RandomId(char (&id)[33])
@@ -122,7 +125,11 @@ bool Post(const std::string &body, unsigned epoch)
 // Only this worker touches the queue. The index is bounded even when the network is down.
 struct Queue {
 	std::wstring dir;
-	std::wstring Path(unsigned i) const { return dir + L"\\event-" + std::to_wstring(i) + L".bin"; }
+	std::wstring Path(unsigned i) const
+	{
+		if (i == kSlots) return dir + L"\\active-v2.bin";
+		return dir + L"\\event-" + std::to_wstring(i) + L".bin";
+	}
 
 	bool Prepare()
 	{
@@ -163,7 +170,7 @@ struct Queue {
 
 	bool Store(unsigned slot, const std::string &body)
 	{
-		if (slot >= kSlots || body.empty() || body.size() > kBytes) return false;
+		if (slot > kSlots || body.empty() || body.size() > kBytes) return false;
 		DATA_BLOB in{static_cast<DWORD>(body.size()), reinterpret_cast<BYTE *>(const_cast<char *>(body.data()))}, out{};
 		if (!CryptProtectData(&in, L"Liga v1", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return false;
 		const auto path = Path(slot);
@@ -195,6 +202,60 @@ struct Queue {
 };
 
 #ifndef IMPERIVM_TELEMETRY_TEST
+uint64_t ProcessStart()
+{
+	FILETIME start, end, kernel, user;
+	if (!GetProcessTimes(GetCurrentProcess(), &start, &end, &kernel, &user)) return 0;
+	return (static_cast<uint64_t>(start.dwHighDateTime) << 32) | start.dwLowDateTime;
+}
+
+// The extra encrypted slot never enters Scan. Recover it only for the process
+// whose session lock survived, before the next game can write another marker.
+bool Recover(Queue &q, uint64_t previous, unsigned epoch)
+{
+	if (!previous) return false;
+	FILETIME ft;
+	GetSystemTimeAsFileTime(&ft);
+	const auto now = (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+	if (now < previous || now - previous >= kWeek) return false;
+	const auto prefix = std::to_string(previous) + "/";
+	const auto saved = q.Read(kSlots);
+	if (saved.compare(0, prefix.size(), prefix) != 0) return false;
+	const auto body = saved.substr(prefix.size());
+	if (!shareName.load() && body.find("\"player\":\"\"") == std::string::npos) return false;
+	unsigned oldest, slot;
+	q.Scan(false, oldest, slot);
+	if (!Allowed(epoch)) return false;
+	if (slot == kSlots && oldest < kSlots && DeleteFileW(q.Path(oldest).c_str())) slot = oldest;
+	return slot < kSlots && q.Store(slot, body);
+}
+
+void Checkpoint(Queue &q, uint64_t start, unsigned epoch, unsigned &written)
+{
+	const unsigned current = g_checkpoint.load();
+	if (current == written || !start) return;
+	Report active;
+	if (!TryAcquireSRWLockShared(&g_lock)) return;
+	const bool open = g.open && g.active.seat && g.active.started;
+	if (open) active = g.active;
+	ReleaseSRWLockShared(&g_lock);
+	if (!Allowed(epoch)) return;
+	written = current;
+	DeleteFileW(q.Path(kSlots).c_str());
+	if (!open) return;
+	char id[33] = {};
+	if (!RandomId(id)) return;
+	if (!(active.flags & (WindowClosing | QuitConfirmed))) active.flags |= Unclean;
+	if (exceptions.load()) {
+		active.flags |= Exception;
+		active.code = g_code.load();
+		active.module = g_module.load();
+		active.offset = active.module ? g_offset.load() : 0;
+	}
+	const auto body = active.Encode(id, IMPERIVM_VERSION_TEXT, BuildShortId(BuildSha256()));
+	if (Allowed(epoch) && !body.empty()) q.Store(kSlots, std::to_string(start) + "/" + body);
+}
+
 void Work()
 {
 	Queue q{winpath::Widen(winpath::GameDir(), CP_ACP) + L"\\liga-telemetry-" + winpath::Widen(kConsent, CP_UTF8)};
@@ -203,15 +264,23 @@ void Work()
 		return;
 	}
 	unsigned failures = 0, next = 0, oldest = kSlots, slot = kSlots;
+	const auto start = ProcessStart();
+	unsigned written = 0;
 	bool scan = true;
+	const unsigned initial = g_epoch.load();
+	if (g_previous.load() && Allowed(initial) && !g_clear && Recover(q, g_previousStart.load(), initial)) g_previous = false;
+	DeleteFileW(q.Path(kSlots).c_str());
 	while (!g_shutdown.load()) {
 		unsigned epoch = g_epoch.load();
 		if (g_clear.exchange(0)) {
 			q.Scan(true, oldest, slot);
+			DeleteFileW(q.Path(kSlots).c_str());
+			written = 0;
 			g_queued = 0;
 			scan = true;
 		}
 		if (!Allowed(epoch)) return;
+		Checkpoint(q, start, epoch, written);
 		if (playing.load()) {
 			Sleep(500);
 			continue;
@@ -242,14 +311,16 @@ void Work()
 			if (!RandomId(id)) continue;
 			auto text = r.Encode(id, IMPERIVM_VERSION_TEXT, BuildShortId(BuildSha256()));
 			if (slot == kSlots && oldest < kSlots && DeleteFileW(q.Path(oldest).c_str())) slot = oldest;
-			if (Allowed(epoch)) q.Store(slot, text);
+			if (slot < kSlots && Allowed(epoch)) q.Store(slot, text);
 			scan = true;
 			continue;
 		}
 		if (send) {
 			if (oldest < kSlots) {
 				const auto body = q.Read(oldest);
-				if (body.empty() || (Idle(epoch) && Post(body, epoch))) {
+				const bool revoked = !shareName.load() && body.find("\"player\":") != std::string::npos &&
+					body.find("\"player\":\"\"") == std::string::npos;
+				if (body.empty() || revoked || (Idle(epoch) && Post(body, epoch))) {
 					DeleteFileW(q.Path(oldest).c_str());
 					failures = 0;
 					scan = true;
@@ -342,11 +413,12 @@ void ChangeSharing(bool consent) noexcept
 	Clear();
 }
 
-void Configure(bool consent, bool previousUnclean) noexcept
+void Configure(bool consent, bool previousUnclean, uint64_t previousStart) noexcept
 {
 	if (enabled.load() == consent) return;
 	if (!consent) return ChangeSharing(false);
 	enabled = true;
+	g_previousStart = previousStart;
 	g_previous = previousUnclean;
 	Wake();
 }
@@ -381,13 +453,66 @@ void Cancel(unsigned sequence) noexcept
 	});
 }
 
-void Begin(Mode mode, Role role) noexcept
+void Begin(Mode mode, Role role, uint64_t started, unsigned seat, const char *player, const char *fallback) noexcept
 {
 	Observe([&] {
 		if (g.open && g.active.mode != Mode::Lobby && g.active.mode != mode) Finish(0);
 		g.open = true;
 		g.active.mode = mode;
 		g.active.role = role;
+		g.active.started = started;
+		g.active.seat = seat <= 8 ? seat : 0;
+		g.active.player[0] = 0;
+		if (shareName.load() && g.active.seat && player && *player && std::strlen(player) < sizeof(g.active.player))
+			std::memcpy(g.active.player, player, std::strlen(player) + 1);
+		// A returning player missed the countdown. Use the same match reference on every client.
+		if (ValidKey(fallback, 32)) std::memcpy(g.active.attempt, fallback, 33);
+		++g_checkpoint;
+	});
+}
+
+void Departure(Flag evidence) noexcept
+{
+	Observe([&] {
+		if (!g.open || (g.active.role != Role::Host && g.active.role != Role::Guest)) return;
+		if (evidence == QuitConfirmed && g.active.mode == Mode::Lobby) return;
+		if (evidence != NetworkLost && evidence != QuitConfirmed && evidence != WindowClosing && evidence != PeerLost) return;
+		if (!(g.active.flags & evidence)) {
+			g.active.flags |= evidence;
+			++g_checkpoint;
+		}
+	});
+}
+
+void Rejected(Denial why, int slot, int state, unsigned clock) noexcept
+{
+	Observe([&] {
+		if (!g.open || g.active.role != Role::Host) return;
+		g.active.flags |= ReturnDenied;
+		g.active.refusal = static_cast<unsigned>(why);
+		g.active.target = slot >= 0 && slot < 8 ? slot + 1 : 0;
+		g.active.state = state >= 1 && state <= 3 ? state : 0;
+		g.active.clock = clock;
+		if (g.active.retries < 255) ++g.active.retries;
+		++g_checkpoint;
+	});
+}
+
+void RankedMenu(const std::string &ref, Role role, Flag event, Denial why) noexcept
+{
+	if (!ValidKey(ref.c_str(), 32) || (role != Role::Host && role != Role::Guest)) return;
+	if (event == ReturnDenied) {
+		if (role != Role::Guest || why == Denial::None) return;
+	} else if ((event != QuitConfirmed && event != Timeout) || why != Denial::None) return;
+	Observe([&] {
+		Report r;
+		std::memcpy(r.attempt, ref.c_str(), 33);
+		r.mode = Mode::Ranked;
+		r.role = role;
+		r.flags = event;
+		r.refusal = static_cast<unsigned>(why);
+		r.retries = why != Denial::None ? 1 : 0;
+		Push(r);
 	});
 }
 
@@ -432,6 +557,7 @@ void Failure(unsigned tick, unsigned generation, const std::vector<SyncSnapshot>
 		if (!g.open) return;
 		g.active.Freeze(tick, generation, history);
 		g.active.flags |= isolated ? Isolated : Desync;
+		++g_checkpoint;
 	});
 }
 
@@ -460,6 +586,7 @@ void Crash(unsigned code, const char *where) noexcept
 	g_module = module;
 	g_offset = module ? offset : 0;
 	++exceptions;
+	++g_checkpoint;
 }
 
 void Score(bool pending) noexcept

@@ -15,6 +15,7 @@
 #include "hooks/gamestate.h"
 #include "core/log.h"
 #include "core/syncdiag.h"
+#include "core/telemetry.h"
 #include "mods/modvars.h"
 #include "net/steamnet.h"
 #include "net/rejoindeny.h"
@@ -204,7 +205,10 @@ void RejoinGameThreadTickInner()
 					// Keep the join phase so BackFail also leaves an already joined lobby.
 					if (m.type == kRjCancel) g_session.peer = 0;
 					// "Left, and the AI has your army" or "away too long": no asking again for that game.
-					if (m.type == kRjDeny) NoteRefusal(m.peer, why);
+					if (m.type == kRjDeny) {
+						NoteRefusal(m.peer, why);
+						telemetry::RankedMenu(g_session.rankedRef, telemetry::Role::Guest, telemetry::ReturnDenied, rejoindeny::Classification(why));
+					}
 					BackFail(why);
 				}
 			}
@@ -319,10 +323,12 @@ void RejoinMenuTick()
 	else if (g_hooksReady) SteamVoteGameThreadTick();
 }
 
-void RejoinRequest(uint64_t hostId, const std::string &hostName, const std::vector<std::pair<uint64_t, std::string>> &others)
+void RejoinRequest(uint64_t hostId, const std::string &hostName, const std::vector<std::pair<uint64_t, std::string>> &others,
+	const std::string &rankedRef)
 {
 	if (!hostId) return;
 	ResetRole();
+	g_session.rankedRef = rankedRef;
 	g_askedHosts = {hostId};
 	g_session.candidates.clear();
 	std::set<uint64_t> listed{hostId, SteamOwnId()};

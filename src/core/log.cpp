@@ -38,6 +38,7 @@ LogCore *g_core = nullptr;
 LogPaths g_paths;
 std::string g_current;
 bool g_ownsLock = false, g_previousUnclean = false;
+unsigned long long g_previousStart = 0;
 DWORD g_started = 0;
 volatile LONG g_shut = 0;
 LogSettings g_settings;
@@ -90,6 +91,7 @@ void WriteHeader(const LogFilesState &state, const LogSettings &settings)
 }
 
 bool LogPreviousUnclean() { return g_previousUnclean; }
+unsigned long long LogPreviousStart() { return g_previousStart; }
 
 void LogInit()
 {
@@ -97,6 +99,7 @@ void LogInit()
 	g_paths = MakeLogPaths(winpath::GameDir());
 	const LogFilesState state = PrepareLogFiles(g_paths);
 	g_previousUnclean = !state.otherInstance && state.previousUnclean;
+	g_previousStart = g_previousUnclean ? state.previousStart : 0;
 	g_current = state.otherInstance ? g_paths.ForProcess(GetCurrentProcessId()) : g_paths.current;
 	if (!g_sink.Open(g_current)) return;
 	g_core = new LogCore(&g_sink, Now, [] { return static_cast<unsigned>(GetCurrentThreadId()); }, GetCurrentThreadId());

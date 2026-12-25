@@ -23,6 +23,7 @@
 #include "core/leagueteam.h"
 #include "core/log.h"
 #include "core/names.h"
+#include "core/telemetry.h"
 #include "core/tournament.h"
 #include "game/roomcountdown.h"
 #include "hooks/alerts.h"
@@ -406,7 +407,7 @@ void RankedRejoin(const LeagueRankedView &v)
 	}
 	if (others.empty()) return;
 	LogI("league", "ranked: going back to the game of match %lld", static_cast<long long>(v.matchId));
-	RejoinRequest(others.front().first, others.front().second, others);
+	RejoinRequest(others.front().first, others.front().second, others, telemetry::MatchRef(LeagueTicketLobby(v.ticket), 0, v.matchId));
 }
 
 // Both accepted: the host makes the room, the other one joins it as soon as the server knows it. When that fails every time,

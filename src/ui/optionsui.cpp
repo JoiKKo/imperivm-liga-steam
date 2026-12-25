@@ -23,6 +23,7 @@
 #include "hooks/soundlevels.h"
 #include "i18n/tr.h"
 #include "mods/updater.h"
+#include "net/steamnet.h"
 #include "ui/modui.h"
 #include "ui/optionsui_view.h"
 #include "ui/fullscreen.h"
@@ -188,6 +189,8 @@ void SetDevices(Values &v, const std::string &wanted)
 void SetSystemExtras(Values &v, const Config &c)
 {
 	v.checks[kTelemetry] = c.telemetrySharing != telemetry::Sharing::Off;
+	const auto account = SteamOwnId();
+	if (account) v.checks[kShareName] = v.checks[kTelemetry] && telemetry::NameAllowed(c.telemetryNameScope, account);
 	v.texts[kPurge] = std::to_string(telemetry::Queued());
 	v.combos[kLogLevel] = c.logLevel <= kLogDebug ? 1 : 0;
 	v.items[kLogLevel] = {"Normal", "Detailed"};
@@ -196,14 +199,15 @@ void SetSystemExtras(Values &v, const Config &c)
 void CopySystemExtras(Values &to, const Values &from)
 {
 	CopyId(to.checks, from.checks, kTelemetry);
+	CopyId(to.checks, from.checks, kShareName);
 	CopyId(to.texts, from.texts, kPurge);
 	CopyId(to.combos, from.combos, kLogLevel);
 	CopyId(to.items, from.items, kLogLevel);
 }
 
-void OptionsSetTelemetrySharing(bool share)
+void OptionsSetTelemetrySharing(bool share, bool withName = false)
 {
-	if (!SetTelemetrySharing(share)) ModUiToast(Tr("Could not save your diagnostics setting. It applies only to this session."), true);
+	if (!SetTelemetrySharing(share, withName ? SteamOwnId() : 0)) ModUiToast(Tr("Could not save your diagnostics setting. It applies only to this session."), true);
 }
 
 // "Normal" and "Detailed" keep a level set by hand in the ini (trace, warn) until they are changed.
@@ -211,8 +215,10 @@ void CommitSystemExtras(const Values &v)
 {
 	Config &c = MutableConfig();
 	const auto share = v.checks.find(kTelemetry);
-	if (share != v.checks.end() && share->second != (c.telemetrySharing != telemetry::Sharing::Off)) {
-		OptionsSetTelemetrySharing(share->second);
+	const auto name = v.checks.find(kShareName);
+	const bool withName = share != v.checks.end() && share->second && name != v.checks.end() && name->second;
+	if (share != v.checks.end() && (share->second != (c.telemetrySharing != telemetry::Sharing::Off) || withName != telemetry::NameAllowed(c.telemetryNameScope, SteamOwnId()))) {
+		OptionsSetTelemetrySharing(share->second, withName);
 	}
 	const auto level = v.combos.find(kLogLevel);
 	if (level == v.combos.end() || (level->second == 1) == (c.logLevel <= kLogDebug)) return;
@@ -501,6 +507,7 @@ void Execute(const Command &cmd)
 				std::lock_guard<std::mutex> lock(g_lock);
 				bool &on = g_s.view.values.checks[cmd.arg];
 				on = !on;
+				if (cmd.arg == kTelemetry && !on && g_s.view.values.checks.count(kShareName)) g_s.view.values.checks[kShareName] = false;
 				g_s.view.dirty = !(g_s.view.values == g_s.baseline);
 			}
 		}

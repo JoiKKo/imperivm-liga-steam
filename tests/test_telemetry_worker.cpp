@@ -25,12 +25,13 @@ namespace telemetry {
 std::atomic<unsigned> uploads{0};
 std::atomic<bool> retryIdentical{false};
 std::string captured;
+bool recovering = false;
 bool WorkerBusy() noexcept;
 bool MockUpload(const std::string &body)
 {
 	if (!uploads.load()) captured = body;
 	else retryIdentical = captured == body;
-	return ++uploads > 1;
+	return ++uploads > 1 || recovering;
 }
 }
 
@@ -45,15 +46,62 @@ bool Wait(Predicate predicate, unsigned ms = 5000)
 	return false;
 }
 
+namespace {
+constexpr char kMatch[] = "94c85c346696405ebc9e732ccc4e307e";
+
+uint64_t Child(const std::string &args)
+{
+	char exe[MAX_PATH] = {};
+	if (!GetModuleFileNameA(nullptr, exe, MAX_PATH)) return 0;
+	auto command = "\"" + std::string(exe) + "\" " + args;
+	STARTUPINFOA startup = {};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process = {};
+	if (!CreateProcessA(exe, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process)) return 0;
+	FILETIME start, end, kernel, user;
+	DWORD exitCode = 1;
+	const bool ok = WaitForSingleObject(process.hProcess, 12000) == WAIT_OBJECT_0 &&
+		GetExitCodeProcess(process.hProcess, &exitCode) && exitCode == 0 &&
+		GetProcessTimes(process.hProcess, &start, &end, &kernel, &user);
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+	return ok ? (static_cast<uint64_t>(start.dwHighDateTime) << 32) | start.dwLowDateTime : 0;
+}
+}
+
 int main(int argc, char **argv)
 {
 	using namespace telemetry;
 	const auto dir = winpath::Widen(winpath::GameDir(), CP_ACP) + L"\\liga-telemetry-" + winpath::Widen(kConsent, CP_UTF8);
+	if (argc == 2 && std::string(argv[1]) == "--interrupted") {
+		shareName = true;
+		ChangeSharing(true);
+		Begin(Mode::Ranked, Role::Guest, 1798220734560ull, 2, "Test Guest", kMatch);
+		Crash(0xc0000005, "winmm.dll+18");
+		if (!Wait([&] { return GetFileAttributesW((dir + L"\\active-v2.bin").c_str()) != INVALID_FILE_ATTRIBUTES; })) return 1;
+		Sleep(750);
+		Stop();
+		return Wait([] { return !WorkerBusy(); }) && uploads == 0 ? 0 : 1;
+	}
+	if (argc == 3 && std::string(argv[1]) == "--recover") {
+		recovering = true;
+		shareName = true;
+		Configure(true, true, std::stoull(argv[2]));
+		playing = false;
+		if (!Wait([] { return uploads == 1 && Queued() == 0; })) return 1;
+		Stop();
+		if (!Wait([] { return !WorkerBusy(); })) return 1;
+		return captured.find(kMatch) != std::string::npos && captured.find("Test Guest") != std::string::npos &&
+			captured.find("\"flags\":2176,") != std::string::npos && RemoveDirectoryW(dir.c_str()) ? 0 : 1;
+	}
 	// The executable has its own directory in the isolated build tree.
 	if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) {
 		CHECK(false);
 		return test::Summary("unexpected existing queue");
 	}
+	const auto previous = Child("--interrupted");
+	CHECK(previous != 0);
+	CHECK(Child("--recover " + std::to_string(previous)) != 0);
 	const auto path = winpath::GameDir() + "\\test-sharing.ini";
 	if (GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
 		CHECK(false);
@@ -82,13 +130,24 @@ int main(int argc, char **argv)
 	CHECK(ReadSharing(path, project) == Sharing::On);
 	CHECK(ReadSharing(path, "") == Sharing::Off);
 	CHECK(ReadSharing(path, "testproject000000002") == Sharing::Off);
+	CHECK(ReadNameScope(path, project).empty());
+	CHECK(WriteSharing(path, project, true, NameScope(4321)));
+	const auto scope = ReadNameScope(path, project);
+	CHECK(NameAllowed(scope, 4321));
+	CHECK(!NameAllowed(scope, 1234));
+	CHECK(!NameAllowed(scope, 0));
+	CHECK(!NameAllowed("", 4321));
+	CHECK(ReadSharing(path, project) == Sharing::On);
+	CHECK(ReadNameScope(path, "testproject000000002").empty());
 	CHECK(WriteSharing(path, project, false));
+	CHECK(ReadNameScope(path, project).empty());
 	CHECK(WritePrivateProfileStringA("Display", "Resolution", "1280x720", path.c_str()));
 	CHECK(ReadSharing(path, project) == Sharing::Off);
 	CHECK(DeleteFileA(path.c_str()));
 	ChangeSharing(true);
 	CHECK(playing);
-	Begin(Mode::Ranked, Role::Guest);
+	shareName = true;
+	Begin(Mode::Ranked, Role::Guest, 1798220734560ull, 2, "Demo Guest", kMatch);
 	std::vector<SyncSnapshot> history;
 	for (int n = 8006; n <= 8069; ++n) {
 		SyncSnapshot row{n};
@@ -109,6 +168,7 @@ int main(int argc, char **argv)
 	CHECK(Wait([] { return uploads == 2 && Queued() == 0; }));
 	CHECK(retryIdentical);
 	CHECK(captured.find("\"tick\":8069") != std::string::npos);
+	CHECK(captured.find("Demo Guest") != std::string::npos);
 	playing = true;
 	Begin(Mode::Casual, Role::Host);
 	End(StartFailed);

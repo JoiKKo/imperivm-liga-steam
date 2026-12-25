@@ -28,6 +28,15 @@ int main()
 	CHECK_EQ(Reason("#out:", "#out:"), std::string("could not contact the host"));
 	CHECK(!PeerAbsent(Reason("", "#out:")));
 
+	using telemetry::Denial;
+	CHECK(Classification("you are out of that game: you were defeated or surrendered") == Denial::Inactive);
+	CHECK(Classification("you were away for more than 5 minutes: the AI keeps your army") == Denial::Expired);
+	CHECK(Classification("your spot in the game could not be found") == Denial::Slot);
+	CHECK(Classification("you confirmed leaving this game and cannot rejoin") == Denial::Quit);
+	CHECK(Classification("the game is paused; ask them to resume it and try again") == Denial::Paused);
+	CHECK(Classification("you left that game and your army is controlled by the AI") == Denial::NotReturnable);
+	CHECK(Classification("untrusted text") == Denial::None);
+
 	std::set<uint64_t> asked{1};
 	std::vector<std::pair<uint64_t, std::string>> pending{{2, "second"}, {3, "third"}, {2, "second"}};
 	constexpr uint64_t me = 9;

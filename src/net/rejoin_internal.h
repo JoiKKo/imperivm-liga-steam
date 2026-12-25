@@ -333,7 +333,7 @@ struct RejoinSession {
 	int role = kNoRole;
 	int phase = 0;
 	uint64_t peer = 0;
-	std::string peerName;
+	std::string peerName, rankedRef;
 	std::vector<std::pair<uint64_t, std::string>> candidates;
 	DWORD ignoreFreezeUntil = 0;
 	int slot = -1;

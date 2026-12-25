@@ -749,9 +749,11 @@ void Reconnect(bool disconnected)
 	Save();
 }
 
-void Forfeit()
+void Forfeit(telemetry::Flag reason)
 {
 	const auto &t = g.active;
+	telemetry::RankedMenu(telemetry::MatchRef(LeagueTicketLobby(t), 0, t.id),
+		t.host == g.own ? telemetry::Role::Host : telemetry::Role::Guest, reason);
 	LeagueReport r;
 	r.kind = LeagueMatchKind::Ranked;
 	r.matchId = t.id;
@@ -790,7 +792,7 @@ const char *RankedContentProblem()
 bool ExpireRejoin()
 {
 	if (!g.rejoinUntil || NowMs() < g.rejoinUntil) return false;
-	if (g.forfeitOnExpiry) Forfeit();
+	if (g.forfeitOnExpiry) Forfeit(telemetry::Timeout);
 	else {
 		Idle(false);
 		Save();
@@ -1007,7 +1009,7 @@ void LeagueMatchAbandon(bool)
 void LeagueRankedSurrender()
 {
 	std::lock_guard<std::mutex> lock(g_mx);
-	if (g.active.startedAt && g.rejoinUntil && g.active.queue == "1v1") Forfeit();
+	if (g.active.startedAt && g.rejoinUntil && g.active.queue == "1v1") Forfeit(telemetry::QuitConfirmed);
 }
 
 void LeagueRankedResultSeen()

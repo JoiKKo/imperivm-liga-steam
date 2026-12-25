@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "check.h"
+#include "core/telemetry.h"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -248,6 +249,23 @@ void ExpiredAfterRestart(bool pairs, bool abrupt, int64_t elapsed)
 
 void CheckRecovery()
 {
+	for (bool expires : {false, true}) {
+		Fresh(false);
+		Drop(Play(39));
+		CHECK(Restart(150000).matchId == 39);
+		telemetry::Configure(true);
+		telemetry::Clear();
+		if (expires) {
+			tick += 150000;
+			Frame();
+		} else LeagueRankedSurrender();
+		telemetry::Report r;
+		CHECK(telemetry::TakeForTest(r));
+		CHECK_EQ(r.flags, static_cast<unsigned>(expires ? telemetry::Timeout : telemetry::QuitConfirmed));
+		CHECK(telemetry::MatchRef(kRoom, 0, 39) == r.attempt);
+		CHECK(uploads == 1 && uploaded.lastMatch == 39);
+		telemetry::Configure(false);
+	}
 	ExpiredAfterRestart(false, false, 300000);
 	ExpiredAfterRestart(true, false, 301000);
 	ExpiredAfterRestart(false, true, 86400000);
