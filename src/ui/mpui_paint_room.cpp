@@ -388,7 +388,7 @@ struct Arrival {
 struct RoomFacts {
 	bool load = false;
 	int humans = 0, readyCount = 0, ai = 0, positions = 0, withoutSlot = 0;
-	bool saveReady = true, mapReady = true, allReady = false, canStart = false;
+	bool saveReady = true, mapReady = true, turnsReady = true, allReady = false, canStart = false;
 	StartBlock block;
 	int hostSlot = -1;
 	// The AI shows the ready check too, so the count the player reads takes it in; starting waits for the humans alone.
@@ -411,6 +411,9 @@ RoomFacts Facts(const State &st)
 	}
 	f.saveReady = g.host || st.room.info.saveName.empty() || st.save.ready;
 	f.mapReady = st.map.state == 0 && f.saveReady;
+#if IMPERIVM_COORDINATED_TURNS
+	f.turnsReady = !RoomTurnOptionShown(st, g) || SteamTurnOptionsSynced(st.room);
+#endif
 	f.allReady = f.humans > 0 && f.readyCount == f.humans;
 	if (g.host) {
 		f.block = StartBlocker(st, g);
@@ -789,7 +792,7 @@ void PaintSlotRow(Painter &p, const State &st, const TableCtx &t, int i, const A
 			PaintStatus(p, c, cy, true, false);
 		}
 		else {
-			const bool toggles = s.local && (t.f.mapReady || s.ready) && !(st.map.needsPack && !g.host);
+			const bool toggles = s.local && ((t.f.mapReady && t.f.turnsReady) || s.ready) && !(st.map.needsPack && !g.host);
 			const int hx = c.status - 4, hw = c.statusW + 8;
 			const bool hot = toggles && p.Hover(hx, cy - 18, hw, 36, mx, my);
 			PaintStatus(p, c, cy, s.ready, hot);
@@ -1140,7 +1143,7 @@ void PaintReadyBlock(Painter &p, const State &st, const RoomFacts &f, int x, int
 		action = kGStart;
 	}
 	else if (me.ready) look = kIsReady;
-	else if (!f.mapReady) look = kWait;
+	else if (!f.mapReady || !f.turnsReady) look = kWait;
 
 	p.Font(4);
 	p.TextCaps(ix, y + 20, iw, 20, g.online ? "Players ready" : "Game", pal::caption, left, 2);
@@ -1210,7 +1213,7 @@ void PaintReadyBlock(Painter &p, const State &st, const RoomFacts &f, int x, int
 	case kWait:
 		fill = pal::field;
 		ink = pal::caption;
-		label = Tr(!f.saveReady ? "Waiting for the saved game..." : "Waiting for the scenario...");
+		label = !f.turnsReady ? Tr("Syncing turns...") : Tr(!f.saveReady ? "Waiting for the saved game..." : "Waiting for the scenario...");
 		break;
 	}
 	p.Fill(ix, by, iw, btnH, fill);

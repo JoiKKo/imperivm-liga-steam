@@ -44,10 +44,13 @@ inline bool CanChooseMode(const OnlineRoom &room)
 	return !RoomExclusion(room) && !room.info.playing && !room.info.startedMs && room.transfer.key.empty();
 }
 
-// A new revision on each change keeps a previous "off" acknowledgement from satisfying a later "off".
-inline std::string ModeKey(bool on, uint64_t owner, uint64_t revision)
+// Steam publishes and acknowledges both settings atomically. The prefix also identifies returnable games.
+constexpr char kPauseSuffix[] = "/pause";
+
+inline std::string ModeKey(bool on, uint64_t owner, uint64_t revision, bool reconnectPause = false)
 {
-	return (on ? "1/" : "0/") + std::to_string(owner) + "/" + std::to_string(revision);
+	return (on ? "1/" : "0/") + std::to_string(owner) + "/" + std::to_string(revision) +
+		(on && reconnectPause ? kPauseSuffix : "");
 }
 
 inline std::string InitialModeKey(const OnlineCreateSettings &settings, uint64_t owner)
@@ -60,6 +63,25 @@ inline std::string InitialModeKey(const OnlineCreateSettings &settings, uint64_t
 inline bool ModeEnabled(const std::string &key)
 {
 	return key.compare(0, 2, "1/") == 0;
+}
+
+inline void ReadTurnMode(OnlineLobby &info, const std::string &key)
+{
+	constexpr size_t n = sizeof(kPauseSuffix) - 1;
+	info.turnModeKey = key;
+	info.coordinatedTurns = ModeEnabled(key);
+	info.reconnectPause = info.coordinatedTurns && key.size() >= n && key.compare(key.size() - n, n, kPauseSuffix) == 0;
+}
+
+inline bool CanSetMode(const OnlineRoom &room, bool on, bool reconnectPause)
+{
+	return room.owner && CanChooseMode(room) && (!reconnectPause || (on && room.info.coordinatedTurns));
+}
+
+inline bool ModeSynced(const OnlineRoom &shown, const OnlineRoom &current, uint64_t pending)
+{
+	return shown.id && shown.id == current.id && current.id != pending && shown.owner == current.owner &&
+		shown.turnModeReady && current.turnModeReady && shown.info.turnModeKey == current.info.turnModeKey;
 }
 
 inline bool ModeConfirmed(const std::string &key, const char *echo)

@@ -92,17 +92,25 @@ If another player leaves during replay or before sending the last `Resume`, wait
 
 ## Returning to the match
 
-### Two human opponents
+### Disconnects and confirmed exits
 
-The original roster must have exactly two human opponents and no other contenders. Once Steam confirms the departure, the survivor stops advancing turns and shows a 120-second countdown measured by the monotonic system clock. Closing the game or leaving through the menu keeps the player's army available. Executing a surrender ends the duel through the usual game rules. A larger match reduced to two players never acquires the countdown.
+**Game → Pause on disconnect** starts off in every new room. The host can enable it before going Ready with coordinated turns enabled. Guests must acknowledge the room revision. The turn handshake and shared reload also check the setting. Manual pauses work independently.
+
+In a human duel or a balanced match of two to four humans per side, confirming **Quit** sends a signed notice to the other players. The notice only takes effect when Steam confirms the departure. During a team handoff, the surviving players share notices in the Freeze votes so they can agree even if the only witness leaves during Resume. A confirmed exit gives up the seat for the rest of the match and never starts a wait. Cancelling the dialog has no effect. If no valid notice reaches the survivors, including after a crash or a network failure, they treat the departure as a disconnect.
+
+With the option off, verify that a disconnect gives the remaining player victory in a duel and that team play resumes after handoff if both sides have active players. A disconnected player can still request a reload while the team match and their army remain active. Test confirming Quit, cancelling it, surrendering and losing connectivity separately with both settings. Check the match log for `reconnect_pause`, `menu exit confirmed` and `voluntary departure`.
+
+### Two human opponents with the pause enabled
+
+The original roster must have exactly two human opponents and no other contenders. Once Steam confirms a disconnect, the survivor stops advancing turns and shows a 120-second countdown measured by the monotonic system clock. The disconnected player's army stays available. Executing a surrender ends the duel through the usual game rules. A larger match reduced to two players never acquires the countdown.
 
 The owner verifies the original Steam account and seat. The returning player must enter the same lobby before the deadline. The owner's invitation for a protected room applies only to the same match and reserved account. The already stopped survivor saves immediately without queuing a command for a future turn. A return accepted before the deadline can finish loading afterwards. Cancelling before the shared load is committed restores the original deadline. A successful load starts a new turn stream. A later disconnect gets a fresh countdown.
 
 Test on two PCs with the same DLL. Close each player's game in turn, including while paused. Check that the clock and armies stop, return through Steam and verify both armies accept orders after loading. Repeat with a password and with the survivor's window minimized while waiting. Cancel a transfer and check that the countdown has not restarted. In separate matches, let the clock expire and surrender normally. Check that each gives one victory and that only the timeout case waits two minutes. Compare the log entries `duel reconnect wait`, `duel reconnect accepted` and `duel reconnect expired` with the match ID and seat.
 
-### Two teams of two, three or four human players
+### Two teams of two, three or four human players with the pause enabled
 
-The original seats and the team of the lowest seat identify both sides throughout the match. After a confirmed handoff, the first departure of each active player starts a personal 120-second wait at the agreed turn. The local clocks drive the displayed countdowns. The Steam owner sends the expiry to all survivors before turns resume. Another departure starts a separate deadline. Surrendered, defeated and formally excluded seats do not start a wait.
+The original seats and the team of the lowest seat identify both sides throughout the match. After a confirmed handoff, the first disconnect of each active player starts a personal 120-second wait at the agreed turn. The local clocks drive the displayed countdowns. The Steam owner sends the expiry to all survivors before turns resume. Another disconnect starts a separate deadline. Surrendered, defeated and formally excluded seats do not start a wait.
 
 The shared save carries the teams, the seats that have already used their pause and the remaining time for other absent players. Loading counts towards the other deadlines. A returning player can reclaim the same army again while the match continues, without a second automatic pause. A team still has a contender while a standing player is present or has time left to return. Once only one side has contenders, a connected standing player on that side wins for the team.
 

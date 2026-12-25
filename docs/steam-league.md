@@ -113,17 +113,23 @@ Hay 30 segundos para aceptar. Tras la aceptación, el anfitrión dispone de hast
 
 ## Turnos coordinados V1.4R en partidas normales
 
-Los **turnos coordinados** vienen activados en cada sala normal nueva de Steam, ya sea pública, con contraseña o solo para amigos. El anfitrión puede desactivarlos en **Juego → Turnos coordinados** antes de pulsar **Listo**. Si cambia, los invitados deben confirmar de nuevo y el inicio espera a que todos reciban el ajuste. Se necesitan al menos dos jugadores humanos y la misma compilación. Al comenzar, buscad el aviso «Turnos coordinados activos». El creador conserva la sala y el juego elige quién organiza las órdenes cada 120 ms.
+Los **turnos coordinados** vienen activados en cada sala normal nueva de Steam, ya sea pública, con contraseña o solo para amigos. El anfitrión puede desactivarlos en **Partida → Turnos coordinados** antes de pulsar **Listo**. Si cambia, los invitados deben confirmar de nuevo y el inicio espera a que todos reciban el ajuste. Se necesitan al menos dos jugadores humanos y la misma compilación. Al comenzar, buscad el aviso «Turnos coordinados activos». El creador conserva la sala y el juego elige quién organiza las órdenes cada 120 ms.
 
 Las órdenes tardías pasan al siguiente turno disponible. Si un invitado se retrasa, su equipo intenta recuperar el ritmo sin saltarse turnos. Si sigue con 128 turnos pendientes de confirmar al publicar el siguiente, queda fuera. En las partidas con más de dos jugadores no puede volver a entrar. Un bloqueo del coordinador todavía puede afectar a todo el grupo.
 
-En un **1 contra 1 entre dos personas**, una vez activos los turnos coordinados, la partida se detiene cuando Steam confirma la salida de uno de los dos. El rival ve una cuenta atrás de **2 minutos** de tiempo real. Esto también se aplica si se cierra el juego del anfitrión o la partida estaba en pausa.
+La opción **Partida → Pausa por desconexión** empieza desactivada en cada sala. El anfitrión puede activarla antes de pulsar **Listo** si los turnos coordinados están habilitados. Todos ven el mismo ajuste, que se mantiene al cambiar de anfitrión y al volver a cargar la partida. La pausa manual funciona igual que antes.
+
+En duelos y equipos equilibrados de dos a cuatro personas por bando, confirmar **Salir** comunica un abandono definitivo. Cuando llega el aviso y Steam confirma la salida, el jugador pierde su plaza sin iniciar una espera. Cancelar el diálogo conserva la plaza. Si el proceso termina o se pierde la conexión sin que llegue la confirmación, se trata como desconexión.
+
+**Con la opción desactivada**, al confirmarse una desconexión en un duelo gana el rival. En equipos, la partida sigue tras el cambio de conexiones si ambos equipos tienen jugadores activos. Si uno se queda sin ellos, gana el otro. El jugador desconectado puede pedir volver a su equipo mientras su ejército y la partida sigan activos.
+
+**Con la opción activada**, en un **1 contra 1 entre dos personas**, la partida se detiene cuando Steam confirma la desconexión. El rival ve una cuenta atrás de **2 minutos** de tiempo real. Esto también se aplica si se cierra el juego del anfitrión o la partida estaba en pausa.
 
 Vuelve a abrir el juego con la misma cuenta de Steam y acepta volver a la partida. Debes entrar en la sala antes de que el contador llegue a cero. Si lo consigues, ambos cargaréis el mismo guardado y recuperarás tu ejército. La carga puede terminar después del plazo. Si se cancela antes de confirmar la carga, puedes volver a intentarlo con el tiempo que quede.
 
 La rendición confirmada en un duelo da la victoria al rival sin esperar. Si vence el plazo sin que hayas vuelto, gana quien se quedó.
 
-En **2 contra 2, 3 contra 3 y 4 contra 4** con dos equipos formados solo por personas, la primera desconexión de cada jugador que sigue en juego pausa la partida hasta **2 minutos**. Cada nombre aparece con su propio contador. Si otra persona se desconecta, su plazo empieza al confirmarse su salida y los dos contadores siguen corriendo. Cambiar de anfitrión o recargar para que alguien vuelva conserva las pausas usadas y el tiempo pendiente.
+Con la pausa activada en **2 contra 2, 3 contra 3 y 4 contra 4** con dos equipos formados solo por personas, la primera desconexión de cada jugador que sigue en juego pausa la partida hasta **2 minutos**. Cada nombre aparece con su propio contador. Si otra persona se desconecta, su plazo empieza al confirmarse su salida y los dos contadores siguen corriendo. Cambiar de anfitrión o recargar para que alguien vuelva conserva las pausas usadas y el tiempo pendiente.
 
 Si quedan jugadores activos en ambos equipos, la partida sigue en cuanto se resuelven las esperas. Si un equipo se queda sin jugadores activos y sin nadie que pueda regresar dentro del plazo, gana el rival. Un jugador derrotado o rendido no genera una pausa. Quien ya gastó su pausa puede pedir volver mientras siga en juego y la partida continúe. La recarga compartida sigue siendo necesaria para recuperar el ejército.
 

@@ -26,6 +26,7 @@ struct Room {
 	unsigned teams = 0, teamSide = 0, waitUsed = 0;
 	std::array<unsigned, kSeats> waitLeftMs{};
 	uint64_t reloadElapsed = 0;
+	bool reconnectPause = false;
 };
 
 class Session {
@@ -35,6 +36,8 @@ public:
 	bool Observe(unsigned mask, unsigned owner, uint64_t now);
 	void ForgetObservation() { observed_ = 0; }
 	void ResumeAfterReloadCancel(uint64_t now);
+	std::string ConfirmQuit() const;
+	unsigned Abandoned() const { return abandoned_; }
 	unsigned WaitMask() const { return receiver_.Next() > first_ ? waiting_ : 0; }
 	unsigned WaitUsed() const { return room_.waitUsed; }
 	bool TeamCheckpoint() const { return !inTick_ && receiver_.Next() > exclusionTick_; }
@@ -99,7 +102,8 @@ private:
 	bool Exclude(const Packet &p);
 	void LeaveLocally();
 	bool AdvanceClock(uint64_t now);
-	void WaitForDepartures(unsigned dropped, unsigned defeated, uint64_t now);
+	void WaitForDepartures(unsigned dropped, unsigned defeated, unsigned voluntary, uint64_t now);
+	bool VerifyQuit(const QuitNotice &q) const;
 	bool OwnsWait() const;
 	bool TeamControl(const Packet &p, uint64_t now);
 	bool ConfirmInputs(const Frame &frame) const;
@@ -107,7 +111,7 @@ private:
 		unsigned remaining = 0, owner = 0, frozen = 0, resumed = 0;
 		Election election;
 		std::array<unsigned, kSeats> at{}, votes{}, owners{};
-		std::array<unsigned, kSeats> waiting{};
+		std::array<unsigned, kSeats> waiting{}, quits{};
 		unsigned source = kSeats, target = 0, cursor = 0, sender = kSeats;
 		bool Recovering() const { return source != kSeats || sender != kSeats || resumed; }
 		uint64_t digest = 0;
@@ -140,6 +144,8 @@ private:
 	// Input/state packets from a third peer can overtake an exclusion.
 	// Keep their wire roster stable until the next ordinary migration.
 	unsigned wireMask_ = 0, excluded_ = 0;
+	std::array<Proof, kSeats> quitProofs_{};
+	unsigned abandoned_ = 0;
 	unsigned mask_ = 0, ready_ = 0, localSeq_ = 0, checked_ = 0, first_ = 0;
 	uint64_t time_ = 0, last_ = 0, progress_ = 0;
 	bool running_ = false, inTick_ = false;

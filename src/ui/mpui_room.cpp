@@ -4,6 +4,8 @@
 #include <array>
 
 #include "game/roomcolors.h"
+#include "game/gamemenu.h"
+#include "addr/ui.h"
 #include "ui/colorwheel.h"
 #include "ui/textedit.h"
 #include "MinHook.h"
@@ -143,7 +145,7 @@ StartBlock StartBlocker(const State &st, const GameRoomSnapshot &g)
 #if IMPERIVM_COORDINATED_TURNS
 	if (RoomTurnOptionShown(st, g)) {
 		const int members = static_cast<int>(st.room.members.size());
-		const bool waiting = (humans > 1 || members > 1) && (humans != members || !st.room.turnModeReady);
+		const bool waiting = (humans > 1 || members > 1) && (humans != members || !SteamTurnOptionsSynced(st.room));
 		if (waiting || SteamTurnOptionPending(st.room.id, st.room.info.turnModeKey)) {
 			return {Tr("Syncing turns..."), Tr("Wait for Steam to sync the turn setting with all players.")};
 		}
@@ -359,6 +361,7 @@ std::string RoomConfigKey(const OnlineLobby &l)
 	std::string key = l.optionsText + "|" + std::to_string(l.rules) + "|" + l.map + "|" + l.mode + "|" + (l.teamColors ? "1" : "0");
 #if IMPERIVM_COORDINATED_TURNS
 	if (l.coordinatedTurns) key += "|ct";
+	if (l.reconnectPause) key += "|reconnect";
 #endif
 	for (const OnlineSlot &s : l.slots) {
 		if (s.type != 3) key += "|" + std::to_string(s.type) + ":" + s.name;
@@ -668,6 +671,14 @@ UserQuitState g_userQuit;
 
 unsigned __fastcall HookGameMenuMsg(void *dlg, void *edx, int *msg)
 {
+#if IMPERIVM_COORDINATED_TURNS
+	// With the native gate empty the game can return straight to the
+	// menu without queuing a WantsToQuit command for the other players.
+	if (GameMenuConfirmedQuit(msg, *reinterpret_cast<const int *>(addr::kGameMenuPendingAction)) && RejoinConfirmQuit()) {
+		ClearOnlineGame();
+		g_userQuit.tick = GetTickCount();
+	}
+#endif
 	if (msg && static_cast<unsigned>(msg[0x10 / 4]) == kMsgButtonClick) {
 		void *sender = reinterpret_cast<void *>(msg[0xc / 4]);
 		const int id = sender ? reinterpret_cast<GetId_t>((*reinterpret_cast<void ***>(sender))[0x1c / 4])(sender) : 0;
@@ -689,8 +700,7 @@ unsigned __fastcall HookGameMenuMsg(void *dlg, void *edx, int *msg)
 		if (id == 0x1005 || id == 0x1006) {
 			g_userQuit.tick = GetTickCount();
 #if IMPERIVM_COORDINATED_TURNS
-			// A button can still be cancelled. A confirmed surrender ends
-			// the match, but exiting a live duel must keep GameInProgress.
+			// A click alone can still be cancelled.
 			if (RejoinActiveDuel() || RejoinActiveTeams()) g_userQuit.tick = 0;
 #endif
 			g_userQuit.id = id;

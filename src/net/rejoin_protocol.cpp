@@ -147,6 +147,8 @@ void HostOnRequest(uint64_t peer, int number)
 			return HostDeny(peer, "your spot in the game could not be found");
 		case turns::ReturnStatus::Excluded:
 			return HostDeny(peer, "you fell too far behind and cannot rejoin this game");
+		case turns::ReturnStatus::Abandoned:
+			return HostDeny(peer, "you confirmed leaving this game and cannot rejoin");
 		case turns::ReturnStatus::Ended:
 			return HostDeny(peer, "The game has ended");
 		case turns::ReturnStatus::Allow:

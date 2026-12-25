@@ -18,6 +18,9 @@
 #include "net/scenvalue.h"
 
 #include "net/steamnet_internal.h"
+#if IMPERIVM_COORDINATED_TURNS
+#include "net/turnscope.h"
+#endif
 
 using namespace steamnet_impl;
 
@@ -177,6 +180,9 @@ OnlineLobby ReadLobby(uint64 id)
 	l.optionsText = Data(id, "opts");
 	l.rules = static_cast<unsigned>(strtoul(Data(id, "rules").c_str(), nullptr, 16));
 	l.teamColors = Data(id, "tcol") == "1";
+#if IMPERIVM_COORDINATED_TURNS
+	turns::ReadTurnMode(l, Data(id, "cturns"));
+#endif
 	{
 		const std::string colors = Data(id, "pcolors");
 		for (size_t p = 0; !colors.empty() && p <= colors.size() && l.customColors.size() < 8;) {

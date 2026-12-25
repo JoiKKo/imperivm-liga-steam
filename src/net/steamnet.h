@@ -65,6 +65,7 @@ struct OnlineLobby {
 	// The host gives every player the colour of their team ("tcol").
 	bool teamColors = false;
 	bool coordinatedTurns = false;
+	bool reconnectPause = false;
 	std::string turnModeKey;
 	// The colours the players picked outside the game's twelve, per slot (0xRRGGBB, 0 for none): "pcolors".
 	std::vector<uint32_t> customColors;
@@ -283,7 +284,8 @@ void SteamPublishTeamColors(bool on);
 #if IMPERIVM_COORDINATED_TURNS
 bool SteamTurnOptionAvailable(const OnlineRoom &room);
 bool SteamTurnOptionPending(uint64_t lobby, const std::string &key);
-bool SteamSetCoordinatedTurns(uint64_t lobby, bool on);
+bool SteamTurnOptionsSynced(const OnlineRoom &room);
+bool SteamSetCoordinatedTurns(const OnlineLobby &info, bool on, bool reconnectPause);
 #endif
 // A guest asks the host for its own colour in a slot (0 goes back to the game's); the host publishes them all.
 void SteamRequestColor(int slot, uint32_t rgb);

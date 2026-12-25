@@ -23,6 +23,32 @@ Input AbortProof(const AbortInfo &info)
 	// signature can never stand in for a relayed cancellation.
 	return {info.origin, info.tick, kMaxCommands + 1, info.reason, info.proof};
 }
+
+Input QuitProof(const QuitNotice &q)
+{
+	// No order, pause or cancellation can double as consent to abandon.
+	return {q.seat, 0, kMaxCommands + 2, "quit", q.proof};
+}
+}
+
+std::string Session::ConfirmQuit() const
+{
+	if (!running_ || Removed() || LastPlayer() || !error_.empty() || teamFinished_) return {};
+	auto notice = QuitProof({room_.local, {}});
+	if (!Sign(notice)) return {};
+	Packet p;
+	p.kind = Kind::Quit;
+	p.lobby = room_.lobby;
+	p.match = room_.match;
+	p.mask = wireMask_;
+	p.seat = room_.local;
+	p.quits.push_back({room_.local, notice.proof});
+	return Encode(p);
+}
+
+bool Session::VerifyQuit(const QuitNotice &q) const
+{
+	return q.seat < kSeats && (ready_ & (1u << q.seat)) && Verify(QuitProof(q));
 }
 
 bool Session::Start(const Room &room, unsigned tick, uint64_t now)
@@ -41,6 +67,7 @@ bool Session::Start(const Room &room, unsigned tick, uint64_t now)
 	costs_[room.local] = room.costs;
 	last_ = progress_ = now;
 	Packet hello;
+	hello.reconnectPause = room.reconnectPause;
 	if (room.teams) {
 		hello.kind = Kind::TeamReady;
 		hello.teams = room.teams;
@@ -245,13 +272,35 @@ bool Session::AdvanceClock(uint64_t now)
 
 bool Session::Receive(uint64_t peer, const std::string &wire, uint64_t now)
 {
-	if (Removed() || LastPlayer()) return true;
+	if (Removed()) return true;
+	if (LastPlayer()) {
+		// A final notice can arrive after Steam reported the departure.
+		// With no peers left it cannot change another survivor's decision.
+		Packet late;
+		if (!room_.reconnectPause || teamFinished_ || !peer || !Decode(wire, late) || late.kind != Kind::Quit ||
+			late.lobby != room_.lobby || late.match != room_.match || late.seat == room_.local ||
+			room_.roster[late.seat] != peer) return true;
+		const unsigned bit = 1u << late.seat;
+		if (!((abandoned_ | lastDefeated_ | desynced_) & bit) && VerifyQuit(late.quits.front())) {
+			abandoned_ |= bit;
+			excluded_ |= bit;
+			waiting_ &= ~bit;
+		}
+		return true;
+	}
 	if (!Started() || !error_.empty()) return false;
 	if (!peer || peer == room_.roster[room_.local] || std::find(room_.roster.begin(), room_.roster.end(), peer) == room_.roster.end()) return true;
 	Packet p;
 	if (!Decode(wire, p)) return Fail("invalid message");
 	if (p.lobby != room_.lobby || p.match != room_.match) return true;
 	if (room_.roster[p.seat] != peer) return Fail("sender does not match the room");
+	// A menu exit also works while the turn clock is stopped. Keep the
+	// notice as evidence until Steam confirms this seat really left.
+	if (p.kind == Kind::Quit) {
+		const auto &q = p.quits.front();
+		if (quitProofs_[q.seat] == Proof{} && VerifyQuit(q)) quitProofs_[q.seat] = q.proof;
+		return true;
+	}
 	if (!(mask_ & (1u << p.seat))) return true;
 	// A delayed Resume from a departed peer may belong to the handoff
 	// we just completed. Keep current-stream direct inputs until replay.
@@ -296,7 +345,8 @@ bool Session::Accept(Packet p, uint64_t now)
 	}
 	if (p.kind == Kind::Ready || p.kind == Kind::TeamReady) {
 		if ((ready_ & bit) || p.roster != room_.roster || p.owner != room_.host || p.teams != room_.teams ||
-			p.teamSide != room_.teamSide || p.waitUsed != room_.waitUsed || p.waitLeftMs != room_.waitLeftMs)
+			p.teamSide != room_.teamSide || p.waitUsed != room_.waitUsed || p.waitLeftMs != room_.waitLeftMs ||
+			p.reconnectPause != room_.reconnectPause)
 			return Fail("inconsistent seat map or owner");
 		costs_[p.seat] = p.costs;
 		publicKeys_[p.seat] = p.publicKey;

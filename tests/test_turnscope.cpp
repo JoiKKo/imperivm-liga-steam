@@ -5,6 +5,56 @@
 #include "net/turnscope.h"
 
 namespace {
+void CheckPauseOption()
+{
+	OnlineRoom room;
+	room.id = room.info.id = 42;
+	CHECK(!room.info.reconnectPause);
+	turns::ReadTurnMode(room.info, turns::InitialModeKey({}, 20));
+	CHECK(room.info.coordinatedTurns && !room.info.reconnectPause);
+	CHECK(!turns::CanSetMode(room, true, true));
+	room.owner = true;
+	CHECK(turns::CanSetMode(room, true, true));
+	CHECK(!turns::CanSetMode(room, false, true));
+	room.turnModeReady = true;
+	const auto previous = room;
+	const auto paused = turns::ModeKey(true, 20, 1, true);
+	CHECK(turns::ModeEnabled(paused));
+	CHECK(!turns::ModeConfirmed(paused, previous.info.turnModeKey.c_str()));
+	turns::ReadTurnMode(room.info, paused);
+	CHECK(room.info.coordinatedTurns && room.info.reconnectPause);
+	CHECK(!turns::ModeSynced(previous, room, 0));
+	CHECK(!turns::ModeSynced(room, room, room.id));
+	CHECK(turns::ModeSynced(room, room, 0));
+	auto current = room;
+	current.turnModeReady = false;
+	CHECK(!turns::ModeSynced(room, current, 0));
+	CHECK(!turns::ModeSynced(current, room, 0));
+	current = room;
+	current.owner = false;
+	CHECK(!turns::ModeSynced(room, current, 0));
+	CHECK(turns::ModeSynced(current, current, 0));
+	room.info.owner = 21;
+	turns::ReadTurnMode(room.info, paused);
+	CHECK(room.info.reconnectPause);
+	room.info.playing = true;
+	CHECK(!turns::CanSetMode(room, true, false));
+	room.info.playing = false;
+	const auto unpaused = turns::ModeKey(true, 21, 2);
+	CHECK(!turns::ModeConfirmed(unpaused, paused.c_str()));
+	turns::ReadTurnMode(room.info, unpaused);
+	CHECK(room.info.coordinatedTurns && !room.info.reconnectPause);
+	turns::ReadTurnMode(room.info, turns::ModeKey(false, 21, 3, true));
+	CHECK(!room.info.coordinatedTurns && !room.info.reconnectPause);
+	CHECK(!turns::CanSetMode(room, true, true));
+	CHECK(turns::CanSetMode(room, true, false));
+	turns::ReadTurnMode(room.info, paused);
+	turns::ReadTurnMode(room.info, turns::InitialModeKey({}, 21));
+	CHECK(room.info.coordinatedTurns && !room.info.reconnectPause);
+	turns::ReadTurnMode(room.info, "");
+	CHECK(!room.info.coordinatedTurns && !room.info.reconnectPause);
+}
+
 void CheckAccess(int visibility, bool password)
 {
 	OnlineCreateSettings create;
@@ -27,7 +77,8 @@ void CheckAccess(int visibility, bool password)
 	room.transfer.key = "switch";
 	CHECK(!turns::CanChooseMode(room));
 	room.transfer.key.clear();
-	room.info.coordinatedTurns = turns::ModeEnabled(initial);
+	turns::ReadTurnMode(room.info, initial);
+	CHECK(!room.info.reconnectPause);
 	CHECK(turns::EligibleRoom(room));
 	room.info.specLobby = 77;
 	room.info.specDelay = 30;
@@ -103,5 +154,6 @@ int main()
 	CheckAccess(0, false);
 	CheckAccess(0, true);
 	CheckAccess(1, false);
+	CheckPauseOption();
 	return test::Summary("turnscope");
 }

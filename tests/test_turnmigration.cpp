@@ -147,7 +147,7 @@ struct Match {
 		}
 	}
 
-	void Teams(unsigned used = 0, unsigned missing = 0)
+	void Teams(unsigned used = 0, unsigned missing = 0, bool pause = true)
 	{
 		const unsigned original = current.mask;
 		current.mask &= ~missing;
@@ -157,6 +157,7 @@ struct Match {
 			peers[i].view = current;
 			auto stream = peers[i].room;
 			stream.teams = original;
+			stream.reconnectPause = pause;
 			stream.teamSide = (1u << (peers.size() / 2)) - 1;
 			stream.waitUsed = used;
 			for (unsigned j = 0; j < peers.size(); ++j) {
@@ -561,10 +562,12 @@ void FreezeAcrossExclusion(bool anotherLeaves)
 
 enum class FinalResume { Missing, Partial, Delayed };
 
-void ExitDuringResume(FinalResume delivery)
+void ExitDuringResume(FinalResume delivery, bool witness = false)
 {
 	Match match(1);
+	if (witness) match.Teams();
 	if (!match.Play(5000)) return;
+	if (witness) CHECK(match.peers[1].session.Receive(Id(3), match.peers[3].session.ConfirmQuit(), match.now));
 	match.Drop(3, 0);
 	const bool missing = delivery == FinalResume::Missing;
 	const bool delayed = delivery == FinalResume::Delayed;
@@ -578,7 +581,7 @@ void ExitDuringResume(FinalResume delivery)
 		if (it->second.from != 1) continue;
 		Packet p;
 		CHECK(Decode(it->second.wire, p));
-		CHECK(p.kind == Kind::Resume);
+		CHECK(p.kind == (witness ? Kind::TeamResume : Kind::Resume));
 		targets |= 1u << it->second.to;
 		if (it->second.to == (delayed ? 0u : 2u)) cut = it;
 	}
@@ -600,6 +603,14 @@ void ExitDuringResume(FinalResume delivery)
 		CHECK(host.Migrating());
 	}
 	if (!match.Play(16000)) return;
+	if (witness) {
+		for (unsigned i : {0u, 2u}) {
+			CHECK_EQ(match.peers[i].session.Abandoned(), 8u);
+			CHECK_EQ(match.peers[i].session.WaitMask(), 2u);
+			CHECK_EQ(match.peers[i].session.WaitUsed(), 2u);
+		}
+		return;
+	}
 	match.Verify(0);
 	match.Drain();
 }
@@ -870,8 +881,132 @@ void TeamSaveInterrupted()
 	match.Drain();
 }
 
+void QuitDuel(unsigned who, bool late = false)
+{
+	Match match(who, 2);
+	for (auto &p : match.peers) {
+		p.room.reconnectPause = true;
+		CHECK(p.session.Start(p.room, kFirst, match.now));
+	}
+	if (!match.Play(3500)) return;
+	auto &staying = match.peers[1 - who].session;
+	const auto quit = match.peers[who].session.ConfirmQuit();
+	CHECK(!quit.empty());
+	if (!late) {
+		CHECK(staying.Receive(Id(who), quit, match.now));
+		CHECK(staying.Receive(Id(who), quit, match.now));
+	}
+	CHECK_EQ(staying.Abandoned(), 0u);
+	match.Drop(who, 1 - who);
+	if (!match.Play(2500)) return;
+	CHECK(staying.LastPlayer());
+	if (late) {
+		CHECK_EQ(staying.Abandoned(), 0u);
+		CHECK(staying.Receive(Id(who), quit, match.now));
+	}
+	CHECK_EQ(staying.Abandoned(), 1u << who);
+	CHECK_EQ(staying.WaitMask(), 0u);
+}
+
+void QuitTeam(unsigned count, bool pause, bool hostLeaves)
+{
+	Match match(0, count);
+	match.Teams(0, 0, pause);
+	if (!match.Play(4500)) return;
+	const unsigned who = hostLeaves ? 0u : count - 1;
+	const unsigned owner = hostLeaves ? 1u : 0u;
+	const unsigned witness = hostLeaves ? 2u : 1u;
+	const auto quit = match.peers[who].session.ConfirmQuit();
+	CHECK(!quit.empty());
+	// Only one guest got a copy before Steam closed the connection.
+	auto &receiver = match.peers[witness].session;
+	CHECK(receiver.Receive(Id(who), quit, match.now));
+	CHECK_EQ(receiver.Excluded(), 0u);
+	match.Drop(who, owner);
+	if (!match.Play(5500)) return;
+	for (unsigned i = 0; i < count; ++i) {
+		if (!match.Alive(i)) continue;
+		auto &s = match.peers[i].session;
+		CHECK_EQ(s.Abandoned(), 1u << who);
+		CHECK_EQ(s.Excluded(), 1u << who);
+		CHECK_EQ(s.WaitMask(), 0u);
+		CHECK_EQ(s.WaitUsed(), 0u);
+		CHECK(!s.RequestTeamSave(who, match.now));
+	}
+	const unsigned other = hostLeaves ? count - 1 : 2;
+	const auto before = match.peers[owner].next;
+	match.Drop(other, owner);
+	if (!match.Play(5500)) return;
+	auto &s = match.peers[owner].session;
+	CHECK_EQ(s.Abandoned(), 1u << who);
+	CHECK_EQ(s.WaitMask(), pause ? 1u << other : 0u);
+	CHECK_EQ(s.WaitUsed(), pause ? 1u << other : 0u);
+	CHECK(!s.RequestTeamSave(who, match.now));
+	if (!pause) CHECK(match.peers[owner].next > before + 20);
+}
+
+void QuitWhileWaiting()
+{
+	Match match(1);
+	match.Teams();
+	if (!match.Play(3500)) return;
+	match.Drop(2, 0);
+	if (!match.Play(4500)) return;
+	const auto quit = match.peers[3].session.ConfirmQuit();
+	auto &owner = match.peers[0].session;
+	const auto left = owner.WaitLeftMs(2, match.now);
+	CHECK(left > 0);
+	CHECK(owner.Receive(Id(3), quit, match.now));
+	match.Drop(3, 0);
+	if (!match.Play(5000)) return;
+	CHECK_EQ(owner.Abandoned(), 8u);
+	CHECK_EQ(owner.WaitMask(), 4u);
+	CHECK_EQ(owner.WaitLeftMs(2, match.now), left - 5000);
+	CHECK_EQ(WinningTeamSeat(15, 3, 15, owner.Mask(), owner.WaitMask()), kSeats);
+	match.now += owner.WaitLeftMs(2, match.now);
+	CHECK(owner.PollTeamWait(match.now));
+	CHECK_EQ(WinningTeamSeat(15, 3, 15, owner.Mask(), owner.WaitMask()), 0u);
+}
+
+void UnconfirmedQuit()
+{
+	Match match(1);
+	match.Teams();
+	if (!match.Play(4000)) return;
+	const auto wire = match.peers[2].session.ConfirmQuit();
+	Packet notice;
+	CHECK(Decode(wire, notice));
+	if (notice.quits.empty()) return;
+	CHECK(notice.kind == Kind::Quit);
+	auto &owner = match.peers[0].session;
+	auto stale = notice;
+	++stale.match;
+	CHECK(owner.Receive(Id(2), Encode(stale), match.now));
+	auto damaged = notice;
+	damaged.quits[0].proof[4] ^= 1;
+	CHECK(owner.Receive(Id(2), Encode(damaged), match.now));
+	notice.quits[0].seat = 3;
+	CHECK(Encode(notice).empty());
+	match.Drop(2, 0);
+	if (!match.Play(4000)) return;
+	CHECK_EQ(owner.Abandoned(), 0u);
+	CHECK_EQ(owner.WaitMask(), 4u);
+}
+
 void TeamAgreement()
 {
+	Match different(1);
+	different.Teams();
+	auto handshake = different.peers[2].session.TakeOutput();
+	Packet options;
+	if (handshake.empty() || !Decode(handshake.front(), options)) {
+		CHECK(false);
+		return;
+	}
+	CHECK(options.reconnectPause);
+	options.reconnectPause = false;
+	CHECK(!different.peers[0].session.Receive(Id(2), Encode(options), different.now));
+	CHECK_EQ(different.peers[0].session.Error(), std::string("inconsistent seat map or owner"));
 	Match match(3);
 	match.Teams();
 	const auto ready = match.peers[2].session.TakeOutput();
@@ -905,10 +1040,11 @@ void TeamAgreement()
 	CHECK_EQ(live.peers[2].session.WaitMask(), 8u);
 }
 
-void DepartureAfterTimeout()
+void DepartureAfterTimeout(bool voluntary = false)
 {
 	Match match(1, 2);
 	if (!match.Play(3500)) return;
+	const auto quit = match.peers[1].session.ConfirmQuit();
 	// No replies from seat 1, but Steam still lists both players.
 	match.current.mask = match.previous.mask = 1;
 	match.transit.clear();
@@ -917,9 +1053,11 @@ void DepartureAfterTimeout()
 	CHECK_EQ(s.Mask(), 1u);
 	CHECK_EQ(s.Excluded(), 2u);
 	CHECK(!s.LastPlayer());
+	if (voluntary) CHECK(s.Receive(Id(1), quit, match.now));
 	match.peers[0].view.mask = 1;
 	if (!match.Play(1750)) return;
 	CHECK(s.LastPlayer() && s.Error().empty());
+	CHECK_EQ(s.Abandoned(), voluntary ? 2u : 0u);
 }
 
 void IncompleteDeparture()
@@ -1177,6 +1315,7 @@ int main(int argc, char **argv)
 	FreezeAcrossExclusion(true);
 	ExitDuringResume(FinalResume::Missing);
 	ExitDuringResume(FinalResume::Partial);
+	ExitDuringResume(FinalResume::Partial, true);
 	ExitDuringResume(FinalResume::Delayed);
 	CancelReloadAfterLongWait();
 	for (unsigned n : {4u, 6u, 8u}) TeamWait(n);
@@ -1188,8 +1327,20 @@ int main(int argc, char **argv)
 	TeamExpiryDuringHandoff(false);
 	TeamExpiryDuringHandoff(true);
 	TeamSaveInterrupted();
+	QuitDuel(0);
+	QuitDuel(1);
+	QuitDuel(1, true);
+	for (unsigned n : {4u, 6u, 8u}) {
+		for (bool pause : {false, true}) {
+			QuitTeam(n, pause, false);
+			QuitTeam(n, pause, true);
+		}
+	}
+	QuitWhileWaiting();
+	UnconfirmedQuit();
 	TeamAgreement();
 	DepartureAfterTimeout();
+	DepartureAfterTimeout(true);
 	IncompleteDeparture();
 	PreserveResult();
 	Disagreement(true);

@@ -42,8 +42,16 @@ Packet Example(Kind kind)
 
 void RoundTripsAndTruncation()
 {
-	for (Kind kind : {Kind::Ready, Kind::Input, Kind::Frame, Kind::State, Kind::Abort, Kind::Confirm, Kind::Replay}) {
-		const Packet p = Example(kind);
+	for (Kind kind : {Kind::Ready, Kind::Input, Kind::Frame, Kind::State, Kind::Abort, Kind::Confirm, Kind::Replay,
+		Kind::Quit, Kind::Freeze}) {
+		Packet p = Example(kind);
+		if (kind == Kind::Quit) p.quits.push_back({p.seat, p.input.proof});
+		if (kind == Kind::Freeze) {
+			p.remaining = p.mask;
+			p.mask |= 6;
+			p.next = 21;
+			p.quits = {{1, p.input.proof}, {2, p.abort.proof}};
+		}
 		const std::string wire = Encode(p);
 		Packet out;
 		CHECK(!wire.empty());
@@ -58,7 +66,16 @@ void RoundTripsAndTruncation()
 			CHECK(out.roster == p.roster);
 			CHECK_EQ(out.owner, p.owner);
 			CHECK(out.costs == p.costs);
-			CHECK_EQ(wire.size(), 169u);
+			CHECK_EQ(wire.size(), 170u);
+			CHECK(!out.reconnectPause);
+			auto withPause = p;
+			withPause.reconnectPause = true;
+			Packet enabled;
+			CHECK(Decode(Encode(withPause), enabled));
+			CHECK(enabled.reconnectPause);
+			auto bad = wire;
+			bad.back() = 2;
+			CHECK(!Decode(bad, enabled));
 			CHECK(out.publicKey == p.publicKey);
 			CHECK_EQ(wire.substr(88, 3), std::string("\x07\xf4\x01"));
 		}
@@ -83,7 +100,7 @@ void RoundTripsAndTruncation()
 			for (unsigned i = 0; i < 8; ++i) CHECK_EQ(out.state.counters[i], p.state.counters[i]);
 		}
 		if (kind == Kind::Abort) {
-			const char expected[] = "IRTC\x10\x05\x07\x81\x00\x99\xaa\xbb\xcc\xdd\xee\xff\x88\x77\x66\x55\x44\x33\x22\x11"
+			const char expected[] = "IRTC\x11\x05\x07\x81\x00\x99\xaa\xbb\xcc\xdd\xee\xff\x88\x77\x66\x55\x44\x33\x22\x11"
 				"\x00\x29\x00\x00\x00\x0cturn timeout";
 			CHECK_EQ(wire.substr(0, sizeof(expected) - 1), std::string(expected, sizeof(expected) - 1));
 			CHECK_EQ(out.abort.origin, p.abort.origin);
@@ -96,6 +113,7 @@ void RoundTripsAndTruncation()
 		const std::string before = Encode(out);
 		CHECK(!Decode(std::string(wire).replace(4, 1, 1, '\x01'), out));
 		CHECK(!Decode(std::string(wire).replace(4, 1, 1, '\x0f'), out));
+		CHECK(!Decode(std::string(wire).replace(4, 1, 1, '\x10'), out));
 		for (size_t size = 0; size < wire.size(); ++size) CHECK(!Decode(wire.substr(0, size), out));
 		CHECK(!Decode(wire + '\0', out));
 		CHECK_EQ(Encode(out), before);
@@ -167,7 +185,7 @@ void MigrationMessages()
 		p.next = 200;
 		p.history = kind == Kind::Resume ? 0xfedcba9876543210ull : 0;
 		const auto wire = Encode(p);
-		CHECK_EQ(wire.size(), 39u);
+		CHECK_EQ(wire.size(), kind == Kind::Freeze ? 40u : 39u);
 		CHECK(Decode(wire, out));
 		CHECK(out.kind == kind && out.remaining == p.remaining && out.next == p.next && out.history == p.history);
 		CHECK_EQ(Encode(out), wire);

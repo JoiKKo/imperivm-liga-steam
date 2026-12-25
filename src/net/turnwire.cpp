@@ -18,7 +18,7 @@ bool ValidAbortReason(const std::string &reason)
 
 namespace {
 constexpr char kMagic[] = "IRTC";
-constexpr unsigned kVersion = 16;
+constexpr unsigned kVersion = 17;
 static_assert(kSeats == 8 && kMaxCommands <= UINT16_MAX && kMaxPacket <= UINT16_MAX);
 
 bool Active(unsigned mask, unsigned seat)
@@ -39,8 +39,19 @@ bool ValidBatch(const Input &b, unsigned mask)
 
 bool ValidBody(const Packet &p)
 {
+	if (!p.quits.empty()) {
+		if (p.kind != Kind::Quit && p.kind != Kind::Freeze) return false;
+		unsigned seen = 0;
+		for (const auto &q : p.quits) {
+			if (!Active(p.mask & ~p.remaining & ~seen, q.seat)) return false;
+			seen |= 1u << q.seat;
+		}
+	}
 	switch (p.kind) {
+	case Kind::Quit:
+		return p.quits.size() == 1 && p.quits.front().seat == p.seat;
 	case Kind::TeamReady:
+		if (!p.reconnectPause && p.waitUsed) return false;
 		if (!p.teamSide || p.teamSide == p.teams || p.teams >= (1u << kSeats) || ((p.mask | p.waitUsed | p.teamSide) & ~p.teams))
 			return false;
 		for (unsigned i = 0; i < kSeats; ++i) {
@@ -160,6 +171,8 @@ std::string Encode(const Packet &p)
 	Put(out, p.lobby, 8);
 	Put(out, p.match, 8);
 	switch (p.kind) {
+	case Kind::Quit:
+		break;
 	case Kind::TeamReady:
 		Put(out, p.teams, 1);
 		Put(out, p.teamSide, 1);
@@ -171,6 +184,7 @@ std::string Encode(const Packet &p)
 		Put(out, p.owner, 1);
 		for (uint16_t cost : p.costs) Put(out, cost, 2);
 		out.append(reinterpret_cast<const char *>(p.publicKey.data()), p.publicKey.size());
+		Put(out, p.reconnectPause, 1);
 		break;
 	case Kind::Confirm:
 		Put(out, p.coordinator, 1);
@@ -221,6 +235,11 @@ std::string Encode(const Packet &p)
 		out.append(reinterpret_cast<const char *>(p.abort.proof.data()), p.abort.proof.size());
 		break;
 	}
+	if (p.kind == Kind::Freeze) Put(out, p.quits.size(), 1);
+	for (const auto &q : p.quits) {
+		Put(out, q.seat, 1);
+		out.append(reinterpret_cast<const char *>(q.proof.data()), q.proof.size());
+	}
 	return out;
 }
 
@@ -238,6 +257,8 @@ bool Decode(const std::string &wire, Packet &packet)
 	p.match = in.Get(8);
 	if (!ValidHeader(p)) return false;
 	switch (p.kind) {
+	case Kind::Quit:
+		break;
 	case Kind::TeamReady:
 		p.teams = in.Number(1);
 		p.teamSide = in.Number(1);
@@ -249,6 +270,8 @@ bool Decode(const std::string &wire, Packet &packet)
 		p.owner = in.Number(1);
 		for (auto &cost : p.costs) cost = static_cast<uint16_t>(in.Get(2));
 		for (auto &byte : p.publicKey) byte = static_cast<uint8_t>(in.Get(1));
+		if (in.data.size() != 1 || static_cast<unsigned char>(in.data.front()) > 1) return false;
+		p.reconnectPause = in.Number(1) != 0;
 		break;
 	case Kind::Confirm:
 		p.coordinator = in.Number(1);
@@ -313,6 +336,17 @@ bool Decode(const std::string &wire, Packet &packet)
 	}
 	default:
 		return false;
+	}
+	if (p.kind == Kind::Quit || p.kind == Kind::Freeze) {
+		constexpr size_t noticeSize = 1 + sizeof(Proof);
+		const unsigned count = p.kind == Kind::Freeze ? in.Number(1) : 1;
+		if (!in.ok || count > kSeats || in.data.size() != count * noticeSize) return false;
+		while (!in.data.empty()) {
+			QuitNotice q;
+			q.seat = in.Number(1);
+			for (auto &byte : q.proof) byte = static_cast<uint8_t>(in.Get(1));
+			p.quits.push_back(q);
+		}
 	}
 	if (!in.ok || !in.data.empty() || !ValidBody(p)) return false;
 	packet = std::move(p);

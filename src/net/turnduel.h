@@ -6,7 +6,7 @@
 #include <cstdint>
 
 namespace turns {
-enum class DuelDecision { Wait, PreserveResult, Surrender, Timeout };
+enum class DuelDecision { Wait, PreserveResult, Surrender, Abandoned, NoPause, Timeout };
 
 // The turn clock is stopped while the survivor waits. A failed transfer
 // returns to the original deadline, even when it fails after the cutoff.
@@ -31,10 +31,12 @@ public:
 
 	bool Expired(uint64_t now) const { return active_ && !reloading_ && !SecondsLeft(now); }
 
-	DuelDecision Resolve(uint64_t now, bool bothPlaying, bool rivalSurrendered)
+	DuelDecision Resolve(uint64_t now, bool bothPlaying, bool rivalSurrendered, bool rivalQuit, bool reconnectPause)
 	{
 		if (rivalSurrendered) return DuelDecision::Surrender;
 		if (!bothPlaying) return DuelDecision::PreserveResult;
+		if (rivalQuit) return DuelDecision::Abandoned;
+		if (!reconnectPause) return DuelDecision::NoPause;
 		Start(now);
 		return Expired(now) ? DuelDecision::Timeout : DuelDecision::Wait;
 	}
