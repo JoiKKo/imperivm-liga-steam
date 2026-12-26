@@ -73,6 +73,7 @@ public:
 	unsigned AbortTick() const { return abortTick_; }
 	bool StateMismatch() const;
 	const std::string &ComparedStates() const { return comparedStates_; }
+	const SyncSnapshot *ComparedPair() const { return comparedStates_.empty() ? nullptr : pair_.data(); }
 	unsigned Checked() const { return checked_; }
 	unsigned Coordinator() const { return election_.seat; }
 	const char *ElectionReason() const { return election_.reason; }
@@ -167,5 +168,6 @@ private:
 	std::vector<std::string> output_;
 	unsigned abortOrigin_ = kSeats, abortSender_ = kSeats, abortTick_ = 0;
 	std::string error_, comparedStates_;
+	std::array<SyncSnapshot, 2> pair_{};
 };
 }

@@ -169,6 +169,16 @@ std::string DesyncContext(unsigned tick)
 		", original tick " + std::to_string(tick) + ", local seat " + std::to_string(g.room.local);
 }
 
+void ReportTransport(unsigned tick, unsigned reason)
+{
+	const auto &g = g_turns;
+	const auto &s = g.session;
+	const auto seat = [](unsigned i) { return i < turns::kSeats ? i + 1 : 0u; };
+	telemetry::Stopped({reason, tick, g.original.generation, seat(s.AbortOrigin()), seat(s.AbortSender()),
+		s.Started() ? seat(s.Owner()) : 0, s.Started() ? seat(s.Coordinator()) : 0,
+		s.Started() ? s.Mask() : 0u, s.QueuedFrames(), s.Checked()}, s.ComparedPair());
+}
+
 void ReportStop()
 {
 	const auto &g = g_turns;
@@ -213,6 +223,14 @@ void ReportStop()
 		if (!s.ComparedStates().empty()) text += "Compared snapshots (columns in desync.txt):\r\n" + s.ComparedStates();
 		SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick), s.ComparedStates(), g.original.generation, false);
 	}
+	const auto &why = s.Error();
+	const auto contains = [&](const char *part) { return why.find(part) != std::string::npos; };
+	ReportTransport(tick, s.StateMismatch() ? 1 : why == "turn timeout" ? 3 : why == "team wait timeout" ? 4 :
+		(contains("roster") || contains("seat") || contains("membership")) ? 5 :
+		(contains("coordinator") || contains("election")) ? 6 :
+		(contains("input") || contains("queue") || contains("backlog")) ? 7 :
+		(contains("frame") || contains("tick") || contains("turn")) ? 8 :
+		(contains("reload") || contains("freeze") || contains("resume")) ? 9 : 10);
 	EnsureLogDir();
 	if (!WriteFileAll(DiskPath("logs/imperivm/rejoin/turns.txt"), text))
 		LogW("net", "coordinated turns: could not save the cancellation report");
@@ -699,6 +717,7 @@ void TurnRecordState(SyncSnapshot &s)
 	// After cutover the native gate only contains the local seat. Keep
 	// the same roster in the diagnostic ring as in the state comparison.
 	s.mask = g.session.StateMask();
+	telemetry::Generation(g.original.generation);
 	// Read defeat at the same tick as the counters. The end screen and
 	// player states at packet arrival may already belong to a later turn.
 	const auto *game = static_cast<const char *>(g.game);
@@ -840,6 +859,7 @@ void TurnGameThreadTick()
 			const unsigned tick = g.session.DesyncTick();
 			LogW("net", "coordinated turns: local desync after defeat on tick %u, seat %u", tick, g.room.local);
 			SaveTurnDesync(static_cast<int>(tick), DesyncContext(tick) + ", local exit after defeat", g.session.ComparedStates(), g.original.generation, true);
+			ReportTransport(tick, 2);
 			UiToast(Tr("You went out of sync after defeat. Returning to the menu."), true);
 		} else UiToast(Tr("You fell too far behind to catch up. Returning to the menu."), true);
 		if (!RejoinExitToMenu(g.game)) {

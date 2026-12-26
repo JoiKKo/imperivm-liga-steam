@@ -195,7 +195,7 @@ const char *TipOf(const Row &r)
 	case kCheckUpdates: return "Looks right now for a newer version of the mod.";
 	case kLogLevel: return "How much the mod writes down of what happens. The detailed one helps to find a problem; the normal one is enough to play.";
 	case kTelemetry: return sizeof(telemetry::kProject) == 1 ? "Local test only. Encrypted summaries expire after 7 days. Turning this off clears them." :
-		"After play, send timing, errors, match and exit details to Supabase. Reports expire after 30 days. Name sharing is optional. Turning this off clears queued reports.";
+		"Send timing, match events, sync counters and error locations to Supabase after play. Reports expire in 30 days. Name optional. Disable to clear the queue.";
 	case kShareName: return "Optional. Include only your own display name in private match reports for 30 days. No Steam ID or chat. Turning this off clears queued reports.";
 	case kPurge: return "Remove pending diagnostics on this PC.";
 	case kOpenLogs: return "Opens the folder with the files where the mod writes down what happens.";

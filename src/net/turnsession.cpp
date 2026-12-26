@@ -535,6 +535,7 @@ bool Session::ResolveSplit(const Check &check, unsigned members, unsigned previo
 	}
 	if (isolated && seen != members) return true;
 	// Preserve every available sample, including matching seats, without waiting for missing votes or enlarging the abort.
+	pair_ = {a, b};
 	comparedStates_.clear();
 	for (unsigned i = 0; i < kSeats; ++i) {
 		if (seen & (1u << i)) comparedStates_ += "Seat " + std::to_string(i) + ": " + SyncSnapshotLine(check.states[i]) + "\r\n";

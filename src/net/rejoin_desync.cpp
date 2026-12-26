@@ -73,6 +73,7 @@ uint32_t __fastcall HookGetHash(void *state)
 #if IMPERIVM_COORDINATED_TURNS
 	TurnRecordState(s);
 #endif
+	telemetry::Snapshot(s);
 	{
 		std::lock_guard<std::mutex> lock(g_syncMx);
 		g_motion[g_ringNext] = {PathSearches(), PathUnannouncedChanges(), PathGoalTies(), SimulationPrecision::TakeModes()};
@@ -90,6 +91,24 @@ std::vector<SyncSnapshot> Snapshots()
 	std::vector<SyncSnapshot> out(g_ring.begin() + static_cast<std::ptrdiff_t>(g_ringNext), g_ring.end());
 	out.insert(out.end(), g_ring.begin(), g_ring.begin() + static_cast<std::ptrdiff_t>(g_ringNext));
 	return out;
+}
+
+void ReportMotion(unsigned tick)
+{
+	if (!telemetry::enabled.load(std::memory_order_relaxed)) return;
+	telemetry::Motion rows[kSnapshotsKept] = {};
+	unsigned n = 0;
+	{
+		std::lock_guard<std::mutex> lock(g_syncMx);
+		const size_t first = g_ring.size() == kSnapshotsKept ? g_ringNext : 0;
+		for (size_t i = 0; i < g_ring.size(); ++i) {
+			const auto at = (first + i) % kSnapshotsKept;
+			const auto &m = g_motion[at];
+			if (g_ring[at].tick >= 0)
+				rows[n++] = {static_cast<unsigned>(g_ring[at].tick), m.searches, m.changes, m.ties, m.modes};
+		}
+	}
+	telemetry::Routes(rows, n, tick);
 }
 
 std::string MotionLines()
@@ -169,6 +188,7 @@ void SaveTurnDesync(int tick, const std::string &context, const std::string &com
 	// request or wait for replies from the other players.
 	const auto mine = Snapshots();
 	telemetry::Failure(tick, generation, mine, isolated);
+	ReportMotion(tick);
 	std::string text = "[COORDINATED DESYNC]\n" + context + "\n";
 	if (!SyncFind(mine, tick)) text += "Local snapshot for the original tick is unavailable.\n";
 	text += MotionLines();
@@ -187,6 +207,7 @@ void DesyncReport(unsigned tick, unsigned hash, unsigned compared)
 {
 	const std::vector<SyncSnapshot> mine = Snapshots();
 	telemetry::Failure(tick, 0, mine, false);
+	ReportMotion(tick);
 	const SyncSnapshot *at = SyncFind(mine, static_cast<int32_t>(tick));
 	const auto match = SteamGameStartedAtMs();
 	const auto transport = Transport();

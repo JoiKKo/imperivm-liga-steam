@@ -855,11 +855,14 @@ void ReportedSplit8069(bool replaySplit, bool brokenLink)
 			}
 			CHECK_EQ(s.AbortTick(), 8069u);
 			telemetry::Failure(s.AbortTick(), 0, {before, snapshot(local)}, false);
+			telemetry::Stopped({1, s.AbortTick()}, s.ComparedPair());
 			telemetry::End();
 			telemetry::Report observation;
 			CHECK_EQ(telemetry::TakeForTest(observation), telemetry::enabled.load());
 			if (telemetry::enabled) {
 				CHECK_EQ(observation.tick, 8069u);
+				CHECK(observation.diag.hasPair);
+				CHECK(!SyncSnapshotDiff(observation.diag.compared[0], observation.diag.compared[1]).empty());
 				CHECK_EQ(observation.samples, 2u);
 				CHECK_EQ(observation.trail[0].counters[0], snapshot(local).counters[0]);
 			}

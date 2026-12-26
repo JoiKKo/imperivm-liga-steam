@@ -747,7 +747,7 @@ bool OptionsUiOfferDiagnostics()
 	// Later or Escape skips this session without saving a choice.
 	MutableConfig().telemetrySharing = telemetry::Sharing::Off;
 	ModUiChoose(Tr("Optional diagnostics"),
-		Tr("Diagnostics are on by default. After play, Liga Steam sends timing, errors and sync counters to Supabase, without names or chat. Reports are kept for 30 days and totals for 90. You can change this in Options > System. Later skips this session."),
+		Tr("Diagnostics are on by default. After play, Supabase receives timing, match events, sync counters and error locations. No chat or memory dumps. Reports last 30 days, totals 90. Change in Options > System. Later skips this session."),
 		Tr("Keep enabled"), [] { OptionsSetTelemetrySharing(true); },
 		Tr("Disable"), [] { OptionsSetTelemetrySharing(false); });
 	return true;

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,15 @@ std::string MatchRef(uint64_t room, uint64_t started, int64_t rankedId)
 	return ref == std::string(32, '0') ? "" : ref;
 }
 
+std::string BroadcastRef(uint64_t room, unsigned first, unsigned slots, unsigned threads)
+{
+	if (!enabled.load() || !room) return {};
+	// Joining later changes the number of buffered blocks, not the first one.
+	Sha256 sha;
+	sha.Add("live/" + std::to_string(room) + "/" + std::to_string(first) + "/" + std::to_string(slots) + "/" + std::to_string(threads));
+	return sha.Hex().substr(0, 32);
+}
+
 bool ValidKey(const char *text, size_t length) noexcept
 {
 	if (!text || std::strlen(text) != length) return false;
@@ -68,12 +78,99 @@ void Report::Freeze(unsigned turn, unsigned reload, const std::vector<SyncSnapsh
 	}
 }
 
+static std::string DiagnosticJson(const Diagnostics &d)
+{
+	std::string out;
+	auto values = [&](std::initializer_list<unsigned> list) {
+		out += '[';
+		bool comma = false;
+		for (auto value : list) {
+			if (comma) out += ',';
+			out += std::to_string(value);
+			comma = true;
+		}
+		out += ']';
+	};
+	auto incident = [&](const Incident &f) {
+		out += "{\"site\":";
+		values({f.code, f.site.module, f.site.offset, f.op, f.area, f.thread, f.phase, f.ms, f.tick, f.resumed});
+		out += ",\"frames\":[";
+		for (unsigned i = 0; i < f.depth && i < 5; ++i) {
+			if (i) out += ',';
+			values({f.frames[i].module, f.frames[i].offset});
+		}
+		out += "]}";
+	};
+	out += "{\"state\":";
+	values({d.elapsed, d.tick, d.generation, d.clock, d.mask, d.turn, d.speed, d.delay});
+	out += ",\"counts\":";
+	values({d.faultCount, d.hangCount, d.skipped});
+	out += ",\"faults\":[";
+	if (d.faultCount) incident(d.first);
+	if (d.faultCount > 1) {
+		out += ',';
+		incident(d.last);
+	}
+	out += "],\"hang\":";
+	if (d.hangCount) incident(d.stall);
+	else out += "null";
+	out += ",\"steps\":[";
+	for (unsigned i = 0; i < d.count; ++i) {
+		if (i) out += ',';
+		const auto &s = d.steps[i];
+		values({s.kind, s.ms, s.tick, s.detail});
+	}
+	out += "],\"paths\":[";
+	for (unsigned i = 0; i < d.pathCount; ++i) {
+		if (i) out += ',';
+		const auto &p = d.paths[i];
+		values({p.tick, p.searches, p.changes, p.ties, p.modes});
+	}
+	out += "],\"stop\":";
+	const auto &t = d.stop;
+	if (t.reason) values({t.reason, t.tick, t.generation, t.origin, t.sender, t.owner, t.coordinator, t.mask, t.queued, t.checked});
+	else out += "null";
+	out += ",\"compared\":[";
+	if (d.hasPair) {
+		const auto &a = d.compared[0];
+		const auto &b = d.compared[1];
+		bool comma = false;
+		auto diff = [&](unsigned i, unsigned x, unsigned y) {
+			if (x == y) return;
+			if (comma) out += ',';
+			values({i, x, y});
+			comma = true;
+		};
+		for (unsigned i = 0; i < 8; ++i) diff(i + 1, a.counters[i], b.counters[i]);
+		diff(9, a.turn, b.turn);
+		diff(10, a.mask, b.mask);
+		diff(11, a.speed, b.speed);
+		diff(12, a.clock, b.clock);
+	}
+	out += "],\"playback\":";
+	if (!d.mismatches) out += "null";
+	else {
+		out += "{\"state\":";
+		values({d.bucket, d.buckets, d.lastGood, d.options, d.mismatches});
+		out += ",\"values\":[";
+		bool comma = false;
+		for (unsigned i = 0; i < 8; ++i) {
+			if (d.expected[i] == d.actual[i]) continue;
+			if (comma) out += ',';
+			values({i, d.expected[i], d.actual[i]});
+			comma = true;
+		}
+		out += "]}";
+	}
+	return out + "}";
+}
+
 std::string Report::Encode(const std::string &id, const std::string &version, const std::string &build) const
 {
 	if (!ValidKey(id.c_str(), 32) || !ValidKey(build.c_str(), 12) || version.empty() || version.size() > 16 ||
 		version.find_first_not_of("0123456789.") != std::string::npos) return {};
 	const bool linked = ValidKey(attempt, 32);
-	std::string out = "{\"schema\":2,\"id\":\"" + id + "\",\"attempt\":\"" + (linked ? std::string(attempt) : id) +
+	std::string out = "{\"schema\":3,\"id\":\"" + id + "\",\"attempt\":\"" + (linked ? std::string(attempt) : id) +
 		"\",\"version\":\"" + version + "\",\"build\":\"" + build + "\"";
 	auto field = [&](const char *name, unsigned value) {
 		out += ",\"";
@@ -111,6 +208,7 @@ std::string Report::Encode(const std::string &id, const std::string &version, co
 		for (auto n : {s.turn, s.mask, s.speed, s.clock}) out += "," + std::to_string(n);
 		out += "]";
 	}
-	return out + "]}";
+	out += "],\"diag\":" + DiagnosticJson(diag) + "}";
+	return out.size() <= 15000 ? out : std::string();
 }
 }

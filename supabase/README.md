@@ -33,7 +33,7 @@ tools\run-tests.bat
 npm ci --prefix supabase/tests --ignore-scripts --no-audit --no-fund
 $native = & build\tests\isolated\telemetry\test_telemetry_worker.exe --fixture
 if ($LASTEXITCODE) { throw 'Worker failed' }
-$native | Where-Object { $_.StartsWith('{"schema":2') } | Set-Content -Encoding ascii build/native-test.json
+$native | Where-Object { $_.StartsWith('{"schema":3') } | Set-Content -Encoding ascii build/native-test.json
 node supabase/tests/local.mjs build/demo-test.json build/native-test.json
 node supabase/tests/panel.mjs build/demo-test.json build/panel-local.html
 ```
@@ -48,6 +48,25 @@ Para comparar el orden de las pruebas, ejecutar `build/tests/test_turnsession.ex
 4. Generar en un directorio de compilación nuevo la DLL con CMake y los dos argumentos de `cmake-publico.txt`. El ticket de escritura es público y revocable. Nunca introducir la clave de lectura, el secreto de Supabase ni la contraseña de Postgres en la DLL. El panel privado `panel.html` se abre como archivo local y requiere la clave de lectura. El navegador la conserva en memoria hasta salir o transcurridos 15 minutos. El panel permite leer datos y descargar diagnósticos. No cambia resultados de la Liga.
 5. Validar acceso denegado sin clave, administración, cuota y borrado con datos sintéticos. Comprobar que la tarea `liga-retention` de pg_cron está activa. El detalle se agrupa por día UTC y se retira al alcanzar 30 días de calendario. Los totales se retienen 90 días. La cuota permite 60 solicitudes por origen seudonimizado y minuto. Verificar los encabezados del proxy y las cuotas de infraestructura. Un ticket público no garantiza la autenticidad de un reporte. No usarlo para sanciones.
 6. Hacer una partida con dos equipos y un espectador usando la misma DLL. Comparar FPS, latencia, controles de sincronía y tráfico con la opción desactivada y activada. Probar inicio fallido, pausa, caída del receptor, retorno al menú, desync inducido y retroceso en directo. Comprobar que el destino local anterior queda aislado. No publicar hasta completar esta validación.
+
+## Diagnóstico ampliado del esquema 3
+
+El receptor admite los esquemas 1, 2 y 3 en paralelo. Los campos ausentes en informes antiguos significan que falta información. En el panel se puede buscar la referencia del caso, el código hexadecimal de la excepción, el módulo o un alias autorizado. La primera avería, la última si hay varias y el primer bloqueo se conservan por separado. Los grupos de 24 horas cuentan informes y referencias distintas por compilación, ubicación, fase y operación. Dos informes no demuestran que sean dos personas.
+
+Cada informe nuevo incluye un objeto `diag` numérico de tamaño limitado.
+
+- `state` contiene milisegundos desde el inicio de la observación, último turno, generación, reloj, máscara de plazas, duración del turno, velocidad y retardo. `steps` conserva el inicio y hasta 15 pasos posteriores con tiempo relativo, turno y detalle numérico. `counts` indica cuántas excepciones, bloqueos y pasos omitidos hubo.
+- `faults` y `hang` distinguen acceso de lectura, escritura o ejecución, dirección nula o próxima a cero, hilo, fase y punto relativo de código. La lista de módulos permitidos está en `Identify`. Una biblioteca ajena se reduce a una categoría sin su nombre ni desplazamiento. Se incluyen hasta cinco posibles llamadas de juego o mod. Son indicios de la pila y pueden ser falsos positivos. Una respuesta posterior del bucle de interfaz indica actividad después del fallo. Su ausencia no demuestra que el juego se cerrara.
+- `stop` registra categoría de parada, turno original, recarga, plazas de origen, emisor, anfitrión, coordinador, máscara, cola y estados comprobados. `compared` conserva únicamente los contadores distintos de dos muestras vistas por el detector local. El panel separa esto del contraste de informes independientes de la misma generación y turno. `paths` muestra hasta ocho lecturas cercanas del cálculo de rutas. Ni las estadísticas locales ni el retardo participan en la votación de estados.
+- `playback` contiene el primer bloque distinto, el número de bloques disponibles entonces, el último turno coincidente previo, las opciones de la grabación, el número de discrepancias y pares de valores esperados y observados. El directo y las grabaciones guardadas se contabilizan por separado. Una referencia de emisión agrupa intentos de la misma sala con igual turno y contadores iniciales, sin transmitir el identificador de sala. Es una agrupación orientativa. No identifica al espectador ni garantiza que se trate de personas diferentes. No se envían archivos, rutas, chat, volcados de memoria, registros de CPU ni direcciones absolutas.
+
+El trabajador puede actualizar el marcador local cifrado durante la partida. Se activa al detectar un fallo y sustituye el marcador anterior solo si termina de escribir el nuevo. La subida a Supabase se aplaza hasta salir de la partida. Un proceso que termina inmediatamente puede impedir guardar la última observación.
+
+### Símbolos privados
+
+La compilación Release de Liga genera `winmm.pdb` junto a la DLL. El paquete público contiene exclusivamente `winmm.dll`. Conserva la pareja exacta en la carpeta privada del panel, bajo `symbols/<12 primeros dígitos hexadecimales del SHA-256 de la DLL>/`. El PDB contiene información local del desarrollador y queda fuera de Git y del paquete de actualización.
+
+El informe diario utiliza `telemetry-symbols.ps1` junto al script de lectura. Busca `llvm-symbolizer.exe` en la instalación de MSVC y comprueba la compilación antes de resolver los desplazamientos de la DLL. Solo devuelve el nombre de la función, el archivo fuente sin directorios y la línea cuando existen símbolos compatibles. La optimización y las funciones integradas pueden limitar la precisión. No descarga símbolos ni los envía a Supabase.
 
 ## Consultar las incidencias
 

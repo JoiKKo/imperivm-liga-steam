@@ -8,14 +8,61 @@ const bounds = {
 }
 
 const detailBounds = {...bounds, flags:262143, seat:8, started:4102444800000, refusal:6, target:8, state:3, retries:255, clock:undefined}
+const contextBounds = {...detailBounds, module:18, flags:524287}
+const keys = (value,names) => value && typeof value==='object' && !Array.isArray(value) &&
+  Object.keys(value).length===names.length && names.every(k=>Object.hasOwn(value,k))
+const tuple = (a,size) => Array.isArray(a) && a.length===size && a.every(x=>uint(x))
+const point = (module,offset) => module<=18 && ((module!==0 && module!==18) || offset===0)
+function incident(f,hang,elapsed){
+  if(!keys(f,['site','frames']) || !tuple(f.site,10) || !Array.isArray(f.frames) || f.frames.length>5) return false
+  const [code,module,offset,op,area,thread,phase,ms,,resumed]=f.site
+  if(hang!==(code===0) || !point(module,offset) || op>3 || area>3 || thread>2 || !phase || phase>33 || (phase>=12 && code!==0xe06d7363) ||
+     (code!==0xc0000005 && (op || area)) || ms+resumed>elapsed) return false
+  return f.frames.every(p=>tuple(p,2) && (p[0]===1 || p[0]===2))
+}
+function context(e){
+  const d=e.diag
+  if(!keys(d,['state','counts','faults','hang','steps','paths','stop','compared','playback']) ||
+      !tuple(d.state,8) || d.state[4]>255 || !tuple(d.counts,3)) return false
+  const elapsed=d.state[0], [faults,hangs]=d.counts
+  if(!Array.isArray(d.faults) || d.faults.length!==Math.min(2,faults) ||
+     !d.faults.every(f=>incident(f,false,elapsed)) ||
+     (hangs?!(e.flags&64)||!incident(d.hang,true,elapsed):d.hang!==null)) return false
+  if(faults){
+    const [code,module,offset]=d.faults[0].site
+    if(!(e.flags&128) || e.code!==code || e.module!==module || e.offset!==offset) return false
+  }else if(e.code || e.module || e.offset || (e.flags&128)) return false
+  if(!Array.isArray(d.steps) || d.steps.length>16 ||
+     !d.steps.every((s,i)=>tuple(s,4) && s[0]>=1 && s[0]<=23 && s[1]<=elapsed && (!i||s[1]>=d.steps[i-1][1]))) return false
+  if(!Array.isArray(d.paths) || d.paths.length>8 || (d.paths.length && !(e.flags&24)) ||
+     !d.paths.every(p=>tuple(p,5) && p[0]<=e.tick)) return false
+  const t=d.stop
+  if(t!==null && (!tuple(t,10) || !t[0] || t[0]>10 || t.slice(3,7).some(x=>x>8) || t[7]>255))return false
+  if(!!(e.flags&262144)!==!!(t&&t[0]>=5))return false
+  if(!Array.isArray(d.compared) || d.compared.length>12)return false
+  if(d.compared.length && (!t || t[0]>2 || !(e.flags&24) || t[1]!==e.tick || t[2]!==e.generation ||
+     !d.compared.every((v,i)=>tuple(v,3)&&v[0]>=1&&v[0]<=12&&v[1]!==v[2]&&(!i||v[0]>d.compared[i-1][0]))))return false
+  const p=d.playback
+  if(p===null) return true
+  if(!(e.flags&256) || ![6,7].includes(e.mode) || e.role!==3 || !keys(p,['state','values']) ||
+     !tuple(p.state,5) || p.state[0]>=p.state[1] || p.state[3]>255 || !p.state[4] ||
+     !Array.isArray(p.values) || !p.values.length || p.values.length>8) return false
+  let mask=0
+  for(const entry of p.values){
+    if(!tuple(entry,3) || entry[0]>7 || entry[1]===entry[2] || (mask&(1<<entry[0]))) return false
+    mask|=1<<entry[0]
+  }
+  return mask===e.difference
+}
 export function accepts(e) {
-  if (!e || ![1,2].includes(e.schema) || !hex(e.id,32) || !hex(e.attempt,32) || !hex(e.build,12) ||
+  if (!e || ![1,2,3].includes(e.schema) || !hex(e.id,32) || !hex(e.attempt,32) || !hex(e.build,12) ||
       typeof e.version !== 'string' || !/^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/.test(e.version) ||
-      Object.keys(e).length !== Object.keys(bounds).length + (e.schema === 2 ? 14 : 6)) return false
-  for (const [k, max] of Object.entries(e.schema === 2 ? detailBounds : bounds)) {
+      Object.keys(e).length !== Object.keys(bounds).length + (e.schema === 3 ? 15 : e.schema === 2 ? 14 : 6)) return false
+  for (const [k, max] of Object.entries(e.schema === 3 ? contextBounds : e.schema === 2 ? detailBounds : bounds)) {
     if (!Object.hasOwn(e,k) || !uint(e[k], max)) return false
   }
-  if (e.schema === 2) {
+  if (e.schema === 3 && !context(e)) return false
+  if (e.schema >= 2) {
     if (typeof e.player !== 'string' || new TextEncoder().encode(e.player).length>96 ||
         /[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(e.player)) return false
     if ((e.player && !e.seat) || (e.seat && (![1,2].includes(e.role) || !e.started || e.mode<1 || e.mode>5))) return false

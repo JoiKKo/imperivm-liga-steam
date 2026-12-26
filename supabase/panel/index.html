@@ -59,9 +59,11 @@ dialog{color:var(--ink);width:92%;max-height:85vh}dialog::backdrop{background:#0
 <div id="chart"></div><div class="row dim"><span id="from"></span><span id="probe" aria-live="polite"></span><span id="to"></span></div></div>
 <div class="card"><div class="row"><h2>Alertas de las últimas 24 h</h2><small id="alertCount"></small></div><div class="list" id="alerts"></div></div>
 </div>
+<div class="card" id="patternsCard" hidden><h2>Excepciones y bloqueos de las últimas 24 h</h2><div class="list" id="patterns"></div>
+<small>Se agrupan por compilación, ubicación, operación y fase. Un caso puede tener varios informes.</small></div>
 <div class="card" id="signals"><h2>Salidas y reconexiones</h2><div class="list" id="departures"></div>
 <small>Se cuenta cada partida una vez por señal. Una excepción por sí sola no confirma un cierre. Los informes antiguos pueden carecer del motivo.</small></div>
-<div class="card"><div class="row"><h2>Incidencias recientes</h2><div class="controls"><input type="search" autocomplete="off" id="find" placeholder="Jugador o código de partida" aria-label="Buscar por jugador o partida"><select id="category" aria-label="Filtrar incidencias"><option value="">Todas las incidencias</option></select></div></div>
+<div class="card"><div class="row"><h2>Incidencias recientes</h2><div class="controls"><input type="search" autocomplete="off" id="find" placeholder="Jugador, caso o excepción" aria-label="Buscar por jugador o partida"><select id="category" aria-label="Filtrar incidencias"><option value="">Todas las incidencias</option></select></div></div>
 <div class="scroll"><table><thead><tr><th>Recepción UTC</th><th>Partida y participantes</th><th>Incidencia</th><th>Modo</th><th>Versión</th><th>Turno / tick</th><th>Informes</th><th>Diagnóstico</th></tr></thead><tbody id="cases"></tbody></table></div>
 <div class="row" id="more"><small id="coverage"></small><button id="next">Ver más</button></div></div>
 <div class="pair" style="margin-top:15px"><div class="card"><h2>Comparativa de las versiones del periodo</h2>
@@ -75,7 +77,7 @@ dialog{color:var(--ink);width:92%;max-height:85vh}dialog::backdrop{background:#0
 const project = ''
 const demo = null /* fixture */
 const $ = id=>document.getElementById(id)
-const labels=['Arranque fallido','Interrupción','Espera agotada','Desync de simulación','Desync tras derrota','Exclusión por retraso de turnos','Bloqueo de interfaz','Excepción','Repetición divergente','Reingreso en pausa','Resultado pendiente','Cierre inesperado','Cuenta atrás cancelada','Caída de red o Steam','Abandono confirmado','Reingreso rechazado','Cierre de ventana','Otro jugador perdió conexión']
+const labels=['Arranque fallido','Interrupción','Espera agotada','Desync de simulación','Desync tras derrota','Exclusión por retraso de turnos','Bloqueo de interfaz','Excepción','Repetición divergente','Reingreso en pausa','Resultado pendiente','Cierre inesperado','Cuenta atrás cancelada','Caída de red o Steam','Abandono confirmado','Reingreso rechazado','Cierre de ventana','Otro jugador perdió conexión','Interrupción de turnos']
 const modes=['Sala','Partida libre','Liga','Torneo','Guerra','Guardada','Directo','Repetición','Sistema','Resultados']
 const counters=['','Posiciones y retiradas (slots)','Temporizadores (threads)','Rutas','Exploración','Scripts','Órdenes de red','Extra','IA','Duración del turno','Jugadores','Velocidad','Reloj']
 const describe=n=>labels.filter((_,i)=>n&(1<<i) && (i!==1 || !(n&223232))).map(t=>t==='Interrupción'?'Interrupción sin causa conocida':t)
@@ -87,10 +89,63 @@ const roles=['Sistema','Anfitrión','Invitado','Espectador']
 const utc=ms=>new Date(ms).toISOString().slice(0,19).replace('T',' ')+' UTC'
 function caseTick(c){
  if(c.tick!=null)return c.tick
+ const stop=(c.reports||[]).find(r=>r.diag?.stop)?.diag.stop
+ if(stop)return stop[1]
  const lag=(c.reports||[]).filter(r=>(r.flags&32)&&!(r.flags&280)&&r.tick>0)
  return lag.length?Math.min(...lag.map(r=>r.tick)):null
 }
-function reportDetail(r){
+const images=['Sin módulo identificado','gbr.exe','winmm.dll','ntdll.dll','KernelBase.dll','kernel32.dll','user32.dll','d3d9.dll','ddraw.dll','dxgi.dll','d3d11.dll','steam_api.dll','steamclient.dll','GameOverlayRenderer.dll','ucrtbase.dll','vcruntime140.dll','d3dcompiler_47.dll','winmm de Windows','Otro módulo']
+const phases=['',...modes,'Carga','Control de excepción','Tarea en segundo plano','Actualización de juego','Rendimiento','Cola de juego','Mensaje de interfaz','Zoom','Pausa','Rutas comerciales','Dibujo de interfaz','Hilo gráfico','Hilo de juego','Etiquetas de clan','Lectura de contenido','Resumen','Mapa final','Petición de clan','Steam','Envío de guerra','Informe','PNG de guerra','Imagen de guerra']
+const actions=['','Cuenta atrás','Inicio','Carga','Carga terminada','Conexión o salida','Reingreso rechazado','Recarga','Recarga cancelada','Restauración correcta','Restauración fallida','Tiempo agotado','Retraso','Desync','Desync tras derrota','Divergencia visual','Excepción','Interfaz bloqueada','Interfaz activa','Fin','Pausa','Retroceso','Arranque fallido','Parada de turnos']
+const stops=['','Desync de partida','Desync tras derrota','Espera de turnos','Espera de equipo','Plazas','Coordinación','Cola de órdenes','Turnos','Recarga','Otra interrupción']
+const ops=['','Lectura','Escritura','Ejecución']
+const hex=n=>'0x'+n.toString(16).toUpperCase()
+const locationText=(m,o)=>images[m]+(m>0&&m<18?' + '+hex(o):'')
+const signature=(code,m,o,op,phase)=>[code?hex(code):'Bloqueo',locationText(m,o),ops[op],phases[phase]].filter(Boolean).join(' · ')
+const replayFlags=['En línea','Archivo de mods','Cola corta','Órdenes repetidas','IA de Liga','Avance rápido','Recarga','Reenvío solicitado']
+function timelineText([kind,ms,tick,detail]){
+ const reload=['','Datos','Plaza','Orden de carga','Confirmaciones','Salida','Inicio','Cargando']
+ const extra=kind===23?stops[detail]:kind===6?why[detail&255]+((detail>>8)&255?' · Plaza '+((detail>>8)&255):''):
+  [7,8].includes(kind)?reload[detail]:kind===5?flags(detail).join(' · '):
+  kind===4?detail+' ms':kind===16?hex(detail):[12,13,14,21].includes(kind)?'Turno '+detail:''
+ return ['+'+ms+' ms',tick?'T'+tick:'',actions[kind],extra].filter(Boolean).join(' · ')
+}
+function diagnosticLines(r,delta){
+ const lines=[],d=r.diag
+ const measures=[['load','Carga','ms'],['ping','Ping máx.','ms'],['gap','Silencio máx.','ms'],['fps','FPS mín.',''],['pauses','Pausas','']]
+ const metrics=measures.filter(([k])=>r[k]).map(([k,label,unit])=>label+' '+r[k]+unit)
+ if(metrics.length)lines.push(metrics.join(' · '))
+ if(r.sync&&delta)lines.push('Comparación del turno '+r.sync[0]+' · '+delta.indices.map(i=>counters[i]+' '+hex(r.sync[i])).join(' · '))
+ if(!d)return lines
+ const [elapsed,tick,generation,clock,mask,turn,speed,delay]=d.state
+ if(tick) lines.push('Último turno observado '+tick+' · Recarga '+generation+' · Reloj '+clock+' · Jugadores '+hex(mask)+' · Duración '+turn+' · Velocidad '+speed+' · Retardo '+delay)
+ if(d.counts[0]||d.counts[1])lines.push('Excepciones '+d.counts[0]+' · Bloqueos '+d.counts[1])
+ for(const f of [...d.faults,d.hang].filter(Boolean)){
+  const [code,m,o,op,area,thread,phase,ms,at,resumed]=f.site
+  lines.push(signature(code,m,o,op,phase),[thread?thread===1?'Hilo principal':'Hilo secundario':'',at?'Turno '+at:'','+'+ms+' ms',['','Dirección nula','Cerca de cero','Otra zona'][area]].filter(Boolean).join(' · '))
+  if(f.frames.length)lines.push('Posibles llamadas · '+f.frames.map(([m,o])=>locationText(m,o)).join(' → '))
+  lines.push(resumed?'La interfaz respondió '+resumed+' ms después':'Sin respuesta posterior registrada')
+ }
+ if(d.stop){
+  const [reason,t,gen,origin,sender,host,coordinator,players,queued,checked]=d.stop
+  lines.push(stops[reason]+' · Turno '+t+' · Recarga '+gen+' · Cola '+queued+' · Estados comprobados '+checked,
+   'Plazas · Origen '+(origin||'—')+' · Emisor '+(sender||'—')+' · Anfitrión '+(host||'—')+' · Coordinador '+(coordinator||'—')+' · Máscara '+hex(players))
+  if(d.compared?.length)lines.push('Diferencias vistas por este equipo',...d.compared.map(([i,x,y])=>counters[i]+' · '+hex(x)+' frente a '+hex(y)))
+ }
+ if(d.playback){
+  const [index,count,last,options,n]=d.playback.state
+  lines.push('Primer bloque diferente '+(index+1)+' de '+count+' · Último turno coincidente '+(last||'sin datos')+' · Bloques con diferencias '+n)
+  lines.push(replayFlags.filter((_,i)=>options&(1<<i)).join(' · ')||'Sin opciones marcadas')
+  for(const [i,want,got] of d.playback.values)lines.push(counters[i+1]+' · Grabado '+hex(want)+' · Observado '+hex(got))
+ }
+ if(d.paths.length){
+  lines.push('Rutas · Turno, búsquedas, cambios sin aviso, empates y modos de precisión')
+  for(const [t,n,c,ties,fp] of d.paths)lines.push([t,n,c,ties,hex(fp)].join(' · '))
+ }
+ if(d.steps.length)lines.push('Secuencia local de '+elapsed+' ms'+(d.counts[2]?' · '+d.counts[2]+' pasos omitidos':''),...d.steps.map(timelineText))
+ return lines
+}
+function reportDetail(r,delta){
  const seat=r.seat?' · Plaza '+r.seat:''
  const lines=[roles[r.role]+seat+' · '+utc(r.received),flags(r.flags).join(' · ')||'Sin señales registradas']
  if(r.refusal && r.role===2)lines.push('Rechazo recibido · '+why[r.refusal])
@@ -98,7 +153,8 @@ function reportDetail(r){
  if(r.seat===0 && r.started===0 && r.flags===4 && r.role)lines.push('Plazo de regreso agotado en el menú de Liga')
  if(r.seat===0 && r.started===0 && r.flags===16384 && r.role)lines.push('Rendición desde el menú de regreso')
  if(r.tick)lines.push('Turno '+r.tick+' · Recarga '+r.generation)
- if(r.code)lines.push('Excepción 0x'+r.code.toString(16))
+ if(r.code&&!r.diag)lines.push('Excepción '+hex(r.code))
+ lines.push(...diagnosticLines(r,delta))
  return lines.join('\n')
 }
 const pct=(x,y)=>y?(100*x/y).toLocaleString('es-ES',{maximumFractionDigits:2})+' %':'—'
@@ -112,7 +168,7 @@ labels.forEach((s,i)=>option($('category'),i,s))
 option($('category'),'unknown','Interrupción sin causa conocida')
 function clearSession(msg=''){
  requestId++;clearTimeout(timeout);data=null;secret='';$('key').value='';$('board').hidden=true;$('exit').hidden=true;$('gate').hidden=false
- $('modal').close();$('download').onclick=null;$('find').value='';$('departures').replaceChildren();$('reports').replaceChildren();$('status').textContent=msg
+ $('modal').close();$('download').onclick=null;$('patterns').replaceChildren();$('find').value='';$('departures').replaceChildren();$('reports').replaceChildren();$('status').textContent=msg
  for(const x of ['metrics','chart','compare','quality','cases','alerts','build','subject','detail','subtitle','probe','from','to','alertCount','coverage']) $(x).replaceChildren()
 }
 async function load(){
@@ -148,16 +204,17 @@ function inspect(c){
  for(const r of reports){
   const node=part($('reports'),'div','')
   part(node,'bdi',r.player||'Sin nombre compartido')
-  const txt=reportDetail(r)
+  const txt=reportDetail(r,c.delta)
   part(node,'span',txt)
   anonymous.push(txt)
  }
  if(caseTick(c)!=null)evidence.push('Primer turno notificado: '+caseTick(c))
  if(c.flags&32)evidence.push('Se agotó la ventana de turnos. El aviso puede proceder del coordinador y por sí solo no identifica al jugador afectado ni la causa.')
+ if(c.mode===6&&c.observations>1)evidence.push('Los informes de un directo pueden proceder de varios espectadores o de reintentos. La referencia agrupa la sala y los contadores iniciales.')
  if(c.mode===7&&c.observations>1)evidence.push('Varios informes pueden corresponder a reintentos de la misma grabación.')
  if(c.delta)evidence.push('Primera diferencia en las muestras comparables: '+c.delta.tick+' · Recarga '+c.delta.generation+'\n'+c.delta.indices.map(i=>counters[i]).join(', '))
  if(c.difference)evidence.push('Contadores de la repetición: '+counters.slice(1,9).filter((_,i)=>c.difference&(1<<i)).join(', '))
- if(c.exception)evidence.push('Excepción 0x'+c.exception.code.toString(16)+' · '+['Módulo desconocido','gbr.exe','winmm.dll'][c.exception.module]+' + 0x'+c.exception.offset.toString(16))
+ if(c.exception)evidence.push('Primera excepción · '+hex(c.exception.code)+' · '+locationText(c.exception.module,c.exception.offset))
  for(const [k,s] of [['load','Carga máxima (ms)'],['gap','Silencio de red (ms)'],['ping','Ping medido (ms)'],['fps','FPS mínimos observados'],['pauses','Reincorporaciones rechazadas por pausa']])if(c[k])evidence.push(s+': '+c[k])
  const task=c.delta?.indices?.includes(1)&&c.delta?.indices?.includes(2)?'Comparar movimientos, retiradas y temporizadores desde el turno anterior a la primera diferencia. Las huellas por sí solas no identifican la unidad.':c.flags&32768?'Repetir la reconexión con el mismo estado de plaza. Contrastar el reloj de juego, la baja de la conexión y el último rechazo.':c.flags&24?'Recrear las órdenes del turno anterior y comparar los contadores por equipo. Repetir con una divergencia deliberada.':c.mode===7&&(c.difference&3)===3?'Comparar los archivos de juego y el .mods.json con el original. Comprobar si ya falla el primer bloque antes de probar un salto.':c.flags&256?'Reproducir el salto y contrastar el estado antes y después de retroceder.':c.flags&32?'Contrastar el último turno confirmado con el registro del coordinador y las salidas de Steam.':c.flags&1024?'Repetir con confirmación tardía y comprobar que se conserva el último resultado validado.':c.flags&513?'Simular carga lenta, silencio y reincorporación durante la pausa inicial.':c.flags&196?'Comprobar el hilo principal y los tiempos de red con la misma compilación.':'Verificar la secuencia de cierre y los datos de conexión en los dos equipos.'
  evidence.push('\nPrueba propuesta',task,'\nLa coincidencia de síntomas no identifica al causante.')
@@ -182,6 +239,13 @@ function render(){
   part(bar,'i','').style.height=d.n?100*(d.n-d.ok)/d.n+'%':'0'
   bar.onpointerenter=bar.onfocus=bar.onclick=()=>$('probe').textContent=bar.title
  }
+ const signatures=(data.patterns||[]).filter(p=>!b||p.build===b)
+ $('patternsCard').hidden=!signatures.length
+ $('patterns').replaceChildren()
+ for(const p of signatures.slice(0,8)){
+  listRow($('patterns'),p.version+' · '+p.build.slice(0,6)+' · '+signature(p.code,p.module,p.offset,p.access_kind,p.phase),
+   p.cases+' casos · '+p.reports+' informes',p.cases>1?'red':'gold')
+ }
  const alerts=data.alerts.filter(x=>!b||x.build===b)
  $('alerts').replaceChildren();$('alertCount').textContent=alerts.length+' activas'
  for(const a of alerts.slice(0,4))listRow($('alerts'),labels[a.bit]+' · '+a.version,a.n,'red')
@@ -193,11 +257,11 @@ function render(){
  const category=$('category').value,query=$('find').value.trim().toLocaleLowerCase()
  const rows=data.cases.filter(c=>(!b||b===c.build)&&c.last_seen.slice(0,10)>=from&&
   (category===''||(category==='unknown'?(c.flags&2)&&!(c.flags&223232):c.flags&(1<<+category)))&&
-  (!query||[c.ref,...who(c)].some(x=>x.toLocaleLowerCase().includes(query))))
+  (!query||[c.ref,...who(c),...(c.exception?[hex(c.exception.code),locationText(c.exception.module,c.exception.offset)]:[])].some(x=>x.toLocaleLowerCase().includes(query))))
  $('cases').replaceChildren()
  for(const c of rows.slice(0,limit)){
   const row=part($('cases'),'tr',''),names=flags(c.flags)
-  const label=names[0]+(names.length>1?' +'+(names.length-1):'')
+  const label=(c.flags&256&&names[0]===labels[8]?(c.mode===6?'Divergencia en directo':'Repetición guardada divergente'):names[0])+(names.length>1?' +'+(names.length-1):'')
   part(row,'td',c.last_seen.slice(5,16).replace('T',' '))
   const people=part(row,'td','','who')
   const participants=who(c).join(' · ')
