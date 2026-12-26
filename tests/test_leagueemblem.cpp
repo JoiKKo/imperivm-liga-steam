@@ -4,6 +4,7 @@
 #include "check.h"
 
 #include <cstdint>
+#include <set>
 #include <vector>
 
 #include "core/league.h"
@@ -110,6 +111,27 @@ void Emblems()
 	CHECK_EQ(Alpha(little.At(24, 30)), 255u);
 }
 
+void ClanCrests()
+{
+	for (int size : {32, 112}) {
+		std::set<std::vector<uint32_t>> distinct;
+		for (int id = 0; id < 64; ++id) {
+			const auto image = ClanCrestImage(id, size);
+			CHECK_EQ(image.w, size);
+			CHECK_EQ(image.h, size);
+			CHECK_EQ(Alpha(image.At(0, 0)), 0u);
+			CHECK_EQ(Alpha(image.At(size / 2, size / 2)), 255u);
+			CHECK(distinct.insert(image.px).second);
+			for (auto px : image.px) {
+				if ((px & 255) > Alpha(px) || ((px >> 8) & 255) > Alpha(px) || ((px >> 16) & 255) > Alpha(px)) {
+					CHECK(false);
+					break;
+				}
+			}
+		}
+	}
+}
+
 }
 
 int main()
@@ -117,5 +139,6 @@ int main()
 	Badges();
 	OtherBadges();
 	Emblems();
+	ClanCrests();
 	return test::Summary("leagueemblem");
 }

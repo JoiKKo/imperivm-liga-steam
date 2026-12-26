@@ -26,7 +26,11 @@ Ya no se crean copias por tiempo ni al salir antes del final, tampoco al jugar e
 
 En **Multijugador → Clanes**, elige una etiqueta o acepta una invitación. El líder invita por SteamID64 y asigna cada cuenta a la plantilla principal o a la academia. Puede cambiar su puesto, retirar una invitación o expulsar al jugador. La plantilla admite al líder y otras 16 plazas, incluidas las invitaciones pendientes. Para ver cambios de otros jugadores pulsa **Actualizar**. Tras una expulsión o una salida hace falta una nueva invitación.
 
-La tabla de Steam `LS_Clans_v1` guarda una entrada por cuenta. Las etiquetas, identificadores, invitaciones, puestos y resultados pueden consultarse desde otros equipos, incluso si el líder está desconectado. Los datos del prototipo local se conservan aparte. Cada líder crea su clan en Steam y vuelve a invitar a sus jugadores. El mod no publica los ficheros de la prueba anterior.
+En **Clasificación**, busca el tag y selecciona un clan para ver su escudo, puesto, puntos, victorias, derrotas y plantilla. Cualquier jugador puede consultar los miembros confirmados, aunque no pertenezca a un clan. La cantera cuenta dentro del total. Pulsa sobre un jugador para abrir su perfil de Steam. Si todavía no hay avatar disponible, verás una silueta. También puedes abrir la ficha desde **Invitaciones** antes de pulsar **Aceptar**.
+
+El líder puede elegir entre ocho símbolos y ocho colores. Pulsa **Crear clan** o **Guardar** para compartir el escudo. Los clanes ya registrados tienen un diseño automático que se mantiene al cambiar de tag. El diseño elegido se guarda en la misma entrada de Steam sin subir archivos de imagen.
+
+La tabla de Steam `LS_Clans_v1` guarda una entrada por cuenta. Las etiquetas, escudos, identificadores, invitaciones, puestos y resultados pueden consultarse desde otros equipos, incluso si el líder está desconectado. Los datos del prototipo local se conservan aparte. Cada líder crea su clan en Steam y vuelve a invitar a sus jugadores. El mod no publica los ficheros de la prueba anterior.
 
 En **Crear partida → WAR CLANS**, el líder elige entrenamiento o un clan rival. La academia es opcional. Se comprueba la plantilla al abrir la sala y se guarda quién participa al empezar. Las partidas puntuables requieren que los dos líderes jueguen en bandos opuestos, con el mismo número de jugadores por clan, de 1 a 4, sin IA ni espectadores. Entrenar con el propio clan no da puntos.
 

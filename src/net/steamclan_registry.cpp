@@ -26,6 +26,9 @@ namespace steamclans {
 namespace {
 // One Steam-owned row per account, at most 64 int32s. An invitation alone cannot enrol a player.
 constexpr uint32_t kFormat = 0x0143534c;
+// 1.3.4 treats the revision as an opaque nonzero counter. Reserve a marked high
+// byte for leaders' crests without taking space from invitations or WAR results.
+constexpr uint32_t kRevisionMask = 0x00ffffff, kCrestBase = 0x40;
 constexpr uint64_t kBase = 76561197960265728ULL;
 constexpr size_t kSlots = 16, kRecent = 4;
 constexpr const char *kUnavailable = "Could not load clans from Steam.";
@@ -47,6 +50,7 @@ struct Match {
 
 struct Card {
 	uint32_t revision = 0, created = 0;
+	int crest = -1;
 	std::string tag;
 	std::map<uint64_t, Invitation> invites;
 	uint64_t joined = 0;
@@ -89,7 +93,8 @@ Row Encode(uint64_t id, const Card &c)
 {
 	Packet p;
 	p.Put(kFormat, 4);
-	p.Put(c.revision, 4);
+	const auto marker = c.crest < 0 ? 0u : (kCrestBase + static_cast<uint32_t>(c.crest)) << 24;
+	p.Put(marker | c.revision, 4);
 	p.Put(c.created, 4);
 	if (!c.created) {
 		p.Put(c.joined ? c.joined - kBase : 0, 4);
@@ -133,6 +138,11 @@ bool Decode(const Row &r, Card &c)
 		if (c.joined == r.id || (!c.joined != !c.token) || c.token == 0x8000) return false;
 	}
 	else {
+		const auto marker = c.revision >> 24;
+		if (marker >= kCrestBase && marker < kCrestBase + 64) {
+			c.crest = static_cast<int>(marker - kCrestBase);
+			c.revision &= kRevisionMask;
+		}
 		c.wins = static_cast<int>(p.Get(2));
 		c.losses = static_cast<int>(p.Get(2));
 		c.through = static_cast<int64_t>(p.Get(8));
@@ -259,7 +269,9 @@ bool Load(uint64_t actor, bool labels = false)
 
 bool Save(uint64_t actor, Card c)
 {
-	if (actor != SteamOwnId() || !++c.revision) return false;
+	if (actor != SteamOwnId()) return false;
+	c.revision = (c.revision + 1) & kRevisionMask;
+	if (!c.revision) c.revision = 1;
 	const auto row = Encode(actor, c);
 	Card check;
 	if (!Decode(row, check)) return false;
@@ -296,8 +308,11 @@ ClanDirectory Directory(uint64_t actor)
 	const auto *me = db.Of(actor);
 	if (me) out.mine = *me;
 	for (const Clan &c : db.roster.clans) {
+		// Registry::Build pairs the leader's invitation with the player's acceptance.
+		if (&c != me) out.rosters.emplace(c.leader, c);
 		const Card &card = db.cards.at(c.leader);
 		ClanSummary s{c.leader, c.tag, static_cast<int>(c.members.size()), static_cast<int>(c.academy.size())};
+		s.crest = card.crest;
 		s.wins = card.wins;
 		s.losses = card.losses;
 		for (const auto &m : card.recent) if (Counted(c.leader, m)) ++(m.won ? s.wins : s.losses);
@@ -331,11 +346,13 @@ const char *Edit(const ClanQuery &q)
 	switch (q.op) {
 	case ClanOp::Tag: {
 		if (me && me->leader != q.actor) return kNotLeader;
+		if (q.crest < -1 || q.crest >= 64) return kSaveFailed;
 		auto check = db.roster;
 		const auto result = check.SetTag(q.actor, q.tag);
 		if (result == ClanResult::TagTaken) return "This clan tag is already taken.";
 		if (result != ClanResult::Ok) return "Use 1 to 10 visible characters without spaces.";
-		if (c.tag == q.tag) return nullptr;
+		if (c.tag == q.tag && (q.crest < 0 || q.crest == c.crest)) return nullptr;
+		if (q.crest >= 0) c.crest = q.crest;
 		if (!c.created) c.created = static_cast<uint32_t>(std::time(nullptr));
 		c.tag = q.tag;
 		c.joined = c.token = 0;

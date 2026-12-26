@@ -97,6 +97,10 @@ void DoAction(int action, int arg)
 	case kWarApply:
 	case kWarOff: WarAction(action, arg); break;
 	case kClans:
+	case kClanProfile:
+	case kClanCrest:
+	case kFieldClanSearch:
+	case kClanClearSearch:
 	case kClanTab:
 	case kClanAccept:
 	case kClanLeave:
@@ -159,6 +163,10 @@ void DoAction(int action, int arg)
 	case kBack:
 		if (g_s.view == kViewClans && g_s.clans.history.open) {
 			WarHistoryAction(kWarHistoryBack, 0);
+			break;
+		}
+		if (g_s.view == kViewClans && g_s.clans.profile) {
+			ClanAction(kClanProfile, 0);
 			break;
 		}
 		if (g_s.view == kViewWar) {
@@ -1073,6 +1081,7 @@ void OfferLink()
 std::string &FocusedText()
 {
 	switch (g_s.focus) {
+	case kClanSearchField: return g_s.clans.search;
 	case kClanTagField: return g_s.clans.tag;
 	case kClanAccountField: return g_s.clans.account;
 	case kChatField: return g_s.chatInput;
@@ -1098,6 +1107,7 @@ std::string &FocusedText()
 int FieldOfAction(int action)
 {
 	if (action == kHubChatFocus) return kHubChatField;
+	if (action == kFieldClanSearch) return kClanSearchField;
 	if (action == kFieldClanTag) return kClanTagField;
 	if (action == kFieldClanAccount) return kClanAccountField;
 	return action == kChatFocus ? kChatField : action == kFieldName ? kNameField : action == kFieldPass ? kPassField
@@ -1111,6 +1121,7 @@ int FieldOfAction(int action)
 int ActionOfField(int field)
 {
 	if (field == kHubChatField) return kHubChatFocus;
+	if (field == kClanSearchField) return kFieldClanSearch;
 	if (field == kClanTagField) return kFieldClanTag;
 	if (field == kClanAccountField) return kFieldClanAccount;
 	return field == kChatField ? kChatFocus : field == kNameField ? kFieldName : field == kPassField ? kFieldPass
@@ -1177,6 +1188,7 @@ void FieldKey(UINT msg, WPARAM wp)
 		const bool typed = EditChar(text, g_s.edit, wp, limit);
 		if (typed && g_s.focus == kPickSearchField) g_s.pick.scroll = 0;
 		if (typed && g_s.focus == kSearchField) SearchChanged();
+		if (typed && field == kClanSearchField) ClanSearchChanged();
 		if (typed && TourneyOwnsField(field)) TourneyFieldEdited(field);
 	}
 	else if (g_s.focus == kPickSearchField && (wp == VK_UP || wp == VK_DOWN || wp == VK_PRIOR || wp == VK_NEXT)) {
@@ -1201,6 +1213,11 @@ void FieldKey(UINT msg, WPARAM wp)
 	}
 	else if (wp == VK_ESCAPE) {
 		if (g_s.focus == kSetupNameField) DoAction(kSetupCancel, 0);
+		else if (field == kClanSearchField && !text.empty()) {
+			text.clear();
+			g_s.edit = EditState();
+			ClanSearchChanged();
+		}
 		else if (g_s.focus == kPickSearchField && !g_s.pickSearch.empty()) {
 			g_s.pickSearch.clear();
 			g_s.edit = EditState();
@@ -1213,6 +1230,7 @@ void FieldKey(UINT msg, WPARAM wp)
 		const int edited = EditKey(text, g_s.edit, wp, limit, field == kChatField || field == kHubChatField);
 		if (edited == 2 && g_s.focus == kPickSearchField) g_s.pick.scroll = 0;
 		if (edited == 2 && g_s.focus == kSearchField) SearchChanged();
+		if (edited == 2 && field == kClanSearchField) ClanSearchChanged();
 		if (edited == 2 && TourneyOwnsField(field)) TourneyFieldEdited(field);
 	}
 }

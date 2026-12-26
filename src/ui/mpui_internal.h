@@ -87,6 +87,7 @@ enum Action {
 	kWarScreenshot, kWarReplay, kWarMapZoom,
 	kClanTab, kClanAccept, kClanLeave, kWarOpponent,
 	kHubChatFocus, kHubChatSend,
+	kClanProfile, kClanCrest, kFieldClanSearch, kClanClearSearch,
 };
 
 typedef int(__cdecl *HostGame_t)(int, unsigned, int);
@@ -126,7 +127,7 @@ extern JoinFlowState g_flow;
 enum View { kViewList, kViewRanked, kViewCreate, kViewTournaments, kViewClans, kViewWar };
 
 enum Field { kNoField, kChatField, kNameField, kPassField, kJoinPassField, kSearchField, kPickSearchField, kRoomNameField, kTourneyField, kCupNameField, kCupDescriptionField, kCupCodeField, kRankedField,
-	kTeamNameField, kTeamSearchField, kCupTimeField, kSetupNameField, kClanTagField, kClanAccountField, kHubChatField };
+	kTeamNameField, kTeamSearchField, kCupTimeField, kSetupNameField, kClanTagField, kClanAccountField, kHubChatField, kClanSearchField };
 
 enum { kPredTeam, kPredRace, kPredAi, kPredReady, kPredOptSel, kPredOptVal, kPredColor };
 enum { kTurnMode, kTurnReconnectPause };
@@ -350,6 +351,10 @@ struct ClanPanel {
 	Clan clan;
 	std::shared_ptr<const ClanDirectory> directory;
 	bool standings = false, confirmLeave = false;
+	uint64_t profile = 0;
+	int crest = -1;
+	std::string search;
+	std::vector<int> matches;
 	WarHistoryPanel history;
 	std::string tag, account, notice;
 	bool error = false, unreadable = false, loading = false;
@@ -799,6 +804,7 @@ void PaintCreate(Painter &p, const State &st);
 void PaintClans(Painter &p, const State &st);
 void PaintClanRoster(Painter &p, const State &st, const Clan &clan, int x, int y, int w, int h, bool editable);
 void ClanAction(int action, int arg);
+void ClanSearchChanged();
 void WarHistoryAction(int action, int arg);
 void PaintWarHistory(Painter &p, const State &st);
 void RequestWarHistory();

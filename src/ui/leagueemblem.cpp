@@ -607,3 +607,100 @@ LeagueImage LeagueEmblemImage(LeagueTier tier, int size)
 {
 	return Rasterize(SceneOf(tier), std::max(8, std::min(512, size)));
 }
+
+namespace {
+Ring Escutcheon(double inset)
+{
+	Ring left = {{80, 4 + inset}, {25 + inset, 14 + inset}, {16 + inset, 14 + inset}, {18 + inset, 70}};
+	Quad(left, left.back(), {19 + inset, 121 - inset}, {80, 156 - inset});
+	Ring full = left;
+	for (auto i = left.rbegin() + 1; i + 1 != left.rend(); ++i) full.push_back({160 - i->x, i->y});
+	return full;
+}
+
+void Insignia(Scene &s, int symbol, uint32_t field)
+{
+	const uint32_t gold = 0xffdd85, light = 0xfff2c4, shadow = 0xa26429;
+	auto pair = [&](const Ring &half, uint32_t color) {
+		s.Fill(half, color);
+		s.Fill(Mirrored(half), color);
+	};
+	switch (symbol) {
+	case 0:
+		pair({{77, 68}, {59, 54}, {35, 38}, {39, 54}, {58, 64}, {41, 60}, {46, 73}, {62, 78},
+			{48, 79}, {54, 89}, {72, 83}, {73, 91}, {61, 105}, {79, 111}, {83, 89}}, gold);
+		s.Fill({{65, 57}, {74, 47}, {88, 47}, {96, 53}, {85, 55}, {91, 82}, {80, 99}, {69, 82}, {76, 57}}, light);
+		s.Fill({{80, 68}, {87, 80}, {80, 93}}, shadow);
+		break;
+	case 1:
+		pair({{80, 112}, {67, 100}, {66, 92}, {49, 88}, {55, 81}, {41, 73}, {51, 65}, {45, 37},
+			{68, 51}, {80, 48}, {82, 71}}, gold);
+		pair({{53, 48}, {64, 57}, {56, 61}}, field);
+		pair({{52, 65}, {72, 71}, {78, 91}, {66, 78}}, field);
+		pair({{56, 68}, {69, 73}, {70, 77}}, light);
+		s.Fill({{70, 94}, {90, 94}, {80, 104}}, field);
+		break;
+	case 2:
+		s.Fill(Ellipse(80, 68, 33, 32), gold);
+		s.Fill({{47, 68}, {113, 68}, {108, 95}, {91, 110}, {90, 82}, {102, 74}, {86, 77}, {80, 94},
+			{74, 77}, {58, 74}, {70, 82}, {69, 110}, {52, 95}}, gold);
+		s.Fill({{49, 66}, {80, 73}, {111, 66}, {104, 78}, {94, 83}, {93, 92}, {80, 102}, {67, 92}, {66, 83}, {56, 78}}, field);
+		s.Fill({{73, 69}, {80, 43}, {87, 69}, {80, 95}}, light);
+		break;
+	case 3:
+		s.Fill(Star(80, 74, 43, 21), gold);
+		s.Fill(Star(80, 74, 31, 11), light);
+		s.Fill(Circle(80, 74, 14), field);
+		s.Fill(Circle(80, 74, 8), gold);
+		break;
+	case 4:
+		for (double angle : {-44.0, 44.0}) {
+			auto blade = [&](const Ring &r, uint32_t color) { s.Fill(Rotated(r, angle, 80, 74), color); };
+			blade({{80, 24}, {87, 38}, {85, 96}, {75, 96}, {73, 38}}, light);
+			blade({{80, 24}, {87, 38}, {85, 96}, {80, 96}}, gold);
+			blade({{62, 91}, {98, 91}, {96, 98}, {84, 98}, {84, 119}, {76, 119}, {76, 98}, {64, 98}}, gold);
+		}
+		break;
+	case 5:
+		s.Fill({{47, 44}, {60, 44}, {60, 54}, {73, 54}, {73, 44}, {87, 44}, {87, 54}, {100, 54},
+			{100, 44}, {113, 44}, {113, 65}, {103, 70}, {106, 102}, {54, 102}, {57, 70}, {47, 65}}, gold);
+		s.Fill(RoundRect(70, 76, 20, 33, 9), field);
+		s.Line(51, 65, 109, 65, 4, shadow);
+		break;
+	case 6:
+		s.Fill({{77, 35}, {110, 35}, {85, 64}, {111, 60}, {61, 118}, {75, 80}, {49, 84}}, gold);
+		s.Fill({{77, 35}, {88, 35}, {62, 76}, {49, 84}}, light);
+		break;
+	case 7:
+		pair({{75, 93}, {54, 77}, {50, 59}, {42, 61}, {48, 39}, {66, 57}, {59, 57}, {63, 71}, {80, 82}}, gold);
+		s.Fill({{80, 29}, {95, 55}, {86, 52}, {85, 109}, {80, 116}, {75, 109}, {74, 52}, {65, 55}}, light);
+		break;
+	}
+}
+}
+
+uint32_t ClanCrestColor(int palette)
+{
+	constexpr uint32_t colors[] = {0xb82e32, 0x2659a3, 0x258468, 0x76419c, 0xc05b20, 0x178398, 0x4c5665, 0xac3261};
+	return colors[palette & 7];
+}
+
+LeagueImage ClanCrestImage(int crest, int size)
+{
+	const uint32_t field = ClanCrestColor(crest / 8);
+	Scene s;
+	s.Fill(Escutcheon(0), 0x261712);
+	s.Fill(Escutcheon(2), 0xc38a43);
+	s.Fill(Escutcheon(4), 0xffdf8b);
+	s.Fill(Escutcheon(7), 0x593219);
+	s.Fill(Escutcheon(10), field);
+	s.Fill(Escutcheon(10), 0x160b12, 0.26);
+	s.Fill({{80, 14}, {80, 145}, {45, 114}, {31, 86}, {26, 24}}, kWhite, 0.085);
+	s.shapes.push_back({{{Escutcheon(14), Escutcheon(16)}}, 0xffd77e, 0.65});
+	Insignia(s, crest & 7, field);
+	for (Pt p : {Pt{30, 20}, Pt{130, 20}, Pt{80, 140}, Pt{80, 11}}) {
+		s.Fill(Circle(p.x, p.y, 3.5), 0x804419);
+		s.Fill(Circle(p.x - 0.6, p.y - 0.8, 2.4), 0xffeca7);
+	}
+	return Rasterize(s, std::clamp(size, 8, 256));
+}

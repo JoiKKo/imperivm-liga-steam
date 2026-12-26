@@ -21,6 +21,7 @@ struct ClanQuery {
 	int64_t before = 0;
 	int64_t game = 0;
 	WarFile file;
+	int crest = -1;
 };
 
 struct ClanResponse {
