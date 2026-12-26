@@ -4,11 +4,20 @@
 #define NOMINMAX
 #include "check.h"
 #include "core/json.h"
+#include "core/crashlog.h"
 #include "core/playmetrics.h"
 #include "core/telemetry.h"
 
 #include <chrono>
 #include <cstring>
+
+static void HandledAccess(unsigned op, uintptr_t target)
+{
+	ULONG_PTR args[2] = {op, target};
+	__try {
+		RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 2, args);
+	} __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
 
 int main()
 {
@@ -16,6 +25,7 @@ int main()
 	Report out;
 	char tag[33] = {};
 	CHECK(!enabled);
+	CHECK(BroadcastRef(5555, 280, 1, 2).empty());
 	CHECK(RecordingRef(400, 280, 100000, 1, 2).empty());
 	Countdown(1, true, tag);
 	CHECK(!*tag);
@@ -146,6 +156,12 @@ int main()
 		CHECK(TakeForTest(out));
 		CHECK_EQ(out.flags, static_cast<unsigned>(event));
 	}
+	const auto live = BroadcastRef(5555, 280, 1, 2);
+	CHECK(ValidKey(live.c_str(), 32));
+	CHECK(live == BroadcastRef(5555, 280, 1, 2));
+	CHECK(live != BroadcastRef(5556, 280, 1, 2));
+	CHECK(live != BroadcastRef(5555, 280, 2, 1));
+	CHECK(BroadcastRef(0, 280, 1, 2).empty());
 	const auto recording = RecordingRef(400, 280, 100000, 1, 2);
 	CHECK(ValidKey(recording.c_str(), 32));
 	CHECK(recording == RecordingRef(400, 280, 100000, 1, 2));
@@ -203,6 +219,84 @@ int main()
 		CHECK(QueueForTest(dir, body));
 		CHECK(RemoveDirectoryW(dir.c_str()));
 	} else CHECK(false);
+	InstallCrashLog();
+	Begin(Mode::Ranked, Role::Guest);
+	HandledAccess(0, 0);
+	HandledAccess(8, 0x71234456);
+	End();
+	CHECK(TakeForTest(out));
+	CHECK(out.flags == Exception && out.diag.faultCount == 2 && out.diag.first.thread == 1);
+	CHECK(out.diag.first.op == 1 && out.diag.first.area == 1);
+	CHECK(out.diag.last.op == 3 && out.diag.last.area == 3);
+	CHECK(out.Encode(tag, "1.3.4", "123456abcdef").find(std::to_string(0x71234456)) == std::string::npos);
+	// First chance exceptions can be handled. Preserve the first site even
+	// when another fault and the watchdog fire in the same attempt.
+	Begin(Mode::Ranked, Role::Guest, 1798220734560ull, 2, "hidden", match);
+	Generation(3);
+	SyncSnapshot here{781};
+	here.clock = 400;
+	here.mask = 3;
+	Snapshot(here);
+	Incident av;
+	av.code = 0xc0000005;
+	av.site = Identify("KERNELBASE.dll+FF88");
+	av.thread = 1;
+	av.op = 2;
+	av.area = 1;
+	av.frames[0] = Identify("winmm.dll+18");
+	av.depth = 1;
+	Capture(av);
+	Sleep(265);
+	Progress();
+	Crash(0xc0000005, "winmm.dll+325");
+	Crash(0xc0000005, "gbr.exe+987");
+	Incident hang;
+	hang.site = Identify("USER32.dll+28");
+	hang.thread = 1;
+	Capture(hang);
+	for (int i = 0; i < 32; ++i) Milestone(Step::Reload, 4);
+	End();
+	CHECK(TakeForTest(out));
+	CHECK(out.flags == (Exception | Hang) && out.module == 4 && out.offset == 0xff88);
+	CHECK(out.diag.first.resumed >= 250 && !out.diag.last.resumed && out.diag.first.tick == 781);
+	CHECK(out.diag.faultCount == 3 && out.diag.last.site.offset == 0x987 && out.diag.last.site.module == 1);
+	CHECK(out.diag.hangCount == 1 && out.diag.stall.site.module == 6);
+	CHECK(out.diag.generation == 3 && out.diag.count == 16 && out.diag.skipped >= 20);
+	CHECK(out.diag.steps[0].kind == static_cast<unsigned>(Step::Begin));
+	const auto detail = out.Encode(tag, "1.3.4", "123456abcdef");
+	CHECK(detail.find("\"schema\":3") != std::string::npos && detail.find("hidden") == std::string::npos);
+	CHECK(detail.find("\"frames\":[[2,24]]") != std::string::npos);
+	CHECK(detail.find("KERNELBASE") == std::string::npos);
+	CHECK(guarded.load() != nullptr);
+	guarded.load()("trade routes");
+	Sleep(260);
+	Progress();
+	CHECK(TakeForTest(out) && out.mode == Mode::System && out.diag.first.phase == 20 && out.code == 0xe06d7363);
+	Begin(Mode::Casual, Role::Host);
+	End();
+	CHECK(TakeForTest(out) && !out.flags && !out.diag.faultCount && !out.diag.hangCount);
+	for (auto mode : {Mode::Live, Mode::Recording}) {
+		Begin(mode, Role::Viewer);
+		const unsigned a[8] = {321, 55}, b[8] = {22, 111};
+		Playback(774000, 30, 50, 0, 0, a, a);
+		Playback(774401, 31, 50, 33, 3, a, b);
+		Playback(774888, 32, 50, 0, 3, b, a);
+		Playback(774000, 30, 50, 0, 0, a, a);
+		End();
+		CHECK(TakeForTest(out) && out.mode == mode && out.flags == Replay);
+		CHECK(out.tick == 774401 && out.diag.lastGood == 774000 && out.diag.bucket == 31 && out.diag.mismatches == 2);
+		CHECK(out.diag.expected[1] == 55 && out.diag.actual[1] == 111 && out.diag.options == 33);
+		CHECK(out.Encode(tag, "1.3.4", "123456abcdef").find("[0,321,22]") != std::string::npos);
+	}
+	Begin(Mode::Ranked, Role::Host);
+	Failure(8069, 0, history, false);
+	Motion motion[64] = {};
+	for (unsigned i = 0; i < 64; ++i) motion[i] = {8010 + i, 17 + i, 2, 1, 0x400};
+	Routes(motion, 64, 8069);
+	End();
+	CHECK(TakeForTest(out) && out.flags == Desync && out.diag.pathCount == 8);
+	CHECK(out.diag.paths[0].tick == 8062 && out.diag.paths[7].tick == 8069);
+	CHECK(out.samples == 64 && out.diag.paths[7].modes == 0x400);
 	for (unsigned i = 0; i < 100; ++i) Score(true);
 	unsigned count = 0;
 	while (TakeForTest(out)) ++count;

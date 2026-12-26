@@ -27,9 +27,9 @@ bool DescribeAddress(uintptr_t addr, char *out, size_t size)
 		return false;
 	}
 	char path[MAX_PATH] = {};
-	GetModuleFileNameA(mod, path, MAX_PATH);
+	if (GetModuleFileNameA(mod, path, MAX_PATH) >= MAX_PATH) return false;
 	const char *name = strrchr(path, '\\');
-	sprintf_s(out, size, "%s+%x", name ? name + 1 : path, static_cast<unsigned>(addr - reinterpret_cast<uintptr_t>(mod)));
+	if (_snprintf_s(out, size, _TRUNCATE, "%s+%x", name ? name + 1 : path, static_cast<unsigned>(addr - reinterpret_cast<uintptr_t>(mod))) < 0) return false;
 	return true;
 }
 
@@ -76,6 +76,48 @@ void LogContext(const char *tag, const CONTEXT *c, LogLevel level, const uintptr
 	if (line[0]) LogAt(level, "crash", "%s stack:%s", tag, line);
 }
 
+DWORD g_mainId = 0;
+std::atomic<DWORD> g_loadingSince{0};
+
+struct Image {
+	uintptr_t base = 0;
+	unsigned size = 0;
+	void Init(HMODULE module)
+	{
+		if (!module) return;
+		base = reinterpret_cast<uintptr_t>(module);
+		const auto *header = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+		const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(base + header->e_lfanew);
+		size = nt->OptionalHeader.SizeOfImage;
+	}
+	bool Contains(uintptr_t pc) const { return pc >= base && pc - base < size; }
+};
+Image g_game, g_proxy;
+
+void CaptureSite(telemetry::Incident &f, const CONTEXT *c, const char *where, const uintptr_t *sp, int words)
+{
+	if (!telemetry::enabled.load(std::memory_order_relaxed)) return;
+	if (g_game.Contains(c->Eip)) f.site = {1, c->Eip - g_game.base};
+	else if (g_proxy.Contains(c->Eip)) f.site = {2, c->Eip - g_proxy.base};
+	else {
+		f.site = telemetry::Identify(where);
+		if (f.site.module == 2) f.site.module = 17; // System winmm, not the proxy.
+		if (!f.site.module && where && std::strchr(where, '+')) f.site.module = 18;
+	}
+	if (g_loadingSince.load()) f.phase = 11;
+	// These are candidate return sites, not an unwound stack. No stack words,
+	// file paths or virtual addresses are included in the report.
+	for (int i = 0; i < words && f.depth < 5; ++i) {
+		const auto pc = sp[i];
+		const unsigned module = g_game.Contains(pc) ? 1 : g_proxy.Contains(pc) ? 2 : 0;
+		if (!module || !IsCodeAddress(pc)) continue;
+		const unsigned offset = pc - (module == 1 ? g_game.base : g_proxy.base);
+		if (f.depth && f.frames[f.depth - 1].module == module && f.frames[f.depth - 1].offset == offset) continue;
+		f.frames[f.depth++] = {module, offset};
+	}
+	telemetry::Capture(f);
+}
+
 LONG CALLBACK Handler(EXCEPTION_POINTERS *ep)
 {
 	const DWORD code = ep->ExceptionRecord->ExceptionCode;
@@ -99,12 +141,21 @@ LONG CALLBACK Handler(EXCEPTION_POINTERS *ep)
 	const CONTEXT *c = ep->ContextRecord;
 	char where[160] = "?";
 	DescribeAddress(c->Eip, where, sizeof(where));
-	telemetry::Crash(code, where);
 	const ULONG_PTR *info = ep->ExceptionRecord->ExceptionInformation;
+	telemetry::Incident f;
+	f.code = code;
+	f.thread = GetCurrentThreadId() == g_mainId ? 1 : 2;
+	if (code == EXCEPTION_ACCESS_VIOLATION && ep->ExceptionRecord->NumberParameters >= 2) {
+		f.op = info[0] == 0 ? 1 : info[0] == 1 ? 2 : info[0] == 8 ? 3 : 0;
+		f.area = !info[1] ? 1 : info[1] < 65536 ? 2 : 3;
+	}
+	const auto *sp = reinterpret_cast<const uintptr_t *>(c->Esp);
+	const int words = code == EXCEPTION_STACK_OVERFLOW ? 0 : StackWords(c);
+	CaptureSite(f, c, where, sp, words);
 	LogF("crash", "CRASH %08lx at %08lx (%s)%s%08lx; thread %lu", code, static_cast<unsigned long>(c->Eip), where,
 		code == EXCEPTION_ACCESS_VIOLATION ? (info[0] == 1 ? ", writing to " : info[0] == 8 ? ", executing " : ", reading ") : ", data",
 		static_cast<unsigned long>(code == EXCEPTION_ACCESS_VIOLATION ? info[1] : 0), GetCurrentThreadId());
-	LogContext("CRASH", c, kLogFatal, reinterpret_cast<const uintptr_t *>(c->Esp), StackWords(c));
+	LogContext("CRASH", c, kLogFatal, sp, words);
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -113,7 +164,6 @@ LONG CALLBACK Handler(EXCEPTION_POINTERS *ep)
 namespace {
 
 HANDLE g_mainThread = nullptr;
-std::atomic<DWORD> g_loadingSince{0};
 const int kHangChecks = 3, kHangChecksLoading = 24;
 const DWORD kBootGraceMs = 90000;
 DWORD g_bootTick = 0;
@@ -160,7 +210,9 @@ DWORD WINAPI Watchdog(void *)
 			char where[160] = "?";
 			DescribeAddress(c.Eip, where, sizeof(where));
 			g_crashLogQuiet++;
-			telemetry::Signal(telemetry::Hang);
+			telemetry::Incident stall;
+			stall.thread = 1;
+			CaptureSite(stall, &c, where, g_hangStack, words);
 			LogE("crash", "HANG: the main thread has not responded for a few seconds; it is at %08lx (%s)", static_cast<unsigned long>(c.Eip), where);
 			LogContext("HANG", &c, kLogError, g_hangStack, words);
 			g_crashLogQuiet--;
@@ -173,17 +225,24 @@ DWORD WINAPI Watchdog(void *)
 void CrashLogLoadingBegin()
 {
 	g_loadingSince = GetTickCount() | 1;
+	telemetry::Milestone(telemetry::Step::Load);
 }
 
 void CrashLogLoadingEnd()
 {
 	const DWORD since = g_loadingSince.exchange(0);
 	if (!since) return;
+	telemetry::Milestone(telemetry::Step::Loaded, GetTickCount() - since);
 	LogI("game", "game load took %.1f s", static_cast<double>(GetTickCount() - since) / 1000.0);
 }
 
 void InstallCrashLog()
 {
+	g_mainId = GetCurrentThreadId();
+	g_game.Init(GetModuleHandleW(nullptr));
+	HMODULE proxy = nullptr;
+	if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			reinterpret_cast<LPCSTR>(&g_mainId), &proxy)) g_proxy.Init(proxy);
 	g_bootTick = GetTickCount();
 	AddVectoredExceptionHandler(1, Handler);
 	ULONG guarantee = 64 * 1024;

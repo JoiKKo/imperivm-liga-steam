@@ -930,7 +930,7 @@ void SetStatus(const std::string &s)
 
 // Count all differences. A checksum can diverge long before the first wrong position.
 struct ReplayCheck {
-	unsigned matched = 0, differed = 0;
+	unsigned matched = 0, differed = 0, diagnosticRules = 0;
 	unsigned byHash[kBucketHashCount] = {};
 	SpectatorPositionWarning warning;
 	bool reported = false, positionsReported = false;
@@ -2156,11 +2156,13 @@ std::string SpectatorStatusText()
 typedef void(__fastcall *PlaybackTick_t)(void *pump);
 PlaybackTick_t g_origPlayback = nullptr;
 
-bool DifferingHashes(const uint32_t *recorded, const uint32_t *now, unsigned &mask)
+bool DifferingHashes(const uint32_t *recorded, const uint32_t *now, unsigned &mask, unsigned *expected, unsigned *actual)
 {
 	__try {
 		for (int i = 0; i < kBucketHashCount; i++) {
-			if (recorded[i] != now[i]) mask |= 1u << i;
+			expected[i] = recorded[i];
+			actual[i] = now[i];
+			if (expected[i] != actual[i]) mask |= 1u << i;
 		}
 		return true;
 	}
@@ -2216,21 +2218,28 @@ void __fastcall HookPlaybackTick(void *pump)
 	const uint32_t *recorded = reinterpret_cast<const uint32_t *>(buckets + before * kBucketSize + kBucketHashes);
 	const uint32_t *now = reinterpret_cast<const uint32_t *>(addr::kSyncHashes);
 	unsigned mask = 0;
-	if (!DifferingHashes(recorded, now, mask)) return;
+	unsigned expected[kBucketHashCount] = {}, actual[kBucketHashCount] = {};
+	if (!DifferingHashes(recorded, now, mask, expected, actual)) return;
 	if (!before || (!g_check.matched && !g_check.differed)) {
 		ReplayCheckSummary();
 		// A copied .dmo may have lost its sidecar. Only use the recorded
 		// counters as evidence when the game actually wrote sync samples.
 		const auto rules = GameReplayRules();
 		if (!broadcast && !rules.online && (rules.sidecar || (!recorded[0] && !recorded[1]))) return;
+		g_check.diagnosticRules = (rules.online ? 1u : 0u) | (rules.sidecar ? 2u : 0u) | (rules.shortQueue ? 4u : 0u) |
+			(rules.keepsRepeated ? 8u : 0u) | (rules.leagueDropAi ? 16u : 0u);
 		const auto count = BucketCount(game);
-		const auto ref = broadcast ? std::string() : telemetry::RecordingRef(static_cast<unsigned>(count),
-			BucketTickAt(game, 0), BucketTickAt(game, count - 1), recorded[0], recorded[1]);
+		const auto ref = broadcast ? telemetry::BroadcastRef(g_v.room, BucketTickAt(game, 0), expected[0], expected[1]) :
+			telemetry::RecordingRef(static_cast<unsigned>(count), BucketTickAt(game, 0), BucketTickAt(game, count - 1), expected[0], expected[1]);
 		telemetry::Begin(broadcast ? telemetry::Mode::Live : telemetry::Mode::Recording, telemetry::Role::Viewer, 0, 0, "", ref.c_str());
 		if (!broadcast) LogI("spectator", "saved replay %s: first tick %u, %u buckets, sidecar %d, difference mask %u",
 			ref.empty() ? "local" : ref.c_str(), BucketTickAt(game, 0), static_cast<unsigned>(count), rules.sidecar, mask);
 	}
-	if (mask && !g_check.differed) telemetry::ReplayError(BucketTickAt(game, before), mask, broadcast);
+	if (telemetry::enabled.load(std::memory_order_relaxed)) {
+		const unsigned options = g_check.diagnosticRules | (g_sk.ffActive ? 32u : 0u) |
+			(g_sk.reloading ? 64u : 0u) | (broadcast && g_v.resendAt ? 128u : 0u);
+		telemetry::Playback(BucketTickAt(game, before), before, static_cast<unsigned>(BucketCount(game)), options, mask, expected, actual);
+	}
 	g_check.warning.Observe((mask & 1u) != 0);
 	// A saved replay can run into invalid orders if a long seek continues
 	// after the armies have diverged. Keep rewind available to the viewer.
@@ -2242,6 +2251,7 @@ void __fastcall HookPlaybackTick(void *pump)
 		g_sk.hasCam = false;
 		g_busy = false;
 		g_check.pauseNotice = true;
+		telemetry::Milestone(telemetry::Step::Paused, mask);
 		LogW("spectator", "saved replay paused at tick %u (%s, mask %u)", BucketTickAt(game, before),
 			initial ? "initial state differs" : "persistent position differences", mask);
 	}

@@ -8,6 +8,7 @@
 #include <vector>
 #include "MinHook.h"
 #include "core/leagueseats.h"
+#include "core/telemetry.h"
 #include "core/log.h"
 #include "i18n/tr.h"
 #include "core/framefreeze.h"
@@ -57,6 +58,7 @@ void ExitForReload()
 
 void Arm(int phase, DWORD ms)
 {
+	telemetry::Milestone(telemetry::Step::Reload, phase);
 	g_reload.phase = phase;
 	g_reload.deadline = GetTickCount() + ms;
 }
@@ -220,6 +222,7 @@ void ReloadCancel(const std::string &why, bool tellHost)
 {
 	if (g_reload.phase == kRNone) return;
 	const int phase = g_reload.phase;
+	telemetry::Milestone(telemetry::Step::Cancel, phase);
 	const uint64_t from = g_reload.from;
 	const bool mine = g_reload.mine;
 	const std::vector<uint64_t> peers = g_reload.peers;
@@ -467,6 +470,7 @@ unsigned RejoinReloadMask()
 void RejoinReloadRestored(bool success)
 {
 	if (g_reload.phase != kRLoading) return;
+	telemetry::Milestone(success ? telemetry::Step::Restored : telemetry::Step::RestoreFailed, g_reload.turns.generation);
 	g_reload.restoreDone = true;
 	g_reload.restoreFailed = !success;
 }

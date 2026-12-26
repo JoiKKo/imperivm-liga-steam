@@ -43,6 +43,7 @@ async function run(){
   const migration = await readFile(new URL('../migrations/20261225145310_liga_telemetry.sql',import.meta.url),'utf8')
   await db.exec(migration)
   await db.exec(await readFile(new URL('../migrations/20261225174536_liga_incidents.sql',import.meta.url),'utf8'))
+  await db.exec(await readFile(new URL('../migrations/20261226072122_liga_diagnostic_context.sql',import.meta.url),'utf8'))
   await query("insert into liga_private.keys values('ingest',$1),('admin',$2)",[await digest(ticket),await digest(admin)])
   for (const role of ['anon','authenticated']) {
     await db.exec('set role '+role)
@@ -92,8 +93,49 @@ async function run(){
   assert.ok(!JSON.stringify(checked.last24h).includes('Test Host'))
   await db.exec('rollback')
   console.log('PASS v2 network, voluntary quit, window close, unclean restart, peer loss, unknown, 11 ranked denials, scoped names and daily counts')
+  const fault={site:[0xc0000005,2,4547,2,2,1,3,2000,129,350],frames:[[1,512],[2,3760]]}
+  const diag={state:[4000,149,2,456,3,120,1400,10],counts:[1,1,0],faults:[fault],
+    hang:{site:[0,3,489,0,0,1,3,2400,149,0],frames:[[2,8012]]},
+    steps:[[2,0,0,2],[16,2000,129,0xc0000005],[18,2350,140,0],[17,2400,149,0]],paths:[],stop:null,compared:[],playback:null}
+  const incident=detailed({schema:3,flags:128|64,code:0xc0000005,module:2,offset:4547,diag})
+  const viewing=detailed({schema:3,mode:6,role:3,seat:0,started:0,tick:774401,difference:3,flags:256,
+    diag:{...diag,counts:[0,0,0],faults:[],hang:null,steps:[],playback:{state:[391,400,773501,33,2],values:[[0,45,11],[1,56,22]]}}})
+  for(const bad of [{...diag,username:'raw'},{...diag,steps:[[9,8,7,'unsafe']]},{...diag,paths:[[0,1,2,3,4]]},
+    {...diag,state:[1,2]},{...diag,counts:[3,1,0]},{...diag,faults:[{...fault,frames:[[4,444]]}]},
+    {...diag,steps:Array(17).fill([1,0,0,0])},{...diag,hang:{...diag.hang,ip:'x'}},
+    {...diag,faults:[{...fault,site:[0xc0000005,2,4547,9,2,1,3,1000,129,350]}]}])await send({...incident,diag:bad},400)
+  await send({...viewing,difference:1},400)
+  await send({...viewing,mode:1},400)
+  await send({...viewing,diag:{...viewing.diag,playback:{state:[0,1,2,3,4],values:[[0,5,6],[0,2,3]]}}},400)
+  await db.exec('begin')
+  await send(incident)
+  await send({...incident,id:token().slice(0,32),role:2,seat:2})
+  await send({...incident,id:token().slice(0,32),attempt:token().slice(0,32)})
+  await send(viewing)
+  await send({...viewing,id:token().slice(0,32),attempt:token().slice(0,32),mode:7})
+  const proof=detailed({schema:3,flags:8,role:1,tick:8069,generation:2,diag:{...viewing.diag,playback:null,
+    stop:[1,8069,2,1,1,1,2,3,7,8068],compared:[[1,342,455],[3,567,991]],paths:[[8069,40,0,1,4]]}})
+  await send({...proof,generation:1},400)
+  await send({...proof,flags:0},400)
+  await send(proof)
+  await send({...proof,id:token().slice(0,32),attempt:token().slice(0,32),flags:262144,
+    diag:{...proof.diag,stop:[7,8069,2,1,1,1,2,3,7,8068],compared:[],paths:[]}})
+  const v3=await dashboard()
+  assert.equal(v3.last24h[0].stopped,1)
+  assert.equal(v3.cases.find(c=>c.flags===8).delta,null)
+  assert.deepEqual(v3.cases.find(c=>c.flags===8).reports[0].diag.compared,proof.diag.compared)
+  assert.equal(v3.last24h[0].live,1)
+  assert.equal(v3.last24h[0].recording,1)
+  assert.equal(v3.patterns.length,2)
+  assert.ok(v3.patterns.every(p=>p.reports===3&&p.cases===2))
+  assert.deepEqual(v3.cases.find(c=>c.flags===192).reports[0].diag,diag)
+  assert.equal(v3.cases.find(c=>c.mode===6).reports[0].diag.playback.values[1][1],56)
+  await db.exec('rollback')
+  console.log('PASS v3 fault and hang grouping, recovery, live vs recording, 14 invalid payloads')
   if (process.argv[3]) {
     const native=JSON.parse(await readFile(process.argv[3],'utf8'))
+    assert.equal(native.schema,3)
+    assert.deepEqual(native.diag.compared,[[1,0xff012345,1234],[3,0,333]])
     assert.equal(native.trail.length,64)
     assert.equal(native.tick,8069)
     assert.equal(native.player,"Demo Guest")
@@ -105,6 +147,7 @@ async function run(){
     assert.equal(result.cases.length,1)
     assert.equal(result.cases[0].observations,1)
     assert.equal(result.cases[0].tick,8069)
+    assert.deepEqual(result.cases[0].reports[0].diag,native.diag)
     assert.equal(result.cases[0].reports[0].player,native.player)
     assert.equal(result.cases[0].reports[0].started,native.started)
     assert.equal(result.buckets[0].totals.split,1)
@@ -130,6 +173,8 @@ async function run(){
   d=await dashboard()
   assert.deepEqual(d.cases[0].delta,{generation:0,tick:8069,indices:[1,2]})
   assert.equal(d.alerts[0].bit,3)
+  assert.equal(d.cases[0].reports.filter(r=>r.sync).length,2)
+  assert.ok(d.cases[0].reports.filter(r=>r.sync).every(r=>r.sync[0]===8069&&r.generation===0))
   assert.ok(!JSON.stringify(d).includes(split.attempt))
   await send(event({flags:4}))
   await send(event({flags:256,mode:6,tick:71201,difference:67,role:3}))
@@ -173,7 +218,10 @@ async function run(){
   assert.equal(retry.observations,3)
   assert.equal(retry.difference,3)
   assert.equal(d.cases.find(c=>c.flags===32).reports[0].tick,12082)
+  await send(incident)
+  await send(viewing)
+  d=await dashboard()
   if(process.argv[2]) await writeFile(process.argv[2],JSON.stringify(d))
-  console.log('PASS PostgreSQL + handler / RLS, roles, private dashboard, 11 invalid bodies, retries, quotas, purge, 8069, replay, startup, alerts. Synthetic events:',records.length+28)
+  console.log('PASS PostgreSQL + handler / RLS, roles, private dashboard, 11 invalid bodies, retries, quotas, purge, 8069, replay, startup, alerts. Synthetic events:',records.length+30)
 }
 try { await run() } catch(e) {handle(e)} finally {await db.close()}

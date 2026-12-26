@@ -93,6 +93,7 @@ void MpUiGameThreadTick()
 		*reinterpret_cast<void **>(addr::kGame) == nullptr && GetTickCount() - g_flow.lastLobbyUpdate > 2000) {
 		GameRoomRestoreProfileName();
 	}
+	telemetry::Progress();
 	bool publishPov = false;
 	{
 		std::lock_guard<std::mutex> lock(g_lock);

@@ -12,7 +12,9 @@
 
 inline void GuardReport(const char *where, const char *what)
 {
-	if (telemetry::enabled.load(std::memory_order_relaxed)) ++telemetry::exceptions;
+	if (telemetry::enabled.load(std::memory_order_relaxed)) {
+		if (auto notify = telemetry::guarded.load()) notify(where);
+	}
 	static std::atomic<int> reported{0};
 	if (reported.fetch_add(1) < 60) LogE("crash", "EXCEPTION in %s: %s", where, what);
 }

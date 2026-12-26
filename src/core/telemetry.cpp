@@ -19,6 +19,20 @@
 #include "core/winpath.h"
 
 namespace telemetry {
+void Diagnostics::Mark(Step kind, unsigned detail) noexcept
+{
+	const unsigned now = GetTickCount();
+	if (!count) origin = now;
+	elapsed = now - origin;
+	if (count == 16) {
+		// Keep the start and the last fifteen changes, independent of frame rate.
+		std::memmove(steps + 1, steps + 2, 14 * sizeof(Event));
+		--count;
+		++skipped;
+	}
+	steps[count++] = {static_cast<unsigned>(kind), elapsed, tick, detail};
+}
+
 #ifdef IMPERIVM_TELEMETRY_WORKER_TEST
 bool MockUpload(const std::string &body);
 bool WorkerBusy() noexcept;
@@ -37,7 +51,16 @@ std::atomic<unsigned> g_epoch{0}, g_queued{0}, g_clear{0};
 std::atomic<bool> g_running{false}, g_shutdown{false}, g_previous{false};
 std::atomic<uint64_t> g_previousStart{0};
 std::atomic<unsigned> g_checkpoint{0};
-std::atomic<unsigned> g_code{0}, g_module{0}, g_offset{0};
+std::atomic<bool> g_pendingProgress{false};
+std::atomic<HANDLE> g_urgent{nullptr};
+
+void Changed(bool urgent = false)
+{
+	++g_checkpoint;
+	if (urgent) {
+		if (HANDLE event = g_urgent.load()) SetEvent(event);
+	}
+}
 
 template<class F> void Observe(F fn) noexcept
 {
@@ -59,10 +82,8 @@ void Finish(unsigned flags)
 {
 	if (!g.open) return;
 	g.active.flags |= flags;
-	if (exceptions.exchange(0)) g.active.flags |= Exception;
-	g.active.code = g_code.exchange(0);
-	g.active.module = g_module.exchange(0);
-	g.active.offset = g_offset.exchange(0);
+	g.active.diag.Mark(Step::End, flags);
+	g_pendingProgress = false;
 	Push(g.active);
 	g.open = false;
 	g.active = {};
@@ -174,12 +195,14 @@ struct Queue {
 		if (slot > kSlots || body.empty() || body.size() > kBytes) return false;
 		DATA_BLOB in{static_cast<DWORD>(body.size()), reinterpret_cast<BYTE *>(const_cast<char *>(body.data()))}, out{};
 		if (!CryptProtectData(&in, L"Liga v1", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return false;
-		const auto path = Path(slot);
+		const auto target = Path(slot);
+		const auto path = slot == kSlots ? target + L".new" : target;
 		HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
 		DWORD n = 0;
 		bool ok = f != INVALID_HANDLE_VALUE && out.cbData <= kBytes && WriteFile(f, out.pbData, out.cbData, &n, nullptr) && n == out.cbData;
 		if (f != INVALID_HANDLE_VALUE) {
 			CloseHandle(f);
+			if (ok && slot == kSlots) ok = MoveFileExW(path.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 			if (!ok) DeleteFileW(path.c_str());
 		}
 		LocalFree(out.pbData);
@@ -237,24 +260,21 @@ void Checkpoint(Queue &q, uint64_t start, unsigned epoch, unsigned &written)
 	if (current == written || !start) return;
 	Report active;
 	if (!TryAcquireSRWLockShared(&g_lock)) return;
-	const bool open = g.open && g.active.seat && g.active.started;
+	const bool open = g.open && (g.active.mode != Mode::Lobby || g.active.flags);
 	if (open) active = g.active;
 	ReleaseSRWLockShared(&g_lock);
 	if (!Allowed(epoch)) return;
-	written = current;
-	DeleteFileW(q.Path(kSlots).c_str());
-	if (!open) return;
+	if (!open) {
+		DeleteFileW(q.Path(kSlots).c_str());
+		written = current;
+		return;
+	}
 	char id[33] = {};
 	if (!RandomId(id)) return;
 	if (!(active.flags & (WindowClosing | QuitConfirmed))) active.flags |= Unclean;
-	if (exceptions.load()) {
-		active.flags |= Exception;
-		active.code = g_code.load();
-		active.module = g_module.load();
-		active.offset = active.module ? g_offset.load() : 0;
-	}
+	if (active.diag.count) active.diag.elapsed = GetTickCount() - active.diag.origin;
 	const auto body = active.Encode(id, IMPERIVM_VERSION_TEXT, BuildShortId(BuildSha256()));
-	if (Allowed(epoch) && !body.empty()) q.Store(kSlots, std::to_string(start) + "/" + body);
+	if (Allowed(epoch) && !body.empty() && q.Store(kSlots, std::to_string(start) + "/" + body)) written = current;
 }
 
 void Work()
@@ -266,7 +286,13 @@ void Work()
 	}
 	unsigned failures = 0, next = 0, oldest = kSlots, slot = kSlots;
 	const auto start = ProcessStart();
+	DeleteFileW((q.Path(kSlots) + L".new").c_str());
 	unsigned written = 0;
+	const HANDLE wake = g_urgent.load();
+	auto rest = [wake] {
+		if (wake) WaitForSingleObject(wake, 500);
+		else Sleep(500);
+	};
 	bool scan = true;
 	const unsigned initial = g_epoch.load();
 	if (g_previous.load() && Allowed(initial) && !g_clear && Recover(q, g_previousStart.load(), initial)) g_previous = false;
@@ -283,7 +309,7 @@ void Work()
 		if (!Allowed(epoch)) return;
 		Checkpoint(q, start, epoch, written);
 		if (playing.load()) {
-			Sleep(500);
+			rest();
 			continue;
 		}
 		Report r;
@@ -329,7 +355,7 @@ void Work()
 			}
 			next = now + (failures ? 5000u << failures : 3000u);
 		}
-		Sleep(500);
+		rest();
 	}
 }
 
@@ -347,6 +373,8 @@ DWORD WINAPI Worker(void *)
 void Wake()
 {
 	if (g_running.exchange(true)) return;
+	// The event lives for the process so a late exception never signals a recycled handle.
+	if (!g_urgent.load()) g_urgent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 	HANDLE thread = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
 	if (thread) CloseHandle(thread);
 	else g_running = false;
@@ -399,16 +427,36 @@ void Clear() noexcept
 	AcquireSRWLockExclusive(&g_lock);
 	++g_epoch;
 	g = {};
-	exceptions = g_code = g_module = g_offset = 0;
+	g_pendingProgress = false;
+	++g_checkpoint;
 	g_previous = false;
 	g_clear = 1;
 	ReleaseSRWLockExclusive(&g_lock);
 	Wake();
 }
 
+static void Caught(const char *where) noexcept
+{
+	constexpr const char *sites[] = {
+		"background thread", "game update ticks", "performance panel", "game queue", "interface message",
+		"continuous zoom", "background pause", "trade routes", "interface drawing", "render thread",
+		"game thread ticks", "clan labels", "content scan", "match summary", "WAR CLANS final map",
+		"clan request", "Steam", "WAR CLANS delivery", "report", "WAR CLANS PNG",
+		"WAR CLANS final image"
+	};
+	Incident incident;
+	incident.code = 0xe06d7363;
+	incident.phase = 12;
+	for (unsigned i = 0; where && i < sizeof(sites) / sizeof(*sites); ++i) {
+		if (std::strcmp(where, sites[i]) == 0) incident.phase = 13 + i;
+	}
+	Capture(incident);
+}
+
 // A new choice starts with an empty queue, even after an ini reset.
 void ChangeSharing(bool consent) noexcept
 {
+	guarded = consent ? Caught : nullptr;
 	enabled = consent;
 	if (!consent) playing = true;
 	Clear();
@@ -418,6 +466,7 @@ void Configure(bool consent, bool previousUnclean, uint64_t previousStart) noexc
 {
 	if (enabled.load() == consent) return;
 	if (!consent) return ChangeSharing(false);
+	guarded = Caught;
 	enabled = true;
 	g_previousStart = previousStart;
 	g_previous = previousUnclean;
@@ -440,6 +489,7 @@ void Countdown(unsigned sequence, bool host, char *tag) noexcept
 		Finish(Cancelled);
 		g.open = true;
 		g.seq = sequence;
+		g.active.diag.Mark(Step::Countdown);
 		g.active.role = host ? Role::Host : Role::Guest;
 		if (host) std::memcpy(g.active.attempt, random, 33);
 		else if (ValidKey(tag, 32)) std::memcpy(g.active.attempt, tag, 33);
@@ -457,9 +507,12 @@ void Cancel(unsigned sequence) noexcept
 void Begin(Mode mode, Role role, uint64_t started, unsigned seat, const char *player, const char *fallback) noexcept
 {
 	Observe([&] {
-		if (g.open && g.active.mode != Mode::Lobby && g.active.mode != mode) Finish(0);
+		if (g.open && g.active.mode != Mode::Lobby && (g.active.mode != mode ||
+			(started && g.active.started && started != g.active.started) ||
+			(ValidKey(fallback, 32) && *g.active.attempt && std::strcmp(fallback, g.active.attempt)))) Finish(0);
 		g.open = true;
 		g.active.mode = mode;
+		g.active.diag.Mark(Step::Begin, static_cast<unsigned>(mode));
 		g.active.role = role;
 		g.active.started = started;
 		g.active.seat = seat <= 8 ? seat : 0;
@@ -480,6 +533,7 @@ void Departure(Flag evidence) noexcept
 		if (evidence != NetworkLost && evidence != QuitConfirmed && evidence != WindowClosing && evidence != PeerLost) return;
 		if (!(g.active.flags & evidence)) {
 			g.active.flags |= evidence;
+			g.active.diag.Mark(Step::Network, evidence);
 			++g_checkpoint;
 		}
 	});
@@ -494,6 +548,7 @@ void Rejected(Denial why, int slot, int state, unsigned clock) noexcept
 		g.active.target = slot >= 0 && slot < 8 ? slot + 1 : 0;
 		g.active.state = state >= 1 && state <= 3 ? state : 0;
 		g.active.clock = clock;
+		g.active.diag.Mark(Step::Denied, g.active.refusal | (g.active.target << 8) | (g.active.state << 16));
 		if (g.active.retries < 255) ++g.active.retries;
 		++g_checkpoint;
 	});
@@ -511,6 +566,8 @@ void RankedMenu(const std::string &ref, Role role, Flag event, Denial why) noexc
 		r.mode = Mode::Ranked;
 		r.role = role;
 		r.flags = event;
+		r.diag.Mark(event == Timeout ? Step::Timeout : event == ReturnDenied ? Step::Denied : Step::Network,
+			event == ReturnDenied ? static_cast<unsigned>(why) : static_cast<unsigned>(event));
 		r.refusal = static_cast<unsigned>(why);
 		r.retries = why != Denial::None ? 1 : 0;
 		Push(r);
@@ -538,6 +595,9 @@ void Signal(unsigned flag) noexcept
 		}
 		g.active.flags |= flag;
 		if (flag == PausedRejoin) ++g.active.pauses;
+		g.active.diag.Mark(flag == PausedRejoin ? Step::Paused : flag & Timeout ? Step::Timeout :
+			flag & StartFailed ? Step::StartFailed : flag & Lag ? Step::Delayed : Step::Network, flag);
+		Changed();
 	});
 }
 
@@ -550,6 +610,7 @@ void LatePeer(unsigned tick, unsigned generation) noexcept
 			g.active.generation = generation;
 		}
 		g.active.flags |= Lag;
+		g.active.diag.Mark(Step::Delayed, tick);
 		++g_checkpoint;
 	});
 }
@@ -571,6 +632,7 @@ void Failure(unsigned tick, unsigned generation, const std::vector<SyncSnapshot>
 	Observe([&] {
 		if (!g.open) return;
 		g.active.Freeze(tick, generation, history);
+		g.active.diag.Mark(isolated ? Step::Defeated : Step::Split, tick);
 		g.active.flags |= isolated ? Isolated : Desync;
 		++g_checkpoint;
 	});
@@ -606,6 +668,9 @@ void ReplayError(unsigned tick, unsigned mask, bool live) noexcept
 		g.active.flags |= Replay;
 		g.active.tick = tick;
 		g.active.difference = mask;
+		g.active.diag.tick = tick;
+		g.active.diag.Mark(Step::Playback, mask);
+		Changed(true);
 	});
 }
 
@@ -633,17 +698,174 @@ static bool ModuleOffset(const char *text, const char *prefix, unsigned &offset)
 	return true;
 }
 
+Location Identify(const char *where) noexcept
+{
+	// Only relative instruction locations in this allowlist can leave the PC.
+	constexpr const char *names[] = {"gbr.exe+", "winmm.dll+", "ntdll.dll+", "kernelbase.dll+", "kernel32.dll+",
+		"user32.dll+", "d3d9.dll+", "ddraw.dll+", "dxgi.dll+", "d3d11.dll+", "steam_api.dll+", "steamclient.dll+",
+		"gameoverlayrenderer.dll+", "ucrtbase.dll+", "vcruntime140.dll+", "d3dcompiler_47.dll+"};
+	unsigned offset = 0;
+	for (unsigned i = 0; i < sizeof(names) / sizeof(*names); ++i) {
+		if (ModuleOffset(where, names[i], offset)) return {i + 1, offset};
+	}
+	return {};
+}
+
 void Crash(unsigned code, const char *where) noexcept
 {
 	if (!enabled.load()) return;
-	unsigned offset = 0, module = 0;
-	if (ModuleOffset(where, "gbr.exe+", offset)) module = 1;
-	else if (ModuleOffset(where, "winmm.dll+", offset)) module = 2;
-	g_code = code;
-	g_module = module;
-	g_offset = module ? offset : 0;
-	++exceptions;
-	++g_checkpoint;
+	Incident f;
+	f.site = Identify(where);
+	f.code = code;
+	Capture(f);
+}
+
+void Capture(const Incident &incident) noexcept
+{
+	// No allocations, waits or file/network operations in the exception callback.
+	Observe([&] {
+		if (!g.open) {
+			g.open = true;
+			g.active.mode = Mode::System;
+		}
+		auto &r = g.active;
+		auto &d = r.diag;
+		Incident f = incident;
+		if (!f.phase) f.phase = static_cast<unsigned>(r.mode) + 1;
+		d.Mark(f.code ? Step::Fault : Step::Stalled, f.code);
+		f.ms = d.elapsed;
+		f.tick = d.tick;
+		if (f.code) {
+			r.flags |= Exception;
+			if (!d.faultCount++) {
+				d.first = f;
+				r.code = f.code;
+				r.module = f.site.module;
+				r.offset = f.site.offset;
+			} else d.last = f;
+		} else {
+			r.flags |= Hang;
+			if (!d.hangCount++) d.stall = f;
+		}
+		g_pendingProgress = true;
+		Changed(true);
+	});
+}
+
+void Progress() noexcept
+{
+	if (!g_pendingProgress.load(std::memory_order_relaxed)) return;
+	Observe([] {
+		if (!g.open || !g_pendingProgress) return;
+		auto &d = g.active.diag;
+		const unsigned elapsed = GetTickCount() - d.origin;
+		const auto &latest = d.faultCount > 1 ? d.last : d.first;
+		if ((d.faultCount && elapsed - latest.ms < 250) || (d.hangCount && elapsed - d.stall.ms < 250)) return;
+		auto update = [elapsed](Incident &f) {
+			if (!f.resumed) f.resumed = elapsed - f.ms;
+		};
+		if (d.faultCount) update(d.first);
+		if (d.faultCount > 1) update(d.last);
+		if (d.hangCount) update(d.stall);
+		d.Mark(Step::Progress);
+		g_pendingProgress = false;
+		if (g.active.mode == Mode::System) Finish(0);
+		else Changed();
+	});
+}
+
+void Milestone(Step step, unsigned detail) noexcept
+{
+	Observe([&] {
+		if (!g.open) return;
+		g.active.diag.Mark(step, detail);
+		Changed();
+	});
+}
+
+void Generation(unsigned generation) noexcept
+{
+	Observe([&] {
+		if (g.open) g.active.diag.generation = generation;
+	});
+}
+
+void Snapshot(const SyncSnapshot &s) noexcept
+{
+	Observe([&] {
+		if (!g.open || s.tick < 0 || g.active.role == Role::Viewer) return;
+		auto &d = g.active.diag;
+		d.tick = static_cast<unsigned>(s.tick);
+		d.clock = s.clock;
+		d.mask = s.mask & 255;
+		d.turn = s.turn;
+		d.speed = s.speed;
+		d.delay = s.delay;
+		// Refresh the recovery marker occasionally, never per turn.
+		if (d.tick && d.tick % 256 == 0) Changed();
+	});
+}
+
+void Stopped(const Transport &stop, const SyncSnapshot *pair) noexcept
+{
+	Observe([&] {
+		if (!g.open || !stop.reason || g.active.diag.stop.reason) return;
+		auto &d = g.active.diag;
+		d.stop = stop;
+		d.Mark(Step::Stop, stop.reason);
+		if (stop.reason >= 5) g.active.flags |= TurnStop;
+		if (pair && (g.active.flags & (Desync | Isolated)) && g.active.tick == stop.tick &&
+			g.active.generation == stop.generation && pair[0].tick == pair[1].tick &&
+			pair[0].tick >= 0 && static_cast<unsigned>(pair[0].tick) == stop.tick) {
+			d.compared = {pair[0], pair[1]};
+			d.hasPair = true;
+		}
+		Changed(true);
+	});
+}
+
+void Routes(const Motion *path, unsigned n, unsigned tick) noexcept
+{
+	Observe([&] {
+		if (!g.open || g.active.diag.pathCount || !path) return;
+		auto &d = g.active.diag;
+		for (unsigned i = 0; i < n; ++i) {
+			if (path[i].tick > tick) continue;
+			if (d.pathCount == 8) {
+				std::memmove(d.paths, d.paths + 1, 7 * sizeof(Motion));
+				--d.pathCount;
+			}
+			d.paths[d.pathCount++] = path[i];
+		}
+		Changed(true);
+	});
+}
+
+void Playback(unsigned tick, unsigned bucket, unsigned buckets, unsigned options, unsigned mask,
+	const unsigned *expected, const unsigned *actual) noexcept
+{
+	Observe([&] {
+		if (!g.open || g.active.role != Role::Viewer) return;
+		auto &d = g.active.diag;
+		if (tick < d.tick) d.Mark(Step::Rewind, tick);
+		d.tick = tick;
+		if (!mask) {
+			if (!d.mismatches) d.lastGood = tick;
+			return;
+		}
+		if (!d.mismatches++) {
+			d.bucket = bucket;
+			d.buckets = buckets;
+			d.options = options;
+			std::memcpy(d.expected, expected, sizeof(d.expected));
+			std::memcpy(d.actual, actual, sizeof(d.actual));
+			g.active.flags |= Replay;
+			g.active.tick = tick;
+			g.active.difference = mask;
+			d.Mark(Step::Playback, mask);
+			Changed(true);
+		}
+	});
 }
 
 void Score(bool pending) noexcept

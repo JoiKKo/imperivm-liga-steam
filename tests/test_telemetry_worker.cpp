@@ -77,6 +77,7 @@ int main(int argc, char **argv)
 		shareName = true;
 		ChangeSharing(true);
 		Begin(Mode::Ranked, Role::Guest, 1798220734560ull, 2, "Test Guest", kMatch);
+		Snapshot(SyncSnapshot{4567});
 		Crash(0xc0000005, "winmm.dll+18");
 		if (!Wait([&] { return GetFileAttributesW((dir + L"\\active-v2.bin").c_str()) != INVALID_FILE_ATTRIBUTES; })) return 1;
 		Sleep(750);
@@ -92,7 +93,8 @@ int main(int argc, char **argv)
 		Stop();
 		if (!Wait([] { return !WorkerBusy(); })) return 1;
 		return captured.find(kMatch) != std::string::npos && captured.find("Test Guest") != std::string::npos &&
-			captured.find("\"flags\":2176,") != std::string::npos && RemoveDirectoryW(dir.c_str()) ? 0 : 1;
+			captured.find("\"flags\":2176,") != std::string::npos &&
+			captured.find("\"site\":[3221225477,2,24,") != std::string::npos && captured.find(",4567,0]") != std::string::npos && RemoveDirectoryW(dir.c_str()) ? 0 : 1;
 	}
 	// The executable has its own directory in the isolated build tree.
 	if (GetFileAttributesW(dir.c_str()) != INVALID_FILE_ATTRIBUTES) {
@@ -154,7 +156,24 @@ int main(int argc, char **argv)
 		row.counters[0] = 0xff012345;
 		history.push_back(row);
 	}
+	Snapshot(history.back());
+	Incident av;
+	av.site = Identify("KERNELBASE.DLL+6abc");
+	av.code = 0xc0000005;
+	av.thread = 1;
+	av.op = 1;
+	av.area = 2;
+	av.frames[0] = Identify("Winmm.dll+1250");
+	av.depth = 1;
+	Capture(av);
 	Failure(8069, 0, history, false);
+	const Motion routes[] = {{8068, 456, 0, 21, 256}, {8069, 459, 0, 22, 256}};
+	Routes(routes, 2, 8069);
+	SyncSnapshot pair[] = {history.back(), history.back()};
+	pair[1].counters[0] = 1234;
+	pair[1].counters[2] = 333;
+	pair[1].delay = 9;
+	Stopped({1, 8069, 0, 1, 2, 1, 1, 3, 5, 8000}, pair);
 	End();
 	Sleep(800);
 	CHECK_EQ(Queued(), 0u);
