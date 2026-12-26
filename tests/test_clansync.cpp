@@ -18,7 +18,7 @@
 #include "net/warmedia.h"
 
 namespace {
-constexpr uint64_t a = 76561198000000001ULL, b = a + 1, c = b + 1;
+constexpr uint64_t a = 76561198000000001ULL, b = a + 1, c = b + 1, visitor = c + 1;
 uint64_t current = a;
 std::map<uint64_t, steamclans::Row> board;
 bool available = true, writable = true;
@@ -49,10 +49,11 @@ ClanResponse Do(ClanQuery q)
 	return ClanFetch(q);
 }
 
-ClanResponse Register(uint64_t actor, const std::string &tag)
+ClanResponse Register(uint64_t actor, const std::string &tag, int crest = -1)
 {
 	ClanQuery q{ClanOp::Tag, actor};
 	q.tag = tag;
+	q.crest = crest;
 	return Do(q);
 }
 
@@ -63,21 +64,93 @@ ClanResponse Invite(uint64_t actor, uint64_t target, ClanRole role)
 	return Do(q);
 }
 
+int PublicCrest(uint64_t leader)
+{
+	const auto view = Do({ClanOp::Directory, visitor});
+	for (const auto &clan : view.directory.clans) if (clan.leader == leader) return clan.crest;
+	return -2;
+}
+
+void TestCrests()
+{
+	CHECK(PublicCrest(a) == -1);
+	const auto legacy = board.at(a).data;
+	CHECK(legacy.size() > 2 && legacy[1] == 1);
+	if (legacy.size() < 3) return;
+	for (int crest = 0; crest < 64; ++crest) {
+		CHECK(Register(a, "Roma", crest).error.empty());
+		CHECK(PublicCrest(a) == crest);
+		auto row = board.at(a).data;
+		// 1.3.4 validates a nonzero revision and byte-for-byte canonical encoding.
+		CHECK(row[1] > 0 && (row[1] >> 24) == 0x40 + crest);
+		row[1] = legacy[1];
+		CHECK(row == legacy);
+	}
+	const auto saved = board.at(a).data;
+	CHECK(!Register(a, "Roma", -2).error.empty());
+	CHECK(!Register(a, "Roma", 64).error.empty());
+	CHECK(Register(a, "Roma", 63).error.empty());
+	CHECK(Register(a, "Roma").error.empty());
+	CHECK(board.at(a).data == saved);
+	// A legacy update increments the entire revision. A new one must avoid carrying into the crest.
+	++board.at(a).data[1];
+	CHECK(PublicCrest(a) == 63);
+	board.at(a).data[1] = 0x7fffffff;
+	CHECK(Register(a, "SPQR").error.empty());
+	CHECK(board.at(a).data[1] == 0x7f000001);
+	CHECK(PublicCrest(a) == 63);
+	CHECK(Register(a, "Roma").error.empty());
+}
+
+void CheckPublicRoster(ClanRole expected)
+{
+	writable = false;
+	for (uint64_t id : {visitor, b}) {
+		const auto view = Do({ClanOp::Directory, id});
+		CHECK(view.error.empty());
+		const auto &d = view.directory;
+		CHECK(d.mine.leader == (id == b ? b : 0));
+		CHECK(d.pending.empty() && d.invitations.empty());
+		CHECK(!d.PublicRoster(c) && !d.PublicRoster(visitor));
+		const Clan *roma = d.PublicRoster(a);
+		CHECK(roma && roma->leader == a && roma->tag == "Roma");
+		if (!roma) continue;
+		CHECK(roma->Role(a) == ClanRole::Leader);
+		CHECK(roma->Role(c) == expected);
+		CHECK(roma->members.size() == (expected == ClanRole::Member ? 1u : 0u));
+		CHECK(roma->academy.size() == (expected == ClanRole::Academy ? 1u : 0u));
+	}
+	writable = true;
+}
+
 void TestDirectory()
 {
 	CHECK(Do({ClanOp::Directory, a}).directory.clans.empty());
 	CHECK(Register(a, "Roma").directory.mine.leader == a);
+	TestCrests();
 	CHECK(!Register(b, "ROMA").error.empty());
-	CHECK(Register(b, "Galia").directory.clans.size() == 2);
+	CHECK(Register(b, "Galia", 0).directory.clans.size() == 2);
+	CHECK(PublicCrest(b) == 0);
 	CHECK(!Invite(a, b, ClanRole::Member).error.empty());
 	CHECK(Invite(a, c, ClanRole::Academy).directory.pending.count(c));
+	CheckPublicRoster(ClanRole::None);
 	CHECK(Do({ClanOp::Directory, c}).directory.invitations.count(a));
 	CHECK(Do({ClanOp::Directory, a}).directory.mine.Role(c) == ClanRole::None);
 	CHECK(!Do({ClanOp::Accept, c, b}).error.empty());
 	CHECK(Do({ClanOp::Accept, c, a}).directory.mine.Role(c) == ClanRole::Academy);
+	CHECK(!Register(c, "Roma", 0).error.empty());
+	CHECK(PublicCrest(a) == 63);
+	CHECK(Register(a, "Roma", 21).error.empty());
+	CheckPublicRoster(ClanRole::Academy);
+	CHECK(!Invite(visitor, c, ClanRole::None).error.empty());
+	CHECK(!Invite(b, c, ClanRole::Member).error.empty());
+	ClanQuery unauthorized{ClanOp::War, visitor};
+	unauthorized.ids = {a, b};
+	CHECK(!Do(unauthorized).error.empty());
 	CHECK(!Register(c, "Persia").error.empty());
 	CHECK(!Invite(c, a, ClanRole::None).error.empty());
 	CHECK(Invite(a, c, ClanRole::Member).directory.mine.Role(c) == ClanRole::Member);
+	CheckPublicRoster(ClanRole::Member);
 	CHECK(Do({ClanOp::Directory, c}).directory.mine.Role(c) == ClanRole::Member);
 	ClanQuery query{ClanOp::Labels, b};
 	query.ids = {c};
@@ -85,9 +158,12 @@ void TestDirectory()
 	CHECK_EQ(labels.names[c].tag, "Roma");
 	CHECK(Invite(a, c, ClanRole::None).error.empty());
 	CHECK(Invite(a, c, ClanRole::Member).directory.pending.count(c));
+	CheckPublicRoster(ClanRole::None);
 	CHECK(!Do({ClanOp::Directory, c}).directory.mine.leader);
 	CHECK(Do({ClanOp::Accept, c, a}).directory.mine.leader == a);
 	CHECK(Do({ClanOp::Leave, c, a}).error.empty());
+	CheckPublicRoster(ClanRole::None);
+	CHECK(PublicCrest(a) == 21);
 	CHECK(!Do({ClanOp::Accept, c, a}).error.empty());
 	CHECK(Do({ClanOp::Directory, a}).directory.mine.members.empty());
 	CHECK(Invite(a, c, ClanRole::None).error.empty());
@@ -169,6 +245,7 @@ void TestReports()
 	}
 	CHECK(Send(a, Body(1, false)) == WarDelivery::Sent);
 	CHECK(Points(a) == 1140);
+	CHECK(PublicCrest(a) == 21 && PublicCrest(b) == 0);
 	const auto other = Do({ClanOp::History, c, a});
 	CHECK(other.error.empty() && other.history.games.size() == 4);
 	if (!other.history.games.empty()) {
@@ -189,11 +266,13 @@ void TestLimits()
 	for (int i = 1; i <= 16; ++i) CHECK(Invite(a, c + i, ClanRole::Member).error.empty());
 	CHECK(!Invite(a, c + 17, ClanRole::Member).error.empty());
 	CHECK(board[a].data.size() <= 64 && board[a].data.size() >= 60);
+	CHECK(PublicCrest(a) == 21);
 	CHECK(Do({ClanOp::Directory, a}).directory.pending.size() == 16);
 	const auto old = board[a];
 	board[a].data.pop_back();
 	CHECK(!Do({ClanOp::Directory, a}).error.empty());
 	CHECK(Do({ClanOp::Directory, b}).directory.clans.size() == 1);
+	CHECK(!Do({ClanOp::Directory, visitor}).directory.PublicRoster(a));
 	board[a] = old;
 	CHECK(Do({ClanOp::Directory, b}).directory.clans.size() == 2);
 }
@@ -209,9 +288,9 @@ int main()
 	TestDirectory();
 	TestReports();
 	TestLimits();
-	for (const auto id : {a, b, c}) {
+	for (const auto id : {a, b, c, visitor}) {
 		const std::string dir = base + "\\" + std::to_string(id);
-		if (id != c) {
+		if (id == a || id == b) {
 			for (int i = 0; i <= 7; ++i) {
 				const std::string file = dir + "\\war-" + std::to_string((1800000000000LL + i * 1200000LL) * 100) + ".json";
 				CHECK(DeleteFileA(file.c_str()));

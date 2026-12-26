@@ -68,6 +68,9 @@ void FinishEdit(const ClanQuery &query, ClanResponse &reply)
 		v.directory = std::make_shared<ClanDirectory>(std::move(reply.directory));
 		v.standings = !v.clan.leader && v.directory->invitations.empty();
 		v.confirmLeave = false;
+		v.profile = 0;
+		if (query.op != ClanOp::Role) v.crest = -1;
+		ClanSearchChanged();
 	}
 	if (query.op != ClanOp::Role) v.tag = v.clan.tag;
 	v.account.clear();
@@ -144,13 +147,14 @@ void RequestClanEdit(int action, uint64_t target)
 	if (action == kClanSave) {
 		query.op = ClanOp::Tag;
 		query.tag = v.tag;
+		if (v.directory) query.crest = v.crest;
 	}
 	else if (action == kClanAccept || action == kClanLeave) {
 		if (!steamclans::Enabled() || !target) return;
 		query.op = action == kClanAccept ? ClanOp::Accept : ClanOp::Leave;
 		query.target = target;
 	}
-	else if (action != kClans) {
+	else if (action == kClanMember || action == kClanAcademy || action == kClanRemove) {
 		query.op = ClanOp::Role;
 		query.role = action == kClanMember ? ClanRole::Member : action == kClanAcademy ? ClanRole::Academy : ClanRole::None;
 		query.target = ClanParseSteamId(v.account);
@@ -160,6 +164,7 @@ void RequestClanEdit(int action, uint64_t target)
 			return;
 		}
 	}
+	else if (action != kClans) return;
 	v.loading = true;
 	v.error = false;
 	v.notice = Tr("Loading...");

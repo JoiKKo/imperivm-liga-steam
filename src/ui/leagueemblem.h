@@ -43,3 +43,5 @@ LeagueImage LeagueTrophyImage(LeagueMetal metal, int size);
 LeagueImage LeaguePhaleraImage(LeagueMetal metal, int size);
 // The emblem drawn from its shapes, smooth at any size: for 48 px and up (the screens show it at 160).
 LeagueImage LeagueEmblemImage(LeagueTier tier, int size);
+LeagueImage ClanCrestImage(int crest, int size);
+uint32_t ClanCrestColor(int palette);

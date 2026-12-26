@@ -162,6 +162,9 @@ std::string SteamOnlinePlayerName();
 std::vector<std::string> SteamSeenNames();
 uint64_t SteamOwnId();
 
+// Non-friends too. Call for visible rows only. Empty while the Steam thread loads the name and picture together.
+std::string SteamPersonaName(uint64_t id);
+
 struct OnlineAvatar {
 	int width = 0, height = 0;
 	// The large picture (184 px); the medium one (64 px) stands in while Steam is still bringing it.

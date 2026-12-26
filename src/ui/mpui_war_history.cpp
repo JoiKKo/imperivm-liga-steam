@@ -8,6 +8,7 @@
 #include <string>
 
 #include "net/steamclans.h"
+#include "ui/clancrest.h"
 #include "ui/leaguemastery.h"
 #include "ui/leagueui.h"
 #include "ui/mpui_ranked_kit.h"
@@ -207,7 +208,16 @@ void PaintWarHistory(Painter &p, const State &st)
 	if (steamclans::Enabled()) PaintSectionLabel(p, x, y, w - 188, 24, g ? "War details" : "WAR CLANS history");
 	else PaintSectionLabel(p, x, y, w - 188, 24, g ? "War details on this PC" : "War history on this PC");
 	Body(p, 32, true);
-	RawText(p, x, y + 32, w - 178, 44, g && !g->tag.empty() ? g->tag : v.tag, pal::text);
+	int inset = 0;
+	if (st.clans.directory) {
+		const auto &list = st.clans.directory->clans;
+		const auto entry = std::find_if(list.begin(), list.end(), [&](const ClanSummary &c) { return c.leader == v.leader; });
+		if (entry != list.end()) {
+			PaintClanCrest(p, x, y + 32, 44, ClanCrestId(entry->leader, entry->crest));
+			inset = 56;
+		}
+	}
+	RawText(p, x + inset, y + 32, w - 178 - inset, 44, g && !g->tag.empty() ? g->tag : v.tag, pal::text);
 	p.Button(x + w - 166, y + 12, 166, 42, "Back", kWarHistoryBack, 0, st.mouseX, st.mouseY);
 	if (g) PaintMatch(p, st, *g, x, y + 84, w, h - 84);
 	else PaintGames(p, st, x, y + 94, w, h - 94);
@@ -222,7 +232,8 @@ void WarHistoryAction(int action, int arg)
 	FocusField(kNoField);
 	if (action == kWarHistory) {
 		if (v.open || arg < 0) return;
-		if (arg && (!clans.directory || !clans.standings || arg > static_cast<int>(clans.directory->clans.size()))) return;
+		if (arg && (!clans.directory || arg > static_cast<int>(clans.directory->clans.size()) ||
+			clans.profile != clans.directory->clans[arg - 1].leader)) return;
 		if (!arg && !clans.clan.leader) return;
 		v = {};
 		v.open = true;

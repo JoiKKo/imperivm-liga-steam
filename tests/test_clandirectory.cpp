@@ -52,6 +52,9 @@ void ReadDirectory()
 		CHECK_EQ(d.clans[1].academy, 1);
 		CHECK_EQ(d.mine.leader, kLeader);
 		CHECK(d.mine.Role(kJunior) == ClanRole::Academy);
+		CHECK(d.PublicRoster(kLeader) == &d.mine);
+		CHECK(!d.PublicRoster(kRival));
+		CHECK(!d.PublicRoster(kPlayer));
 	}
 	CHECK(!d.Read(root, kOther));
 	CHECK(!d.Read(root, kRival));
@@ -63,6 +66,8 @@ void ReadDirectory()
 	CHECK(d.Read(outside, kOther));
 	CHECK_EQ(d.mine.leader, 0ULL);
 	CHECK(d.mine.members.empty());
+	CHECK(!d.PublicRoster(kLeader));
+	CHECK(!d.PublicRoster(0));
 	outside.Set("clans", Json::MakeArray());
 	CHECK(d.Read(outside, kOther));
 	CHECK(d.clans.empty());

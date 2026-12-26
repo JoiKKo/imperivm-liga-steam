@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "net/steamclans.h"
+#include "ui/clancrest.h"
 
 namespace mpui_impl {
 namespace {
@@ -65,7 +66,8 @@ void PaintOpponents(Painter &p, const State &st, const Clan &mine, int x, int y,
 		if (on) p.Fill(x, ry, 3, rowH, pal::red);
 		p.Font(1);
 		p.raw = true;
-		p.Text(x + 12, ry, rw - 198, rowH, c ? c->tag : Tr("Clan practice"), on ? pal::warn : pal::text, kLine);
+		if (c) PaintClanCrest(p, x + 7, ry + 2, 44, ClanCrestId(c->leader, c->crest));
+		p.Text(x + (c ? 60 : 12), ry, rw - (c ? 246 : 198), rowH, c ? c->tag : Tr("Clan practice"), on ? pal::warn : pal::text, kLine);
 		p.raw = false;
 		p.Font(3);
 		p.Text(x + rw - 182, ry, 170, rowH, c ? std::to_string(c->points) + "  " + Tr("Points") : Tr("No points"), pal::caption, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
@@ -92,7 +94,11 @@ void PaintWar(Painter &p, const State &st)
 	if (mine) {
 		p.Font(1);
 		p.raw = true;
-		p.Text(x, y + 34, w - 164, 44, mine->tag, pal::text, kLine);
+		const auto &clans = v.directory->clans;
+		const auto home = std::find_if(clans.begin(), clans.end(), [&](const ClanSummary &c) { return c.leader == mine->leader; });
+		const int inset = home == clans.end() ? 0 : 56;
+		if (inset) PaintClanCrest(p, x, y + 34, 44, ClanCrestId(home->leader, home->crest));
+		p.Text(x + inset, y + 34, w - 164 - inset, 44, mine->tag, pal::text, kLine);
 		p.raw = false;
 		p.Button(x + w - 150, y + 34, 150, 44, "Refresh", kWarRefresh, 0, mx, my);
 		PaintClanRoster(p, st, *mine, x, y + 102, w, by + 48 - (y + 102), false);
